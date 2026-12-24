@@ -262,67 +262,85 @@ export interface MusicProfile {
   bassWave: OscillatorType;
   /** Chord roots as semitone offsets from `root`, one per bar. */
   progression: number[];
-  /** 32 eighth-note steps; semitone offset from the bar chord, null = rest. */
+  /** 64 eighth-note steps (8 bars); semitone offset from the bar chord, null = rest. */
   melody: Array<number | null>;
   gain: number;
 }
 
 export const MUSIC_PROFILES: Record<ThemeId, MusicProfile> = {
+  // Relaxed, singable casual-puzzle loop: soft triangle melody over warm
+  // chord pads, gentle eighth-note arpeggio underneath.
   classic: {
-    tempo: 112,
+    tempo: 96,
     root: 261.63,
     wave: 'triangle',
     bassWave: 'sine',
-    progression: [0, 7, 9, 5],
+    progression: [0, 9, 5, 7, 0, 9, 5, 7],
     melody: [
-      12, null, 16, null, 19, null, 16, null,
-      14, null, 19, null, 23, null, 19, null,
-      12, null, 16, null, 21, null, 16, null,
+      16, null, 19, null, 24, null, 19, null,
+      21, null, 19, null, 16, null, null, null,
       17, null, 21, null, 24, null, 21, null,
-    ],
-    gain: 0.16,
-  },
-  wizard: {
-    tempo: 84,
-    root: 220,
-    wave: 'sine',
-    bassWave: 'sine',
-    progression: [0, 8, 3, 10],
-    melody: [
-      12, null, null, 15, null, null, 19, null,
-      null, 20, null, null, 15, null, null, null,
-      12, null, null, 15, null, 22, null, 19,
-      null, null, 17, null, 15, null, null, null,
+      19, null, 16, null, 14, null, null, null,
+      16, null, 19, null, 24, null, 28, null,
+      24, null, 21, null, 19, null, null, null,
+      17, null, 19, null, 21, null, 19, null,
+      16, null, null, null, null, null, null, null,
     ],
     gain: 0.15,
   },
-  forest: {
-    tempo: 96,
-    root: 196,
+  wizard: {
+    tempo: 76,
+    root: 220,
     wave: 'sine',
-    bassWave: 'triangle',
-    progression: [0, 5, 9, 7],
+    bassWave: 'sine',
+    progression: [0, 8, 3, 10, 0, 8, 5, 7],
     melody: [
-      12, null, 16, 19, null, 16, null, null,
-      17, null, 21, 24, null, 21, null, null,
-      16, null, 21, 24, null, 21, 16, null,
-      14, null, 19, 23, null, 19, null, null,
+      12, null, null, 15, null, null, 19, null,
+      20, null, null, null, 19, null, 15, null,
+      15, null, null, 19, null, null, 22, null,
+      19, null, null, null, null, null, null, null,
+      12, null, null, 15, null, null, 24, null,
+      20, null, null, 19, null, null, 15, null,
+      17, null, null, 15, null, null, 14, null,
+      12, null, null, null, null, null, null, null,
     ],
     gain: 0.14,
   },
-  platform: {
-    tempo: 132,
-    root: 261.63,
-    wave: 'square',
+  forest: {
+    tempo: 88,
+    root: 196,
+    wave: 'sine',
     bassWave: 'triangle',
-    progression: [0, 5, 7, 5],
+    progression: [0, 5, 9, 7, 0, 5, 4, 7],
     melody: [
-      12, 16, 19, 16, 24, 19, 16, 19,
-      17, 21, 24, 21, 29, 24, 21, 24,
-      19, 23, 26, 23, 31, 26, 23, 26,
-      17, 21, 24, 21, 19, 16, 12, null,
+      16, null, 19, null, 24, null, 19, null,
+      21, null, 24, null, 21, null, null, null,
+      19, null, 24, null, 28, null, 24, null,
+      23, null, 19, null, null, null, null, null,
+      16, null, 19, null, 24, null, 26, null,
+      24, null, 21, null, 19, null, null, null,
+      21, null, 19, null, 16, null, 14, null,
+      12, null, null, null, null, null, null, null,
     ],
-    gain: 0.07,
+    gain: 0.13,
+  },
+  platform: {
+    tempo: 116,
+    root: 261.63,
+    wave: 'triangle',
+    bassWave: 'triangle',
+    progression: [0, 5, 7, 0, 9, 5, 7, 0],
+    melody: [
+      12, null, 16, null, 19, null, 16, null,
+      17, null, 21, null, 24, null, 21, null,
+      19, null, 23, null, 26, null, 23, null,
+      24, null, null, null, 19, null, null, null,
+      21, null, 24, null, 28, null, 24, null,
+      17, null, 21, null, 24, null, 21, null,
+      19, null, 23, null, 26, null, 23, null,
+      24, null, null, null, null, null, null, null,
+    ],
+    gain: 0.11,
   },
 };
 
@@ -362,14 +380,32 @@ function scheduleMusic(): void {
     const bar = Math.floor(musicStep / 8) % profile.progression.length;
     const chord = profile.progression[bar] as number;
     const stepInBar = musicStep % 8;
+    const chordFreq = (semitones: number) =>
+      profile.root * Math.pow(2, (chord + semitones) / 12);
     if (stepInBar === 0 || stepInBar === 4) {
-      const bassFreq = (profile.root / 2) * Math.pow(2, chord / 12);
-      musicNote(audio, bassFreq, nextStepAt, stepDuration * 3.6, profile.bassWave, 0.5);
+      musicNote(audio, chordFreq(0) / 2, nextStepAt, stepDuration * 3.8, profile.bassWave, 0.42);
     }
+    if (stepInBar === 0) {
+      // Warm chord pad under the melody for the whole bar.
+      for (const tone of [4, 7, 12]) {
+        musicNote(audio, chordFreq(tone), nextStepAt, stepDuration * 7.6, 'sine', 0.07);
+      }
+    }
+    // Gentle arpeggio keeps the loop moving without stealing attention.
+    const arpTones = [12, 16, 19, 16, 12, 16, 19, 24];
+    musicNote(
+      audio,
+      chordFreq(arpTones[stepInBar] as number),
+      nextStepAt,
+      stepDuration * 1.4,
+      'sine',
+      0.055,
+    );
     const melodyNote = profile.melody[musicStep % profile.melody.length];
     if (melodyNote !== null && melodyNote !== undefined) {
-      const freq = profile.root * Math.pow(2, (chord + melodyNote) / 12);
-      musicNote(audio, freq, nextStepAt, stepDuration * 1.8, profile.wave, 0.34);
+      musicNote(audio, chordFreq(melodyNote), nextStepAt, stepDuration * 2.6, profile.wave, 0.3);
+      // Soft harmony a third below, for a fuller melodic feel.
+      musicNote(audio, chordFreq(melodyNote - 4), nextStepAt, stepDuration * 2.6, 'sine', 0.09);
     }
     musicStep += 1;
     nextStepAt += stepDuration;

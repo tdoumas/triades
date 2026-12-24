@@ -2,7 +2,7 @@ import { defaultProgress, type Progress } from '../storage';
 import {
   activeBattleRef,
   cachedProfile,
-  createChildProfile,
+  createFamilyProfile,
   createFamily,
   currentProfile,
   fetchFamilyProfiles,
@@ -707,25 +707,32 @@ export class CloudUi {
         <h3>Διαχείριση προφίλ</h3>
         <div id="familyProfileList" aria-live="polite"><p class="cloud-hint">Φόρτωση προφίλ…</p></div>
         <form id="addChildForm" class="cloud-form" novalidate>
-          <h4>Νέο προφίλ παιδιού</h4>
+          <h4>Νέο προφίλ</h4>
+          <label>Ρόλος
+            <select name="role" id="addProfileRole">
+              <option value="child" selected>🧒 Παιδί</option>
+              <option value="parent">👨‍👩‍👧 Γονέας (διαχειριστής)</option>
+            </select>
+          </label>
           <label>Όνομα
             <input name="displayName" type="text" maxlength="24" autocomplete="off" required />
           </label>
           ${this.avatarPickerHtml('🐼')}
-          <label>PIN παιδιού (4 ψηφία)
-            <input name="pin" type="password" inputmode="numeric" pattern="[0-9]*"
+          <label><span id="addProfilePinLabel">PIN παιδιού (4 ψηφία)</span>
+            <input name="pin" id="addProfilePin" type="password" inputmode="numeric" pattern="[0-9]*"
               maxlength="4" autocomplete="new-password" required />
           </label>
+          <p class="cloud-hint">Ο γονέας μπορεί να προσθέτει προφίλ, να αλλάζει PIN και να εκδίδει νέο κωδικό οικογένειας.</p>
           <button type="submit" class="dialog-btn primary cloud-submit">Προσθήκη προφίλ</button>
         </form>
         <form id="resetPinForm" class="cloud-form" novalidate>
-          <h4>Αλλαγή PIN παιδιού</h4>
+          <h4>Αλλαγή PIN προφίλ</h4>
           <label>Προφίλ
             <select name="profileId" id="resetPinSelect" required></select>
           </label>
-          <label>Νέο PIN (4 ψηφία)
-            <input name="pin" type="password" inputmode="numeric" pattern="[0-9]*"
-              maxlength="4" autocomplete="new-password" required />
+          <label><span id="resetPinLabel">Νέο PIN (4 ψηφία)</span>
+            <input name="pin" id="resetPinInput" type="password" inputmode="numeric" pattern="[0-9]*"
+              maxlength="6" autocomplete="new-password" required />
           </label>
           <button type="submit" class="dialog-btn cloud-submit">Αλλαγή PIN</button>
         </form>
@@ -750,27 +757,42 @@ export class CloudUi {
     const addForm = this.q<HTMLFormElement>('#addChildForm');
     if (addForm) {
       this.bindAvatarPicker(addForm);
+      const roleSelect = this.q<HTMLSelectElement>('#addProfileRole');
+      roleSelect?.addEventListener('change', () => {
+        const isParentRole = roleSelect.value === 'parent';
+        const pinInput = this.q<HTMLInputElement>('#addProfilePin');
+        const pinLabel = this.q<HTMLSpanElement>('#addProfilePinLabel');
+        if (pinInput) {
+          pinInput.maxLength = isParentRole ? 6 : 4;
+          pinInput.value = '';
+        }
+        if (pinLabel) {
+          pinLabel.textContent = isParentRole ? 'PIN γονέα (6 ψηφία)' : 'PIN παιδιού (4 ψηφία)';
+        }
+      });
       addForm.addEventListener('submit', (event) => {
         event.preventDefault();
         const data = new FormData(addForm);
         const displayName = sanitizeDisplayName(String(data.get('displayName') ?? ''));
         const avatar = String(data.get('avatar') ?? '⭐');
         const pin = String(data.get('pin') ?? '');
+        const role = data.get('role') === 'parent' ? 'parent' : 'child';
+        const pinLength = role === 'parent' ? 6 : 4;
         if (!isValidDisplayName(displayName)) {
           this.showError('Γράψε ένα όνομα 1–24 χαρακτήρων.');
           return;
         }
-        if (!isValidPin(pin, 4)) {
-          this.showError('Το PIN παιδιού πρέπει να έχει 4 ψηφία.');
+        if (!isValidPin(pin, pinLength)) {
+          this.showError(`Το PIN ${role === 'parent' ? 'γονέα' : 'παιδιού'} πρέπει να έχει ${pinLength} ψηφία.`);
           return;
         }
         const submit = addForm.querySelector<HTMLButtonElement>('.cloud-submit');
         void this.withBusy(submit, async () => {
-          const child = await createChildProfile({ displayName, avatar, pin });
-          this.familyProfiles = [...this.familyProfiles, child];
+          const created = await createFamilyProfile({ displayName, avatar, pin, role });
+          this.familyProfiles = [...this.familyProfiles, created];
           addForm.reset();
           this.renderFamilyProfileList();
-          this.deps.toast(`🎉 Το προφίλ «${child.displayName}» δημιουργήθηκε.`);
+          this.deps.toast(`🎉 Το προφίλ «${created.displayName}» δημιουργήθηκε.`);
         });
       });
     }
@@ -828,14 +850,24 @@ export class CloudUi {
     }
     const select = this.q<HTMLSelectElement>('#resetPinSelect');
     if (select) {
-      const children = this.familyProfiles.filter((profile) => profile.role === 'child');
-      select.innerHTML = children
+      const others = this.familyProfiles.filter((item) => item.id !== this.profile?.id);
+      select.innerHTML = others
         .map(
-          (profile) =>
-            `<option value="${escapeHtml(profile.id)}">${escapeHtml(profile.avatar)} ${escapeHtml(profile.displayName)}</option>`,
+          (item) =>
+            `<option value="${escapeHtml(item.id)}">${escapeHtml(item.avatar)} ${escapeHtml(item.displayName)} (${ROLE_LABEL[item.role]})</option>`,
         )
         .join('');
-      select.disabled = children.length === 0;
+      select.disabled = others.length === 0;
+      const updateResetLabel = () => {
+        const target = this.familyProfiles.find((item) => item.id === select.value);
+        const pinLength = target?.role === 'parent' ? 6 : 4;
+        const label = this.q<HTMLSpanElement>('#resetPinLabel');
+        const input = this.q<HTMLInputElement>('#resetPinInput');
+        if (label) label.textContent = `Νέο PIN (${pinLength} ψηφία)`;
+        if (input) input.maxLength = pinLength;
+      };
+      select.onchange = updateResetLabel;
+      updateResetLabel();
     }
   }
 

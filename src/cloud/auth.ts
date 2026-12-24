@@ -199,11 +199,12 @@ export async function loginWithPin(input: {
   return adoptSession(profile, data.session, familyCode);
 }
 
-/** Parent-only: adds a child profile to the signed-in parent's family. */
-export async function createChildProfile(input: {
+/** Parent-only: adds a child or another parent profile to the family. */
+export async function createFamilyProfile(input: {
   displayName: string;
   avatar: string;
   pin: string;
+  role: 'child' | 'parent';
 }): Promise<Profile> {
   const data = await callFamilyAuth<{ profile?: unknown }>(
     'create_profile',
@@ -211,14 +212,14 @@ export async function createChildProfile(input: {
       display_name: input.displayName,
       avatar: input.avatar,
       pin: input.pin,
-      role: 'child',
+      role: input.role,
     },
     { asUser: true },
   );
   return normalizeProfile(data.profile);
 }
 
-/** Parent-only: resets a child profile's PIN. */
+/** Parent-only: resets another profile's PIN (length by its role). */
 export async function resetChildPin(profileId: string, pin: string): Promise<void> {
   await callFamilyAuth<{ profile_id?: string; reset?: boolean }>(
     'reset_pin',
