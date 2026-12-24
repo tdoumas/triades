@@ -37,6 +37,15 @@ import {
   type Arrow,
   type ArrowsState,
 } from './engine';
+import {
+  bodyLength,
+  buildExitTrack,
+  exitDurationMs,
+  snakeEase,
+  snakeWindow,
+  trackLength,
+  type Pt,
+} from './snake';
 
 export interface ArrowsGameDeps {
   getProfile(): Profile | null;
@@ -79,7 +88,6 @@ interface ArrowsSoloProgress {
 
 const SOLO_PROGRESS_KEY = 'triades-arrows-progress-v1';
 const SLOT_COLORS = ['#2f9e6e', '#e8590c', '#1971c2', '#a61e4d'];
-const EXIT_MS = 560;
 /** Harmonious arrow palette; each arrow keeps its color while sliding. */
 const ARROW_COLORS = [
   '#e8590c', '#1971c2', '#2f9e6e', '#a61e4d', '#7048e8',
@@ -88,6 +96,14 @@ const ARROW_COLORS = [
 
 function arrowColor(board: ArrowsState, arrow: Arrow): string {
   return ARROW_COLORS[(arrow.id * 7 + (board.seed % 10)) % ARROW_COLORS.length] as string;
+}
+
+/** Arrowhead polygon points for a head center + unit direction. */
+function headPolygon([cx, cy]: Pt, [dx, dy]: Pt): string {
+  const tip = `${cx + dx * 0.44},${cy + dy * 0.44}`;
+  const baseA = `${cx - dx * 0.16 - dy * 0.36},${cy - dy * 0.16 + dx * 0.36}`;
+  const baseB = `${cx - dx * 0.16 + dy * 0.36},${cy - dy * 0.16 - dx * 0.36}`;
+  return `${tip} ${baseA} ${baseB}`;
 }
 
 function reducedMotion(): boolean {
@@ -340,14 +356,19 @@ export class ArrowsGame {
 
   private arrowSvg(board: ArrowsState, arrow: Arrow, interactive: boolean): string {
     const color = arrowColor(board, arrow);
-    const points = arrow.cells.map(([x, y]) => `${x + 0.5},${y + 0.5}`).join(' ');
-    const [hx, hy] = headCell(arrow);
-    const [dx, dy] = ARROW_DELTA[arrow.dir];
-    const cx = hx + 0.5;
-    const cy = hy + 0.5;
-    const tip = `${cx + dx * 0.44},${cy + dy * 0.44}`;
-    const baseA = `${cx - dx * 0.16 - dy * 0.36},${cy - dy * 0.16 + dx * 0.36}`;
-    const baseB = `${cx - dx * 0.16 + dy * 0.36},${cy - dy * 0.16 - dx * 0.36}`;
+    const track = buildExitTrack(arrow, board.size);
+    const win = snakeWindow(track, bodyLength(arrow), 0);
+    const points = win.points.map(([x, y]) => `${x},${y}`).join(' ');
+    // Tapered tail: thinner stroke over the first stretch of the body.
+    const tailPoints = win.points
+      .slice(0, 13)
+      .map(([x, y]) => `${x},${y}`)
+      .join(' ');
+    const bodyPoints = win.points
+      .slice(6)
+      .map(([x, y]) => `${x},${y}`)
+      .join(' ');
+    const headPoints = headPolygon(win.head, win.headDir);
     const classes = [
       'arrows-arrow',
       this.exitingId === arrow.id ? 'exiting' : '',
@@ -360,9 +381,10 @@ export class ArrowsGame {
     return `<g class="${classes}" data-arrows-arrow="${arrow.id}"
         ${interactive ? 'role="button"' : ''} aria-label="Βέλος ${ARROW_DIR_LABEL[arrow.dir]}">
       <polyline class="arrows-hit" points="${points}" />
-      <polyline class="arrows-body" points="${points}" stroke="${color}" />
-      <polyline class="arrows-shine" points="${points}" />
-      <polygon class="arrows-head" points="${tip} ${baseA} ${baseB}"
+      <polyline class="arrows-tail" points="${tailPoints}" stroke="${color}" />
+      <polyline class="arrows-body" points="${bodyPoints}" stroke="${color}" />
+      <polyline class="arrows-shine" points="${bodyPoints}" />
+      <polygon class="arrows-head" points="${headPoints}"
         fill="${color}" stroke="${color}" />
     </g>`;
   }
@@ -925,8 +947,8 @@ export class ArrowsGame {
   }
 
   /**
-   * Shared tap flow: a free arrow first slides out with a fading trail
-   * (animation), then the engine applies the tap; a blocked arrow
+   * Shared tap flow: a free arrow first slithers out like a little
+   * snake (animation), then the engine applies the tap; a blocked arrow
    * shakes, its blockers flash red, and a heart breaks.
    */
   private tapBoard(board: ArrowsState, arrowId: number, after: () => void): void {
@@ -939,8 +961,7 @@ export class ArrowsGame {
       this.exitingId = arrowId;
       this.deps.play('whoosh');
       this.deps.vibrate(20);
-      this.animateExit(board, arrow);
-      const duration = reducedMotion() ? 60 : EXIT_MS;
+      const duration = this.animateExit(board, arrow);
       window.setTimeout(() => {
         this.exitingId = null;
         tapArrow(board, arrowId);
@@ -959,49 +980,43 @@ export class ArrowsGame {
   }
 
   /**
-   * Slides the arrow group out of the board in its head direction with
-   * two fading ghost copies trailing behind. Distances are in grid
-   * cells: CSS transforms on SVG children use local user units.
+   * «Φιδάκι» exit: the head leads straight through its lane beyond the
+   * edge and the body follows its own track, bends travelling along it
+   * and straightening as it leaves. Per rAF frame the SVG path is
+   * redrawn as the moving window of the track. Returns the animation
+   * duration; the caller's timeout removes the arrow regardless, so a
+   * throttled rAF (background tab) cannot strand it.
    */
-  private animateExit(board: ArrowsState, arrow: Arrow): void {
+  private animateExit(board: ArrowsState, arrow: Arrow): number {
+    if (reducedMotion()) return 60;
+    const track = buildExitTrack(arrow, board.size);
+    const body = bodyLength(arrow);
+    const duration = exitDurationMs(track, body);
     const el = this.root.querySelector<SVGGElement>(
       `[data-arrows-arrow="${arrow.id}"]`,
     );
-    if (!el || reducedMotion()) return;
-    const [dx, dy] = ARROW_DELTA[arrow.dir];
-    const distance = board.size + arrow.cells.length + 1;
-    const end = `translate(${dx * distance}px, ${dy * distance}px)`;
-    const back = `translate(${-dx * 0.14}px, ${-dy * 0.14}px)`;
-    // Ghost trail: clones that follow with a delay and fade out.
-    const parent = el.parentNode;
-    if (parent) {
-      for (const [delay, opacity] of [
-        [70, 0.35],
-        [140, 0.18],
-      ] as Array<[number, number]>) {
-        const ghost = el.cloneNode(true) as SVGGElement;
-        ghost.removeAttribute('data-arrows-arrow');
-        ghost.classList.add('arrows-ghost');
-        ghost.style.opacity = String(opacity);
-        parent.insertBefore(ghost, el);
-        ghost.animate(
-          [
-            { transform: 'translate(0px, 0px)', opacity },
-            { transform: end, opacity: 0 },
-          ],
-          { duration: EXIT_MS, delay, easing: 'cubic-bezier(0.5, 0, 0.75, 0.45)', fill: 'forwards' },
-        );
-      }
-    }
+    if (!el) return duration;
+    const tail = el.querySelector('.arrows-tail');
+    const bodyEl = el.querySelector('.arrows-body');
+    const shine = el.querySelector('.arrows-shine');
+    const hit = el.querySelector('.arrows-hit');
+    const head = el.querySelector('.arrows-head');
+    const maxTravel = Math.max(0, trackLength(track) - body);
     el.classList.add('exiting');
-    el.animate(
-      [
-        { transform: 'translate(0px, 0px)', filter: 'brightness(1.3) drop-shadow(0 0 0.12px rgba(245,179,1,0.9))' },
-        { transform: back, filter: 'brightness(1.18)', offset: 0.16 },
-        { transform: end, filter: 'brightness(1.05)' },
-      ],
-      { duration: EXIT_MS, easing: 'cubic-bezier(0.5, 0, 0.75, 0.45)', fill: 'forwards' },
-    );
+    const started = performance.now();
+    const frame = (now: number): void => {
+      const t = Math.min(1, (now - started) / duration);
+      const win = snakeWindow(track, body, snakeEase(t) * maxTravel);
+      const pts = win.points.map(([x, y]) => `${x},${y}`);
+      tail?.setAttribute('points', pts.slice(0, 13).join(' '));
+      bodyEl?.setAttribute('points', pts.slice(6).join(' '));
+      shine?.setAttribute('points', pts.slice(6).join(' '));
+      hit?.setAttribute('points', pts.join(' '));
+      head?.setAttribute('points', headPolygon(win.head, win.headDir));
+      if (t < 1 && el.isConnected) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    return duration;
   }
 
   // --------------------------------------------------------------- battle

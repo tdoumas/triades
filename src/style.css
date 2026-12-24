@@ -3111,6 +3111,14 @@ body.spot-mode .cloudbar {
   pointer-events: stroke;
 }
 
+.arrows-tail {
+  fill: none;
+  stroke-width: 0.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
 .arrows-body {
   fill: none;
   stroke-width: 0.52;
@@ -3137,13 +3145,10 @@ body.spot-mode .cloudbar {
 
 .arrows-arrow.exiting {
   pointer-events: none;
+  filter: brightness(1.12) drop-shadow(0 0.03px 0.09px rgba(60, 45, 20, 0.45));
 }
 
-.arrows-ghost {
-  pointer-events: none;
-  filter: blur(0.03px);
-}
-
+.arrows-arrow.blocker .arrows-tail,
 .arrows-arrow.blocker .arrows-body,
 .arrows-arrow.blocker .arrows-head {
   animation: arrows-blocker-flash 0.45s ease-in-out 2;
@@ -3442,7 +3447,8 @@ body.spot-mode .cloudbar {
 @media (prefers-reduced-motion: reduce) {
   .arrows-arrow.hint,
   .arrows-hint-lane,
-  .arrows-arrow.blocker .arrows-body,
+  .arrows-arrow.blocker .arrows-tail,
+.arrows-arrow.blocker .arrows-body,
   .arrows-arrow.blocker .arrows-head,
   .arrows-heart.heart-lost {
     animation: none;
