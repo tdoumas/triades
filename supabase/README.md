@@ -14,6 +14,10 @@ No secret keys belong in this repository or in the frontend.
   battles: slots 1-4, `battle_players.rank`, ranking finalization,
   redefined join/ready/finish/fail/leave/rematch RPCs. Apply after the
   base migration; existing two-player battles keep working.
+- `migrations/20261224191500_spot_difference.sql` — «Βρες τη Διαφορά»
+  battles: `spot_battles`/`spot_players`/`spot_claims`, 3 rounds x 5
+  differences, atomic first-tap claims, ranking by total claims. Apply
+  after the multiplayer migration.
 - `functions/family-auth/index.ts` — Edge Function, no external
   imports (REST + WebCrypto only).
 - `config.toml` — sets `verify_jwt = false` for `family-auth`.
@@ -116,7 +120,8 @@ grants or policies.
   (finishers are ranked on finishing, the rest at finalization).
 
 Realtime publishes `profiles`, `progress`, `score_events`, `battles`,
-`battle_players` (RLS applies to subscribers).
+`battle_players`, `spot_battles`, `spot_players`, `spot_claims`
+(RLS applies to subscribers).
 
 ## RPCs (authenticated unless noted)
 
@@ -172,6 +177,40 @@ hint code (for example `battle_not_found`, `already_in_battle`,
   battle_draws }`, ordered by `total_score` (sum of solo best scores)
   descending. Only finished battles count; rank 1 is a win, other places in a battle with a winner are losses, and no finisher is a draw.
 - `health_check()` — also callable by `anon`; see keep-alive above.
+
+### Spot-the-difference battles («Βρες τη Διαφορά»)
+
+Tables `spot_battles` (code, `seeds` — one server seed per round,
+`current_round`, `round_starts_at`), `spot_players` (slot, ready,
+status, `score` = differences claimed, `rank`) and `spot_claims`
+(primary key `battle_id, round, difference_index`, so each of the 5
+differences per round can be claimed by exactly one player). RLS:
+family members may select; all writes go through RPCs. Realtime
+publishes all three tables. RPCs return
+`{ battle, players, claims }`:
+
+- `create_spot_battle()` / `join_spot_battle(p_code)` — 2-4 players,
+  same family, lobby (`waiting`). Creating/joining is blocked while
+  the caller is in another active battle of either game.
+- `set_spot_ready(p_battle_id, p_ready)` — when at least two players
+  are present and all are ready, status becomes `countdown` with
+  `starts_at`/`round_starts_at` 5 seconds out.
+- `claim_spot_difference(p_battle_id, p_round, p_difference_index)` —
+  atomic under the battle row lock; returns the state plus
+  `claimed: boolean` (false when someone else got it first or the
+  round already advanced). The 5th claim of a round advances to the
+  next round with `round_starts_at` 4 seconds out; after round 3 the
+  battle is `finished` and ranked by total claims (ties share a rank,
+  `winner_profile_id` is the sole top scorer or null on a tie).
+- `leave_spot_battle(p_battle_id)` — lobby leave deletes the row and
+  passes host; during play marks `left` (claims stand). When nobody
+  active remains, the battle finalizes by score if any claim exists.
+- `rematch_spot_battle(p_battle_id)` — finished battles only, fresh
+  code/seeds, previous non-left participants pre-joined, nobody ready;
+  idempotent while a live rematch exists.
+- `expire_spot_battle(p_battle_id)` — forces lazy expiry/finalization.
+  Battles expire after 30 minutes; a started battle with claims is
+  finalized by score instead of expiring.
 
 Identity helpers `current_profile_id()`, `current_family_id()` and
 `is_parent()` are executable by `authenticated` (RLS policies use

@@ -1629,3 +1629,445 @@ body.in-battle .board {
     font-size: 11px;
   }
 }
+
+/* --- Game picker: Τριάδες | Βρες τη Διαφορά --- */
+.game-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.game-picker-btn {
+  min-height: 42px;
+  border: 2px solid var(--accent-border);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: clamp(15px, 4.4vw, 18px);
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 10px var(--shadow-color);
+}
+
+.game-picker-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.game-picker-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.game-picker-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* The tile-battle button belongs to Τριάδες; spot has its own battle tab. */
+body.spot-mode #battleBtn {
+  display: none;
+}
+
+body.spot-mode .cloudbar {
+  grid-template-columns: 1fr 1.15fr;
+}
+
+#tileGame {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+#tileGame[hidden],
+.spot-game[hidden] {
+  display: none;
+}
+
+/* --- «Βρες τη Διαφορά» --- */
+.spot-game {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.spot-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.spot-mode-btn {
+  min-height: 44px;
+  border: 2px solid var(--accent-border);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: clamp(15px, 4.4vw, 18px);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.spot-mode-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.spot-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 800;
+  font-size: clamp(15px, 4.4vw, 18px);
+}
+
+.spot-stars {
+  font-size: clamp(18px, 5.5vw, 24px);
+  letter-spacing: 2px;
+}
+
+.spot-prompt {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(16px, 4.8vw, 20px);
+  font-weight: 700;
+}
+
+.spot-note,
+.spot-error {
+  margin: 0;
+  text-align: center;
+  font-weight: 700;
+}
+
+.spot-error {
+  color: #c92a2a;
+}
+
+.spot-panels {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.spot-panel {
+  position: relative;
+  /* Two stacked 4:3 panels must fit the remaining phone height. */
+  width: min(100%, 500px, calc((100dvh - 360px) / 1.5));
+  aspect-ratio: 4 / 3;
+  border-radius: 18px;
+  border: 3px solid var(--accent-border);
+  overflow: hidden;
+  container-type: inline-size;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.spot-panel:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.spot-theme-garden {
+  background: linear-gradient(180deg, #bfe8ff 0 55%, #9be15d 55% 100%);
+}
+
+.spot-theme-beach {
+  background: linear-gradient(180deg, #aee7ff 0 45%, #4dabf7 45% 68%, #ffe8a3 68% 100%);
+}
+
+.spot-theme-space {
+  background: linear-gradient(180deg, #141b3d 0 70%, #2b2d5c 70% 100%);
+}
+
+.spot-theme-farm {
+  background: linear-gradient(180deg, #cdeffd 0 50%, #f7d774 50% 72%, #a9e34b 72% 100%);
+}
+
+.spot-theme-winter {
+  background: linear-gradient(180deg, #dbeafe 0 55%, #ffffff 55% 100%);
+}
+
+.spot-object {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  line-height: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.18));
+}
+
+.spot-circle {
+  position: absolute;
+  width: 17cqw;
+  height: 17cqw;
+  transform: translate(-50%, -50%);
+  border: 0.9cqw solid;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: spot-pop 0.35s ease;
+}
+
+.spot-circle-badge {
+  position: absolute;
+  top: -3.5cqw;
+  right: -3.5cqw;
+  width: 7cqw;
+  height: 7cqw;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 4.5cqw;
+  border: 0.6cqw solid #fff;
+}
+
+.spot-hint-pulse {
+  position: absolute;
+  width: 26cqw;
+  height: 26cqw;
+  transform: translate(-50%, -50%);
+  border: 1cqw dashed #fab005;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: spot-pulse 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes spot-pop {
+  from {
+    scale: 0.4;
+    opacity: 0;
+  }
+  to {
+    scale: 1;
+    opacity: 1;
+  }
+}
+
+@keyframes spot-pulse {
+  from {
+    scale: 0.85;
+    opacity: 0.55;
+  }
+  to {
+    scale: 1.08;
+    opacity: 1;
+  }
+}
+
+.spot-panel.shake {
+  animation: spot-shake 0.4s ease;
+}
+
+@keyframes spot-shake {
+  20% {
+    transform: translateX(-5px);
+  }
+  45% {
+    transform: translateX(5px);
+  }
+  70% {
+    transform: translateX(-3px);
+  }
+  90% {
+    transform: translateX(2px);
+  }
+}
+
+.spot-controls {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.spot-big-btn {
+  min-height: 54px;
+  padding: 8px 20px;
+  border: 2px solid var(--accent-border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: clamp(16px, 4.8vw, 19px);
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 3px 10px var(--shadow-color);
+}
+
+.spot-big-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.spot-big-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.spot-big-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.spot-celebrate {
+  text-align: center;
+  font-size: clamp(19px, 5.6vw, 24px);
+  font-weight: 800;
+}
+
+.spot-code {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(34px, 11vw, 48px);
+  font-weight: 900;
+  letter-spacing: 4px;
+}
+
+.spot-players {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spot-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 2px solid var(--accent-border);
+  border-radius: 14px;
+  background: var(--panel);
+  font-size: clamp(15px, 4.4vw, 18px);
+}
+
+.spot-player.me {
+  border-color: var(--accent);
+}
+
+.spot-player.empty {
+  opacity: 0.55;
+}
+
+.spot-player span:last-child {
+  margin-left: auto;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.spot-scoreboard {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.spot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border: 2.5px solid;
+  border-radius: 999px;
+  background: var(--card);
+  font-weight: 700;
+  font-size: clamp(13px, 3.9vw, 16px);
+}
+
+.spot-chip.me {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+.spot-chip.left {
+  opacity: 0.5;
+}
+
+.spot-countdown {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(44px, 14vw, 64px);
+  font-weight: 900;
+  line-height: 1.05;
+}
+
+.spot-result {
+  margin: 0;
+  text-align: center;
+  font-size: clamp(24px, 7vw, 32px);
+  font-weight: 900;
+}
+
+.spot-join-label {
+  font-weight: 800;
+}
+
+.spot-join-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.spot-join-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 54px;
+  padding: 8px 14px;
+  border: 2px solid var(--accent-border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+/* Wider screens / landscape: panels side by side, app column widens. */
+@media (min-width: 720px) {
+  .app {
+    max-width: 860px;
+  }
+
+  .spot-panels {
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-start;
+  }
+
+  .spot-panel {
+    width: min(49%, calc((100dvh - 330px) * 1.3333));
+  }
+}
+
+@media (max-width: 620px) {
+  .game-picker-btn,
+  .spot-mode-btn {
+    min-height: 38px;
+  }
+
+  .spot-big-btn {
+    min-height: 50px;
+    padding: 8px 16px;
+  }
+
+  .spot-panel {
+    width: min(100%, calc((100dvh - 340px) / 1.5));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spot-circle,
+  .spot-hint-pulse,
+  .spot-panel.shake {
+    animation: none;
+  }
+}

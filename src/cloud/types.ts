@@ -95,3 +95,60 @@ export interface ScoreEventInput {
 }
 
 export type { Progress };
+
+// --- «Βρες τη Διαφορά» (spot-the-difference) battles -------------------
+
+export type SpotBattleStatus =
+  | 'waiting'
+  | 'countdown'
+  | 'playing'
+  | 'finished'
+  | 'cancelled'
+  | 'expired';
+
+export type SpotPlayerStatus = 'joined' | 'ready' | 'playing' | 'finished' | 'left';
+
+export interface SpotBattle {
+  id: string;
+  familyId: string;
+  code: string;
+  /** One server seed per round (3 rounds); same scene on every device. */
+  seeds: number[];
+  status: SpotBattleStatus;
+  currentRound: number;
+  createdBy: string;
+  startsAt: string | null;
+  roundStartsAt: string | null;
+  finishedAt: string | null;
+  winnerProfileId: string | null;
+  expiresAt: string | null;
+  createdAt: string | null;
+}
+
+export interface SpotPlayer {
+  battleId: string;
+  profileId: string;
+  slot: number;
+  isHost: boolean;
+  ready: boolean;
+  status: SpotPlayerStatus;
+  score: number;
+  rank: number | null;
+  /** Joined client-side from the family profile list when available. */
+  displayName?: string;
+  avatar?: string;
+}
+
+export interface SpotClaim {
+  battleId: string;
+  round: number;
+  differenceIndex: number;
+  profileId: string;
+  claimedAt: string | null;
+}
+
+export interface SpotBattleState {
+  battle: SpotBattle;
+  players: SpotPlayer[];
+  claims: SpotClaim[];
+}

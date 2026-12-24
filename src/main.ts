@@ -20,6 +20,8 @@ import { setPendingBattleCode } from './cloud/auth';
 import { normalizeCode } from './cloud/helpers';
 import { CloudUi, type BattleBarState, type BattleSnapshot } from './cloud/ui';
 import type { Battle } from './cloud/types';
+import { setPendingSpotCode } from './cloud/spotBattle';
+import { SpotGame, bindSpotJoinForm } from './spot/spotGame';
 import './style.css';
 
 const app = document.getElementById('app') as HTMLDivElement;
@@ -33,6 +35,11 @@ app.innerHTML = `
         <button id="settingsBtn" class="icon-btn" type="button" aria-label="Ρυθμίσεις">⚙️</button>
       </div>
     </header>
+
+    <nav class="game-picker" aria-label="Επιλογή παιχνιδιού">
+      <button id="pickerTilesBtn" class="game-picker-btn active" type="button" aria-pressed="true">🧩 Τριάδες</button>
+      <button id="pickerSpotBtn" class="game-picker-btn" type="button" aria-pressed="false">🔍 Διαφορά</button>
+    </nav>
 
     <nav class="cloudbar" aria-label="Προφίλ, βαθμολογία και μάχες">
       <button id="profileBtn" class="cloud-btn" type="button">👤 Προφίλ</button>
@@ -51,6 +58,7 @@ app.innerHTML = `
       </div>
     </div>
 
+    <div id="tileGame">
     <div class="levelbar">
       <button id="prevLevelBtn" class="nav-btn" type="button" aria-label="Προηγούμενο επίπεδο">‹</button>
       <label class="level-label" for="levelSelect">Επίπεδο</label>
@@ -79,6 +87,9 @@ app.innerHTML = `
     </div>
 
     <p class="tagline">Μάζεψε τρία ίδια πλακίδια για να εξαφανιστούν. Πρόσεξε μη γεμίσει ο δίσκος!</p>
+    </div>
+
+    <section id="spotGame" class="spot-game" hidden aria-label="Βρες τη Διαφορά"></section>
   </div>
 
   <div id="overlay" class="overlay" hidden>
@@ -387,6 +398,15 @@ function startLevel(level: number): void {
 
 function prepareBattle(battle: Battle): void {
   if (clearTimer !== null) window.clearTimeout(clearTimer);
+  if (activeGame !== 'tiles') {
+    // A tile battle is starting (e.g. resumed): bring its board on screen.
+    activeGame = 'tiles';
+    $('tileGame').hidden = false;
+    $('spotGame').hidden = true;
+    spotGame?.hide();
+    document.querySelector('.logo')!.innerHTML =
+      '<span aria-hidden="true">🧩</span> Τριάδες';
+  }
   state = createLevel(battle.level, battle.seed);
   battleMode = {
     battleId: battle.id,
@@ -404,6 +424,7 @@ function prepareBattle(battle: Battle): void {
   timerStartedAt = Number.isFinite(startsAtMs) ? startsAtMs : null;
   hideDialog();
   render();
+  updatePicker();
 }
 
 function exitBattle(): void {
@@ -417,6 +438,7 @@ function exitBattle(): void {
   timerStartedAt = null;
   hideDialog();
   render();
+  updatePicker();
 }
 
 function setBattleBar(barState: BattleBarState | null): void {
@@ -692,6 +714,7 @@ function showHelp(): void {
        <li>Χρησιμοποίησε <strong>Αναίρεση</strong>, <strong>Ανακάτεμα</strong> και <strong>Υπόδειξη</strong> όταν κολλήσεις.</li>
        <li>Με <strong>προφίλ</strong> η πρόοδος συγχρονίζεται ανάμεσα σε συσκευές, βλέπεις τη βαθμολογία της οικογένειας και παίζεις <strong>μάχες</strong> στην ίδια πίστα με αντίπαλο (χωρίς βοηθήματα).</li>
        <li>Από το <strong>⚙️</strong> αλλάζεις θέμα, μουσική, ήχο και δόνηση· η αλλαγή θέματος γίνεται αμέσως χωρίς να χάσεις την πρόοδο της πίστας.</li>
+       <li>Στο <strong>🔍 Διαφορά</strong> ψάχνεις τις 5 διαφορές ανάμεσα σε δύο εικόνες, μόνος σου ή σε οικογενειακή μάχη 3 γύρων με τα ίδια προφίλ.</li>
      </ul>
      <p>📴 Μετά την πρώτη φόρτωση, το παιχνίδι παίζεται και <strong>offline</strong>. Ως επισκέπτης η πρόοδος μένει σε αυτή τη συσκευή· με προφίλ συγχρονίζεται όταν υπάρξει σύνδεση.</p>
      ${isIos ? '<p>📱 Για εγκατάσταση σε iPhone/iPad: πάτα <strong>Κοινή χρήση</strong> στο Safari και μετά <strong>«Προσθήκη στην αφετηρία»</strong>.</p>' : ''}`,
@@ -808,6 +831,46 @@ window.setInterval(() => {
 applyTheme();
 render();
 
+// --- Game picker: Τριάδες | Βρες τη Διαφορά ------------------------------
+let activeGame: 'tiles' | 'spot' = 'tiles';
+let spotGame: SpotGame | null = null;
+
+function updatePicker(): void {
+  const tilesBtn = $<HTMLButtonElement>('pickerTilesBtn');
+  const spotBtn = $<HTMLButtonElement>('pickerSpotBtn');
+  tilesBtn.classList.toggle('active', activeGame === 'tiles');
+  spotBtn.classList.toggle('active', activeGame === 'spot');
+  tilesBtn.setAttribute('aria-pressed', String(activeGame === 'tiles'));
+  spotBtn.setAttribute('aria-pressed', String(activeGame === 'spot'));
+  // Switching games mid-battle would hide a live board; lock the picker.
+  const locked = battleMode !== null || (spotGame?.battleActive ?? false);
+  tilesBtn.disabled = locked && activeGame !== 'tiles';
+  spotBtn.disabled = locked && activeGame !== 'spot';
+}
+
+function switchGame(game: 'tiles' | 'spot'): void {
+  if (game === activeGame) return;
+  if (battleMode !== null || (spotGame?.battleActive ?? false)) {
+    showToast('⚔️ Τελείωσε πρώτα τη μάχη!');
+    return;
+  }
+  activeGame = game;
+  document.body.classList.toggle('spot-mode', game === 'spot');
+  play('button');
+  $('tileGame').hidden = game !== 'tiles';
+  $('spotGame').hidden = game !== 'spot';
+  document.querySelector('.logo')!.innerHTML =
+    game === 'tiles'
+      ? '<span aria-hidden="true">🧩</span> Τριάδες'
+      : '<span aria-hidden="true">🔍</span> Διαφορά';
+  if (game === 'spot') spotGame?.show();
+  else spotGame?.hide();
+  updatePicker();
+}
+
+$<HTMLButtonElement>('pickerTilesBtn').addEventListener('click', () => switchGame('tiles'));
+$<HTMLButtonElement>('pickerSpotBtn').addEventListener('click', () => switchGame('spot'));
+
 // --- Cloud profiles / leaderboard / battles ------------------------------
 // A ?battle=CODE share link is stored as a pending battle so it survives
 // the sign-in flow, then removed from the address bar.
@@ -816,6 +879,14 @@ if (battleParam) {
   setPendingBattleCode(normalizeCode(battleParam));
   const url = new URL(window.location.href);
   url.searchParams.delete('battle');
+  window.history.replaceState(null, '', url.toString());
+}
+
+const spotParam = new URLSearchParams(window.location.search).get('spot');
+if (spotParam) {
+  setPendingSpotCode(normalizeCode(spotParam));
+  const url = new URL(window.location.href);
+  url.searchParams.delete('spot');
   window.history.replaceState(null, '', url.toString());
 }
 
@@ -848,3 +919,18 @@ const cloudUi = new CloudUi({
 });
 void cloudUi.init();
 window.addEventListener('online', () => void cloudUi.handleOnline());
+
+spotGame = new SpotGame($('spotGame'), {
+  getProfile: () => cloudUi.currentProfile,
+  openProfile: () => cloudUi.openProfile(),
+  toast: (message) => showToast(message),
+  play,
+  vibrate: (pattern) => vibrate(pattern, progress.vibration),
+  onBattleActiveChange: () => updatePicker(),
+});
+bindSpotJoinForm($('spotGame'), spotGame);
+if (spotParam) {
+  switchGame('spot');
+  spotGame.handlePendingCode(normalizeCode(spotParam));
+}
+updatePicker();
