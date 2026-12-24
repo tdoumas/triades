@@ -481,7 +481,7 @@ select:focus-visible {
 .overlay {
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 2000;
   display: grid;
   place-items: center;
   padding: 20px;
@@ -571,7 +571,7 @@ select:focus-visible {
   left: 50%;
   bottom: calc(18px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  z-index: 60;
+  z-index: 2100;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -697,7 +697,7 @@ select:focus-visible {
 /* --- Cloud: profile / leaderboard / battle --- */
 .cloudbar {
   display: grid;
-  grid-template-columns: 1.2fr 1fr 0.8fr;
+  grid-template-columns: 1fr 1.15fr 0.85fr;
   gap: 6px;
 }
 
@@ -708,7 +708,7 @@ select:focus-visible {
   border-radius: 12px;
   background: var(--panel);
   color: var(--ink);
-  font-size: clamp(13px, 3.6vw, 15px);
+  font-size: clamp(12px, 3.4vw, 15px);
   font-weight: 800;
   cursor: pointer;
   box-shadow: 0 3px 10px var(--shadow-color);
