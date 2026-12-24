@@ -1584,3 +1584,48 @@ body.in-battle .board {
     width: min(100%, 500px, calc((100dvh - 290px) * 0.7778));
   }
 }
+
+/* --- Multiplayer battle bar: one compact row per opponent --- */
+.battle-opponents {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.battle-opponent-row {
+  display: grid;
+  grid-template-columns: minmax(72px, 0.9fr) 1.4fr minmax(110px, 1.3fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.battle-opponent-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.battle-opponent-detail {
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+
+.battle-rank {
+  font-size: 20px;
+  min-width: 28px;
+  text-align: center;
+}
+
+@media (max-width: 620px) {
+  .battle-opponent-row {
+    grid-template-columns: minmax(58px, 0.8fr) 1.2fr minmax(96px, 1.2fr);
+    gap: 6px;
+    font-size: 11px;
+  }
+}

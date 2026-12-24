@@ -42,15 +42,11 @@ app.innerHTML = `
 
     <div id="battleBar" class="battle-bar" hidden aria-live="polite">
       <div class="battle-bar-row">
-        <span id="battleOpponentLabel">Αντίπαλος</span>
+        <span>⚔️ Αντίπαλοι</span>
         <span id="battleStatusLabel"></span>
       </div>
-      <div class="battle-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"
-        aria-valuenow="0" aria-label="Πρόοδος αντιπάλου" id="battleOpponentProgress">
-        <span class="battle-progress-fill" id="battleOpponentFill"></span>
-      </div>
+      <div id="battleOpponents" class="battle-opponents"></div>
       <div class="battle-bar-row small">
-        <span id="battleOpponentDetail"></span>
         <span>Βοηθήματα απενεργοποιημένα</span>
       </div>
     </div>
@@ -431,15 +427,43 @@ function setBattleBar(barState: BattleBarState | null): void {
     return;
   }
   bar.hidden = false;
-  $('battleOpponentLabel').textContent = barState.opponentLabel;
   $('battleStatusLabel').textContent = barState.statusText;
-  const percent = Math.round(barState.opponentRatio * 100);
-  $('battleOpponentFill').style.width = `${percent}%`;
-  $('battleOpponentProgress').setAttribute('aria-valuenow', String(percent));
-  $('battleOpponentDetail').textContent =
-    barState.opponentRemaining === null
-      ? ''
-      : `Μένουν ${barState.opponentRemaining} · Σκορ ${barState.opponentScore ?? 0}`;
+  const container = $('battleOpponents');
+  container.innerHTML = '';
+  if (barState.opponents.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'battle-opponent-row';
+    empty.textContent = 'Αναμονή αντιπάλων…';
+    container.appendChild(empty);
+    return;
+  }
+  for (const opponent of barState.opponents) {
+    const row = document.createElement('div');
+    row.className = 'battle-opponent-row';
+    const name = document.createElement('span');
+    name.className = 'battle-opponent-name';
+    name.textContent = opponent.label;
+    const progress = document.createElement('span');
+    progress.className = 'battle-progress';
+    progress.setAttribute('role', 'progressbar');
+    progress.setAttribute('aria-valuemin', '0');
+    progress.setAttribute('aria-valuemax', '100');
+    const percent = Math.round(opponent.ratio * 100);
+    progress.setAttribute('aria-valuenow', String(percent));
+    progress.setAttribute('aria-label', `Πρόοδος ${opponent.label}`);
+    const fill = document.createElement('span');
+    fill.className = 'battle-progress-fill';
+    fill.style.width = `${percent}%`;
+    progress.appendChild(fill);
+    const detail = document.createElement('span');
+    detail.className = 'battle-opponent-detail';
+    detail.textContent =
+      opponent.remaining === null
+        ? opponent.statusText
+        : `${opponent.statusText} · Μένουν ${opponent.remaining} · Σκορ ${opponent.score ?? 0}`;
+    row.append(name, progress, detail);
+    container.appendChild(row);
+  }
 }
 
 function onWin(): void {

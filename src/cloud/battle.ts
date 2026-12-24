@@ -120,13 +120,29 @@ export async function fetchBattleState(
   if (battleError) throw battleError;
   if (!battleRow) return null;
   const battle = normalizeBattle(battleRow);
-  const { data: playerRows, error: playersError } = await supabase
-    .from('battle_players')
-    .select(
-      'battle_id,profile_id,slot,ready,status,tiles_cleared,tiles_remaining,score,moves,elapsed_ms,finished_at',
-    )
-    .eq('battle_id', battleId)
-    .order('slot', { ascending: true });
+  const playerColumns =
+    'battle_id,profile_id,slot,ready,status,tiles_cleared,tiles_remaining,score,moves,elapsed_ms,finished_at,rank';
+  let playerRows: unknown[] | null = null;
+  let playersError: unknown = null;
+  {
+    const result = await supabase
+      .from('battle_players')
+      .select(playerColumns)
+      .eq('battle_id', battleId)
+      .order('slot', { ascending: true });
+    playerRows = result.data;
+    playersError = result.error;
+  }
+  if (playersError) {
+    // Older backend without the rank column yet.
+    const result = await supabase
+      .from('battle_players')
+      .select(playerColumns.replace(',rank', ''))
+      .eq('battle_id', battleId)
+      .order('slot', { ascending: true });
+    playerRows = result.data;
+    playersError = result.error;
+  }
   if (playersError) throw playersError;
   const players = (playerRows ?? []).map((row) => normalizeBattlePlayer(row));
   await decoratePlayers(players, familyId ?? battle.familyId);

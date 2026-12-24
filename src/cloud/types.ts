@@ -74,6 +74,8 @@ export interface BattlePlayer {
   moves: number;
   elapsedMs: number | null;
   finishedAt: string | null;
+  /** Final place 1-4 once assigned; finishers get it on finishing. */
+  rank: number | null;
   /** Joined client-side from the family profile list when available. */
   displayName?: string;
   avatar?: string;

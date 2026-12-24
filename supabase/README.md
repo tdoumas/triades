@@ -1,7 +1,7 @@
 # Supabase backend
 
 Backend for family profiles, cross-device progress, the family
-leaderboard and two-player battles. The frontend talks to Postgres
+leaderboard and 2-4 player battles with final ranking. The frontend talks to Postgres
 through PostgREST/Realtime with the publishable key and a profile
 session, and to the `family-auth` Edge Function for sign-in flows.
 No secret keys belong in this repository or in the frontend.
@@ -10,6 +10,10 @@ No secret keys belong in this repository or in the frontend.
 
 - `migrations/20261224170000_triades_backend.sql` — schema, RLS,
   battle/leaderboard/health RPCs, Realtime publication.
+- `migrations/20261224183000_multiplayer_battles.sql` — 2-4 player
+  battles: slots 1-4, `battle_players.rank`, ranking finalization,
+  redefined join/ready/finish/fail/leave/rematch RPCs. Apply after the
+  base migration; existing two-player battles keep working.
 - `functions/family-auth/index.ts` — Edge Function, no external
   imports (REST + WebCrypto only).
 - `config.toml` — sets `verify_jwt = false` for `family-auth`.
@@ -107,8 +111,9 @@ grants or policies.
   JavaScript number. `code` is unique among active battles.
 - `battle_players(battle_id, profile_id, family_id, slot, is_host,
   ready, status, tiles_cleared, tiles_remaining, score, moves,
-  elapsed_ms, finished_at, created_at, updated_at)` — family read
-  only; writes via RPC.
+  elapsed_ms, finished_at, rank, created_at, updated_at)` — family
+  read only; writes via RPC. `slot` is 1-4; `rank` is the final place
+  (finishers are ranked on finishing, the rest at finalization).
 
 Realtime publishes `profiles`, `progress`, `score_events`, `battles`,
 `battle_players` (RLS applies to subscribers).
@@ -124,41 +129,48 @@ hint code (for example `battle_not_found`, `already_in_battle`,
   code and seed; caller is host (slot 1), status `waiting`, expires
   in 15 minutes. Fails if the caller is already in an active battle.
 - `join_battle(p_code)` — same-family active battle by code (input
-  normalized); caller takes slot 2. Idempotent for existing players.
-- `set_battle_ready(p_battle_id, p_ready)` — when both players are
-  ready, status becomes `countdown` with `starts_at = now() + 5s`.
-  Un-readying before `starts_at` cancels the countdown. Battle status
-  is `ready` while at least one of two players is ready, else
-  `waiting`.
+  normalized); caller takes the next free slot (max 4 players).
+  Idempotent for existing players.
+- `set_battle_ready(p_battle_id, p_ready)` — when at least two players
+  have joined and all of them are ready, status becomes `countdown`
+  with `starts_at = now() + 5s`. Un-readying before `starts_at`
+  cancels the countdown. Battle status is `ready` while at least one
+  player is ready, else `waiting`.
 - `update_battle_progress(p_battle_id, p_tiles_cleared,
   p_tiles_remaining, p_score, p_moves)` — during play; values are
   stored monotonically; a no-op returning current state after the
   battle ends.
 - `finish_battle(p_battle_id, p_score, p_moves, p_tiles_cleared,
-  p_tiles_remaining = 0)` — first solver wins immediately;
-  `elapsed_ms` is measured server-side from `starts_at`. A second
-  solve within 60 seconds after the end is recorded on that player's
-  row without changing the winner.
+  p_tiles_remaining = 0)` — records finish order as `rank` (first
+  finisher is the winner); `elapsed_ms` is measured server-side from
+  `starts_at`. The battle continues until every player is
+  finished/failed/left, then finalizes the full ranking.
 - `fail_battle(p_battle_id, p_score, p_moves, p_tiles_cleared,
-  p_tiles_remaining)` — the failed player waits; opponent solving
-  wins, both failing is a draw (`winner_profile_id` null).
-- `leave_battle(p_battle_id)` — before the start, a guest's row is
-  removed and the host's readiness resets; the host leaving cancels.
-  During play it is a forfeit (opponent wins, even if already failed).
+  p_tiles_remaining)` — the failed player is out but ranked by tiles
+  cleared at finalization; the others play on. Nobody finishing is a
+  draw (`winner_profile_id` null).
+- `leave_battle(p_battle_id)` — before the start, the player's row is
+  removed and host passes to the next player; if the remaining players
+  are all ready (at least two) the countdown starts. During play the
+  player is marked `left` and ranked by progress; finished/failed
+  players keep their result.
 - `cancel_battle(p_battle_id)` — host only, before the start.
 - `rematch_battle(p_battle_id)` — finished battles only. Creates a new
   `waiting` battle at the same level with fresh seed/code; the
-  requester is host and the opponent is pre-joined in slot 2, neither
-  ready. Returns the existing live rematch if one already exists.
+  requester is host and every previous participant who did not leave
+  (and is not in another active battle) is pre-joined, nobody ready.
+  Returns the existing live rematch if one already exists.
 - `expire_battle(p_battle_id)` — forces lazy expiry and returns state.
   Battles also expire lazily inside every battle RPC: waiting/ready
   battles after 15 minutes without progress, started battles 30
-  minutes after `starts_at`.
+  minutes after `starts_at`. A started battle past expiry with at
+  least one resolved player is finalized with the current ranking
+  instead of expiring.
 - `get_family_leaderboard()` — rows `{ profile_id, display_name,
   avatar, role, total_score, current_level, unlocked_level,
   best_scores, best_times_ms, battle_wins, battle_losses,
   battle_draws }`, ordered by `total_score` (sum of solo best scores)
-  descending. Only finished battles count; a forfeit is a loss.
+  descending. Only finished battles count; rank 1 is a win, other places in a battle with a winner are losses, and no finisher is a draw.
 - `health_check()` — also callable by `anon`; see keep-alive above.
 
 Identity helpers `current_profile_id()`, `current_family_id()` and

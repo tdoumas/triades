@@ -194,6 +194,7 @@ export function normalizeBattlePlayer(value: unknown): BattlePlayer {
     elapsedMs:
       typeof elapsed === 'number' && Number.isFinite(elapsed) ? Math.round(elapsed) : null,
     finishedAt: nullableStr(r, 'finished_at', 'finishedAt'),
+    rank: normalizeRank(r.rank),
   };
   const displayName = str(r, 'display_name', 'displayName');
   if (displayName) player.displayName = sanitizeDisplayName(displayName);
@@ -201,8 +202,70 @@ export function normalizeBattlePlayer(value: unknown): BattlePlayer {
   return player;
 }
 
+export const MAX_BATTLE_PLAYERS = 4;
+
+export function normalizeRank(value: unknown): number | null {
+  const rank =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : NaN;
+  return Number.isInteger(rank) && rank >= 1 && rank <= MAX_BATTLE_PLAYERS ? rank : null;
+}
+
 export function opponentOf(players: BattlePlayer[], myProfileId: string): BattlePlayer | null {
   return players.find((player) => player.profileId !== myProfileId) ?? null;
+}
+
+export function opponentsOf(players: BattlePlayer[], myProfileId: string): BattlePlayer[] {
+  return players
+    .filter((player) => player.profileId !== myProfileId)
+    .sort((a, b) => a.slot - b.slot);
+}
+
+/** Players still in the lobby (not left). */
+export function activePlayers(players: BattlePlayer[]): BattlePlayer[] {
+  return players.filter((player) => player.status !== 'left');
+}
+
+export function isResolved(player: BattlePlayer): boolean {
+  return player.status === 'finished' || player.status === 'failed' || player.status === 'left';
+}
+
+/**
+ * Ranking order for display, mirroring the server finalization:
+ * assigned rank first; otherwise finishers by time, then failed/left by
+ * tiles cleared, then still-playing by progress.
+ */
+export function rankPlayers(players: BattlePlayer[]): BattlePlayer[] {
+  const group = (player: BattlePlayer): number =>
+    player.status === 'finished' ? 0 : isResolved(player) ? 1 : 2;
+  return [...players].sort((a, b) => {
+    if (a.rank !== null || b.rank !== null) {
+      if (a.rank === null) return 1;
+      if (b.rank === null) return -1;
+      if (a.rank !== b.rank) return a.rank - b.rank;
+    }
+    if (group(a) !== group(b)) return group(a) - group(b);
+    if (a.status === 'finished') {
+      return (
+        (a.elapsedMs ?? Number.MAX_SAFE_INTEGER) -
+          (b.elapsedMs ?? Number.MAX_SAFE_INTEGER) || a.slot - b.slot
+      );
+    }
+    return (
+      b.tilesCleared - a.tilesCleared ||
+      b.score - a.score ||
+      (a.elapsedMs ?? Number.MAX_SAFE_INTEGER) -
+        (b.elapsedMs ?? Number.MAX_SAFE_INTEGER) ||
+      a.slot - b.slot
+    );
+  });
+}
+
+export function medalForRank(rank: number | null): string {
+  return rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : rank === 4 ? '4️⃣' : '';
 }
 
 export function meOf(players: BattlePlayer[], myProfileId: string): BattlePlayer | null {
@@ -242,9 +305,16 @@ export function battleOutcome(
   if (battle.winnerProfileId) {
     return battle.winnerProfileId === myProfileId ? 'win' : 'loss';
   }
+  const winner = players.find(
+    (player) => player.status === 'finished' && player.rank === 1,
+  );
+  if (winner) {
+    return winner.profileId === myProfileId ? 'win' : 'loss';
+  }
   const finished = players.filter((player) => player.status === 'finished');
-  if (finished.length === 1) {
-    return (finished[0] as BattlePlayer).profileId === myProfileId ? 'win' : 'loss';
+  if (finished.length >= 1) {
+    const first = rankPlayers(finished)[0] as BattlePlayer;
+    return first.profileId === myProfileId ? 'win' : 'loss';
   }
   return 'draw';
 }

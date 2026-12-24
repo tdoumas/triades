@@ -9,13 +9,17 @@ import {
   escapeHtml,
   isValidPin,
   leaderboardTotals,
+  medalForRank,
   mergeProgress,
   normalizeBattle,
   normalizeBattlePlayer,
   normalizeCode,
   normalizeLeaderboardRow,
   normalizeProfile,
+  normalizeRank,
+  opponentsOf,
   progressToCloudRow,
+  rankPlayers,
   sortLeaderboard,
 } from './helpers';
 import {
@@ -278,6 +282,77 @@ describe('battle helpers', () => {
     expect(
       battleOutcome({ ...battle, winnerProfileId: 'b' }, [playerA, playerB], 'a'),
     ).toBe('loss');
+  });
+
+  it('normalizes rank values', () => {
+    expect(normalizeRank(1)).toBe(1);
+    expect(normalizeRank('3')).toBe(3);
+    expect(normalizeRank(0)).toBeNull();
+    expect(normalizeRank(5)).toBeNull();
+    expect(normalizeRank(2.5)).toBeNull();
+    expect(normalizeRank(null)).toBeNull();
+    expect(normalizeRank(undefined)).toBeNull();
+    expect(normalizeBattlePlayer({ profile_id: 'x', rank: 2 }).rank).toBe(2);
+    expect(normalizeBattlePlayer({ profile_id: 'x' }).rank).toBeNull();
+    expect(medalForRank(1)).toBe('🥇');
+    expect(medalForRank(4)).toBe('4️⃣');
+    expect(medalForRank(null)).toBe('');
+  });
+
+  it('ranks multiplayer battles: finishers, then failed/left by progress', () => {
+    const mk = (partial: Record<string, unknown>) =>
+      normalizeBattlePlayer({
+        battle_id: 'b1',
+        ready: false,
+        tiles_remaining: 0,
+        score: 0,
+        moves: 0,
+        elapsed_ms: null,
+        ...partial,
+      });
+    const players = [
+      mk({ profile_id: 'd', slot: 4, status: 'left', tiles_cleared: 10, elapsed_ms: 30000 }),
+      mk({ profile_id: 'b', slot: 2, status: 'finished', rank: 2, tiles_cleared: 48, elapsed_ms: 120000 }),
+      mk({ profile_id: 'c', slot: 3, status: 'failed', tiles_cleared: 40, elapsed_ms: 80000 }),
+      mk({ profile_id: 'a', slot: 1, status: 'finished', rank: 1, tiles_cleared: 48, elapsed_ms: 90000 }),
+    ];
+    expect(rankPlayers(players).map((player) => player.profileId)).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ]);
+    expect(opponentsOf(players, 'a').map((player) => player.profileId)).toEqual([
+      'b',
+      'c',
+      'd',
+    ]);
+    expect(battleOutcome(battle, players, 'a')).toBe('win');
+    expect(battleOutcome(battle, players, 'c')).toBe('loss');
+  });
+
+  it('ranks without server ranks and treats no-finisher as draw', () => {
+    const mk = (partial: Record<string, unknown>) =>
+      normalizeBattlePlayer({
+        battle_id: 'b1',
+        ready: false,
+        tiles_remaining: 0,
+        score: 0,
+        moves: 0,
+        elapsed_ms: null,
+        ...partial,
+      });
+    const players = [
+      mk({ profile_id: 'a', slot: 1, status: 'failed', tiles_cleared: 20, elapsed_ms: 50000 }),
+      mk({ profile_id: 'b', slot: 2, status: 'failed', tiles_cleared: 35, elapsed_ms: 70000 }),
+      mk({ profile_id: 'c', slot: 3, status: 'playing', tiles_cleared: 44 }),
+    ];
+    expect(rankPlayers(players).map((player) => player.profileId)).toEqual([
+      'b',
+      'a',
+      'c',
+    ]);
+    expect(battleOutcome(battle, players.slice(0, 2), 'a')).toBe('draw');
   });
 });
 

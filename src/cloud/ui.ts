@@ -32,6 +32,8 @@ import {
 import { friendlyError, isCloudConfigured } from './client';
 import {
   AVATARS,
+  MAX_BATTLE_PLAYERS,
+  activePlayers,
   battleOutcome,
   battleProgressRatio,
   battleShareUrl,
@@ -39,12 +41,15 @@ import {
   countdownSeconds,
   escapeHtml,
   formatDuration,
+  isResolved,
   isValidDisplayName,
   isValidPin,
   leaderboardTotals,
+  medalForRank,
   meOf,
   normalizeCode,
-  opponentOf,
+  opponentsOf,
+  rankPlayers,
   sanitizeDisplayName,
 } from './helpers';
 import { fetchLeaderboard } from './leaderboard';
@@ -73,11 +78,17 @@ export interface BattleSnapshot {
   tilesRemaining: number;
 }
 
+export interface BattleBarOpponent {
+  label: string;
+  ratio: number;
+  remaining: number | null;
+  score: number | null;
+  statusText: string;
+  rank: number | null;
+}
+
 export interface BattleBarState {
-  opponentLabel: string;
-  opponentRatio: number;
-  opponentRemaining: number | null;
-  opponentScore: number | null;
+  opponents: BattleBarOpponent[];
   statusText: string;
 }
 
@@ -128,7 +139,7 @@ interface BattleSession {
   preparedBattleId: string | null;
   unlocked: boolean;
   localEnd: { kind: 'won' | 'lost'; snapshot: BattleSnapshot; sent: boolean } | null;
-  opponentFailedNotified: boolean;
+  notifiedResolved: Set<string>;
   lastReportAt: number;
   reportQueued: boolean;
   resultShown: boolean;
@@ -1081,7 +1092,7 @@ export class CloudUi {
       )
       .join('');
     this.setBody(`
-      <p>Δύο παίκτες, ίδια πίστα, ποιος θα τελειώσει πρώτος! Στις μάχες τα βοηθήματα είναι απενεργοποιημένα και το σκορ δεν προστίθεται στο solo σύνολο.</p>
+      <p>2–4 παίκτες, ίδια πίστα, κατάταξη για όλους! Στις μάχες τα βοηθήματα είναι απενεργοποιημένα και το σκορ δεν προστίθεται στο solo σύνολο.</p>
       ${active && this.profile && active.profileId === this.profile.id
         ? `<div class="cloud-actions"><button type="button" class="dialog-btn primary" id="resumeBattleBtn">↩️ Συνέχεια μάχης ${escapeHtml(active.code)}</button></div>`
         : ''}
@@ -1181,7 +1192,7 @@ export class CloudUi {
       preparedBattleId: null,
       unlocked: false,
       localEnd: null,
-      opponentFailedNotified: false,
+      notifiedResolved: new Set<string>(),
       lastReportAt: 0,
       reportQueued: false,
       resultShown: false,
@@ -1238,7 +1249,7 @@ export class CloudUi {
     if (!session || !profile) return;
     const { battle, players } = state;
     const me = meOf(players, profile.id);
-    const opponent = opponentOf(players, profile.id);
+    const opponents = opponentsOf(players, profile.id);
 
     if (battle.status === 'cancelled' || battle.status === 'expired') {
       setActiveBattleRef(null);
@@ -1251,7 +1262,7 @@ export class CloudUi {
     }
 
     // Prepare the seeded board as soon as the countdown/playing begins so
-    // both players see the identical board.
+    // every player sees the identical board.
     if (
       (battle.status === 'countdown' || battle.status === 'playing') &&
       session.preparedBattleId !== battle.id
@@ -1281,15 +1292,25 @@ export class CloudUi {
       }
     }
 
-    if (
-      opponent?.status === 'failed' &&
-      me?.status !== 'finished' &&
-      me?.status !== 'failed' &&
-      !session.opponentFailedNotified &&
-      battle.status === 'playing'
-    ) {
-      session.opponentFailedNotified = true;
-      this.deps.toast('💪 Ο αντίπαλος δεν τα κατάφερε — συνέχισε μέχρι να τελειώσεις!');
+    if (battle.status === 'playing' && me && !isResolved(me) && !session.localEnd) {
+      for (const opponent of opponents) {
+        if (!isResolved(opponent) || session.notifiedResolved.has(opponent.profileId)) {
+          continue;
+        }
+        session.notifiedResolved.add(opponent.profileId);
+        const name = opponent.displayName ?? 'Αντίπαλος';
+        if (opponent.status === 'finished') {
+          this.deps.toast(
+            opponent.rank === 1
+              ? `🏁 Ο/Η ${name} τερμάτισε πρώτος/η — συνέχισε για την κατάταξη!`
+              : `🏁 Ο/Η ${name} τερμάτισε (${opponent.rank ?? ''}η θέση) — συνέχισε!`,
+          );
+        } else if (opponent.status === 'failed') {
+          this.deps.toast(`💪 Ο/Η ${name} δεν τα κατάφερε — συνέχισε!`);
+        } else {
+          this.deps.toast(`👋 Ο/Η ${name} αποχώρησε από τη μάχη.`);
+        }
+      }
     }
 
     // Retry sending our finish/fail if the first attempt hit a network error.
@@ -1354,28 +1375,46 @@ export class CloudUi {
   private updateBattleBar(state: BattleState): void {
     const profile = this.profile;
     if (!profile) return;
-    const opponent = opponentOf(state.players, profile.id);
+    const opponents = opponentsOf(state.players, profile.id);
+    const me = meOf(state.players, profile.id);
     const remaining = countdownSeconds(state.battle.startsAt, Date.now());
     let statusText = BATTLE_STATUS_LABEL[state.battle.status];
     if (state.battle.status === 'countdown' && remaining !== null && remaining > 0) {
       statusText = `Ξεκινά σε ${Math.ceil(remaining)}…`;
     } else if (state.battle.status === 'countdown') {
       statusText = 'Παίζεται!';
-    } else if (opponent?.status === 'failed') {
-      statusText = 'Ο αντίπαλος δεν τα κατάφερε — συνέχισε!';
-    } else if (opponent?.status === 'finished') {
-      statusText = 'Ο αντίπαλος τελείωσε!';
+    } else if (state.battle.status === 'waiting') {
+      const active = activePlayers(state.players);
+      const ready = active.filter((player) => player.ready).length;
+      statusText = `Παίκτες ${active.length}/${MAX_BATTLE_PLAYERS} · Έτοιμοι ${ready}/${active.length}`;
+    } else if (state.battle.status === 'playing') {
+      const finished = state.players.filter((player) => player.status === 'finished').length;
+      const stillPlaying = state.players.filter(
+        (player) => player.status === 'playing' || player.status === 'ready',
+      ).length;
+      statusText =
+        me?.status === 'finished'
+          ? `Τερμάτισες ${me.rank ?? ''}ος/η · περιμένουμε ${stillPlaying}`
+          : finished > 0
+            ? `Τερμάτισαν ${finished} · παίζουν ακόμα ${stillPlaying}`
+            : 'Η μάχη παίζεται!';
     }
     this.deps.setBattleBar({
-      opponentLabel: opponent
-        ? `${opponent.avatar ?? '⭐'} ${opponent.displayName ?? 'Αντίπαλος'}`
-        : 'Αναμονή αντιπάλου…',
-      opponentRatio: battleProgressRatio(opponent),
-      opponentRemaining: opponent ? opponent.tilesRemaining : null,
-      opponentScore: opponent ? opponent.score : null,
+      opponents: opponents.map((opponent) => ({
+        label: `${opponent.avatar ?? '⭐'} ${opponent.displayName ?? 'Αντίπαλος'}`,
+        ratio: battleProgressRatio(opponent),
+        remaining: opponent.tilesRemaining,
+        score: opponent.score,
+        statusText:
+          opponent.status === 'finished'
+            ? `${medalForRank(opponent.rank)} Τερμάτισε${opponent.elapsedMs !== null ? ` · ${formatDuration(opponent.elapsedMs)}` : ''}`
+            : PLAYER_STATUS_LABEL[opponent.status],
+        rank: opponent.rank,
+      })),
       statusText,
     });
   }
+
 
   /** Called by the game after every move/clear; throttled with trailing send. */
   reportBattleProgress(snapshot: BattleSnapshot): void {
@@ -1438,6 +1477,7 @@ export class CloudUi {
   private playerRowHtml(player: BattlePlayer, isMe: boolean): string {
     const ratio = Math.round(battleProgressRatio(player) * 100);
     return `<li class="battle-player${isMe ? ' me' : ''}">
+      ${player.rank !== null ? `<span class="battle-rank" aria-label="Θέση ${player.rank}">${medalForRank(player.rank) || player.rank}</span>` : ''}
       <span class="profile-avatar" aria-hidden="true">${escapeHtml(player.avatar ?? '⭐')}</span>
       <span class="battle-player-main">
         <strong>${escapeHtml(player.displayName ?? 'Προφίλ')}${isMe ? ' (εσύ)' : ''}</strong>
@@ -1457,7 +1497,8 @@ export class CloudUi {
     if (!session?.state || !profile) return;
     const { battle, players } = session.state;
     const me = meOf(players, profile.id);
-    const opponent = opponentOf(players, profile.id);
+    const active = activePlayers(players);
+    const readyCount = active.filter((player) => player.ready).length;
     const remaining = countdownSeconds(battle.startsAt, Date.now());
     // Skip re-rendering identical panels on every poll so focus and button
     // states are not disturbed; only meaningful changes redraw.
@@ -1476,6 +1517,7 @@ export class CloudUi {
         player.score,
         player.moves,
         player.elapsedMs,
+        player.rank,
       ]),
     ]);
     if (signature === this.battlePanelSignature) return;
@@ -1485,9 +1527,12 @@ export class CloudUi {
     let headline = '';
     let actions = '';
     if (battle.status === 'waiting') {
-      headline = opponent
-        ? '<p>Πατήστε και οι δύο <strong>Έτοιμος</strong> για να ξεκινήσει η αντίστροφη μέτρηση.</p>'
-        : '<p>Περιμένουμε δεύτερο παίκτη. Μοιράσου τον κωδικό ή τον σύνδεσμο:</p>';
+      headline =
+        active.length < 2
+          ? '<p>Περιμένουμε παίκτες (2–4). Μοιράσου τον κωδικό ή τον σύνδεσμο:</p>'
+          : me?.ready
+            ? `<p>Είσαι έτοιμος/η. Περιμένουμε τους υπόλοιπους (${readyCount}/${active.length} έτοιμοι)…</p>`
+            : `<p>Παίκτες ${active.length}/${MAX_BATTLE_PLAYERS} · έτοιμοι ${readyCount}/${active.length}. Η μάχη ξεκινά όταν είναι όλοι έτοιμοι.</p>`;
       actions = `
         <p class="family-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
         <div class="cloud-actions">
@@ -1495,41 +1540,45 @@ export class CloudUi {
           <button type="button" class="dialog-btn" id="shareBattleBtn">🔗 Σύνδεσμος πρόσκλησης</button>
         </div>
         <div class="dialog-actions">
-          <button type="button" class="dialog-btn primary" id="readyBtn" ${!opponent ? 'disabled' : ''}>
-            ${me?.ready ? '⏳ Περιμένω τον αντίπαλο…' : '✅ Έτοιμος!'}
+          <button type="button" class="dialog-btn primary" id="readyBtn" ${active.length < 2 ? 'disabled' : ''}>
+            ${me?.ready ? '⏳ Περιμένω τους υπόλοιπους…' : '✅ Έτοιμος!'}
           </button>
-          <button type="button" class="dialog-btn" id="leaveBattleBtn">Ακύρωση μάχης</button>
+          <button type="button" class="dialog-btn" id="leaveBattleBtn">Αποχώρηση</button>
         </div>`;
     } else if ((battle.status === 'countdown' || battle.status === 'playing') && remaining !== null && remaining > 0 && !session.unlocked) {
       headline = `<p class="battle-countdown" aria-live="assertive">${remaining !== null && remaining > 0 ? Math.ceil(remaining) : '…'}</p>
-        <p>Ίδια πίστα και για τους δύο. Καλή τύχη!</p>`;
+        <p>Ίδια πίστα για όλους. Καλή τύχη!</p>`;
       actions = `<div class="dialog-actions">
           <button type="button" class="dialog-btn" id="leaveBattleBtn">Αποχώρηση</button>
         </div>`;
     } else if (battle.status === 'playing' || battle.status === 'countdown') {
-      if (session.localEnd?.kind === 'won') {
-        headline = '<p>🎉 Τελείωσες! Περιμένουμε να τελειώσει και ο αντίπαλος για το τελικό αποτέλεσμα.</p>';
-      } else if (session.localEnd?.kind === 'lost') {
-        headline = '<p>😢 Ο δίσκος γέμισε. Περιμένουμε τον αντίπαλο — αν δεν τα καταφέρει ούτε αυτός, είναι ισοπαλία.</p>';
-      } else if (opponent?.status === 'failed') {
-        headline = '<p>💪 Ο αντίπαλος δεν τα κατάφερε. Τελείωσε την πίστα για να κερδίσεις!</p>';
+      const stillPlaying = players.filter(
+        (player) => player.status === 'playing' || player.status === 'ready',
+      ).length;
+      const finishedCount = players.filter((player) => player.status === 'finished').length;
+      if (session.localEnd?.kind === 'won' || me?.status === 'finished') {
+        headline = `<p>🎉 Τερμάτισες${me?.rank ? ` στη θέση ${me.rank}` : ''}! Περιμένουμε να ολοκληρώσουν και οι υπόλοιποι (${stillPlaying} παίζουν ακόμα) για την τελική κατάταξη.</p>`;
+      } else if (session.localEnd?.kind === 'lost' || me?.status === 'failed') {
+        headline = `<p>😢 Ο δίσκος γέμισε. Περιμένουμε τους υπόλοιπους (${stillPlaying} παίζουν ακόμα) για την τελική κατάταξη.</p>`;
+      } else if (finishedCount > 0) {
+        headline = `<p>🏁 Τερμάτισαν ήδη ${finishedCount}. Συνέχισε για την καλύτερη δυνατή θέση!</p>`;
       } else {
         headline = '<p>Η μάχη παίζεται!</p>';
       }
       actions = `<div class="dialog-actions">
-          ${session.localEnd ? '' : '<button type="button" class="dialog-btn primary" data-close>Συνέχεια παιχνιδιού</button>'}
-          <button type="button" class="dialog-btn" id="leaveBattleBtn">Παραίτηση</button>
+          ${session.localEnd || (me && isResolved(me)) ? '' : '<button type="button" class="dialog-btn primary" data-close>Συνέχεια παιχνιδιού</button>'}
+          <button type="button" class="dialog-btn" id="leaveBattleBtn">${session.localEnd || (me && isResolved(me)) ? 'Κλείσιμο' : 'Παραίτηση'}</button>
         </div>`;
     } else if (battle.status === 'finished') {
       const outcome = battleOutcome(battle, players, profile.id);
       headline =
         outcome === 'win'
           ? '<p class="battle-result">🏆 Κέρδισες!</p>'
-          : outcome === 'loss'
-            ? '<p class="battle-result">😢 Έχασες αυτή τη φορά.</p>'
-            : '<p class="battle-result">🤝 Ισοπαλία!</p>';
+          : outcome === 'draw'
+            ? '<p class="battle-result">🤝 Ισοπαλία — κανείς δεν τερμάτισε.</p>'
+            : `<p class="battle-result">${medalForRank(me?.rank ?? null)} Θέση ${me?.rank ?? '—'}</p>`;
       actions = `<div class="dialog-actions">
-          <button type="button" class="dialog-btn primary" id="rematchBtn">🔁 Ρεβάνς</button>
+          <button type="button" class="dialog-btn primary" id="rematchBtn">🔁 Ρεβάνς για όλους</button>
           <button type="button" class="dialog-btn" id="closeBattleBtn">Κλείσιμο</button>
         </div>`;
     }
@@ -1541,10 +1590,16 @@ export class CloudUi {
       <p class="cloud-hint">Επίπεδο ${battle.level} · Κωδικός ${escapeHtml(battle.code)} · ${BATTLE_STATUS_LABEL[battle.status]}</p>
       ${headline}
       <ul class="battle-players">
-        ${players.map((player) => this.playerRowHtml(player, player.profileId === profile.id)).join('')}
-        ${players.length < 2 ? '<li class="battle-player empty"><span class="profile-avatar" aria-hidden="true">❓</span><span class="battle-player-main"><strong>Αναμονή παίκτη…</strong></span></li>' : ''}
+        ${(battle.status === 'finished' ? rankPlayers(players) : players)
+          .map((player) => this.playerRowHtml(player, player.profileId === profile.id))
+          .join('')}
+        ${battle.status === 'waiting'
+          ? Array.from({ length: Math.max(0, MAX_BATTLE_PLAYERS - active.length) }, () =>
+              '<li class="battle-player empty"><span class="profile-avatar" aria-hidden="true">❓</span><span class="battle-player-main"><strong>Ελεύθερη θέση</strong></span></li>',
+            ).join('')
+          : ''}
       </ul>
-      <p class="cloud-hint">Το σκορ της μάχης δεν προστίθεται στο solo σύνολο· μετρά μόνο σε νίκες/ήττες/ισοπαλίες.</p>
+      <p class="cloud-hint">Το σκορ της μάχης δεν προστίθεται στο solo σύνολο· η 1η θέση μετρά ως νίκη, οι υπόλοιπες ως ήττα, και χωρίς τερματισμό είναι ισοπαλία.</p>
       ${actions}
       ${this.errorHtml()}`, focusPanel);
     this.bindCloseButtons();

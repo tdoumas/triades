@@ -72,7 +72,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_name: 'Γράψε ένα όνομα 1–24 χαρακτήρων.',
   invalid_avatar: 'Διάλεξε ένα εικονίδιο.',
   battle_not_found: 'Δεν βρέθηκε μάχη με αυτόν τον κωδικό.',
-  battle_full: 'Αυτή η μάχη έχει ήδη δύο παίκτες.',
+  battle_full: 'Αυτή η μάχη έχει ήδη τέσσερις παίκτες.',
   battle_finished: 'Αυτή η μάχη έχει τελειώσει.',
   battle_expired: 'Αυτή η μάχη έληξε. Δημιούργησε μια νέα.',
   already_in_battle: 'Είσαι ήδη σε αυτή τη μάχη.',
