@@ -108,6 +108,42 @@
   color-scheme: light;
 }
 
+:root[data-theme='platform'] {
+  --bg: #10131f;
+  --bg-glow-1: #5c1d24;
+  --bg-glow-2: #173a6e;
+  --ink: #fff3d6;
+  --muted: #b9c4de;
+  --accent: #e52521;
+  --accent-dark: #ffd23f;
+  --accent-border: rgba(255, 210, 63, 0.42);
+  --accent-soft: rgba(255, 210, 63, 0.16);
+  --card: #1d2440;
+  --panel: rgba(29, 36, 64, 0.86);
+  --board-1: #25315e;
+  --board-2: #17203f;
+  --board-3: #3d1d38;
+  --board-glow: rgba(255, 210, 63, 0.18);
+  --board-ring: rgba(255, 210, 63, 0.38);
+  --tray-1: #8c2f22;
+  --tray-2: #571c18;
+  --button-1: #e52521;
+  --button-shadow: #5c1010;
+  --badge-bg: #ffd23f;
+  --badge-ink: #4a2c00;
+  --focus: #ffd23f;
+  --dialog-soft: #252d4f;
+  --toast-bg: #ffd23f;
+  --toast-ink: #332200;
+  --shadow-color: rgba(0, 0, 0, 0.48);
+  --tile-top: 93%;
+  --tile-bottom: 79%;
+  --tile-border: 60%;
+  --tile-edge: 50%;
+  --covered-filter: brightness(0.56) saturate(0.52);
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
@@ -639,7 +675,7 @@ select:focus-visible {
 .theme-selector {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 6px;
 }
 
@@ -670,6 +706,7 @@ select:focus-visible {
 }
 
 :root[data-theme='wizard'] .theme-btn.active,
+:root[data-theme='platform'] .theme-btn.active,
 :root[data-theme='wizard'] .booster-btn,
 :root[data-theme='wizard'] .dialog-btn.primary {
   background: linear-gradient(180deg, var(--button-1), var(--tray-2));
@@ -1221,10 +1258,14 @@ body.in-battle .board {
     display: none;
   }
 
+  .theme-selector {
+    gap: 4px;
+  }
+
   .theme-btn {
     min-height: 34px;
-    padding: 3px 4px;
-    font-size: 11.5px;
+    padding: 3px 2px;
+    font-size: 10.5px;
   }
 
   .stat {

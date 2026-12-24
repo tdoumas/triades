@@ -10,8 +10,8 @@ describe('themes', () => {
     expect(getTheme('classic').label).toBe('Κλασικό');
   });
 
-  it('provides three themes with enough unique symbols and names', () => {
-    expect(THEMES.map((theme) => theme.id)).toEqual(['classic', 'wizard', 'forest']);
+  it('provides four themes with enough unique symbols and names', () => {
+    expect(THEMES.map((theme) => theme.id)).toEqual(['classic', 'wizard', 'forest', 'platform']);
     const maxVariety = Math.max(...Array.from({ length: 30 }, (_, i) => levelConfig(i + 1).symbolVariety));
 
     for (const theme of THEMES) {
@@ -26,8 +26,10 @@ describe('themes', () => {
   it('validates and normalizes theme ids', () => {
     expect(isThemeId('wizard')).toBe(true);
     expect(isThemeId('forest')).toBe(true);
+    expect(isThemeId('platform')).toBe(true);
     expect(isThemeId('unknown')).toBe(false);
     expect(normalizeThemeId('forest')).toBe('forest');
+    expect(normalizeThemeId('platform')).toBe('platform');
     expect(normalizeThemeId('unknown')).toBe('classic');
     expect(normalizeThemeId(undefined)).toBe('classic');
     expect(normalizeThemeId(null)).toBe('classic');

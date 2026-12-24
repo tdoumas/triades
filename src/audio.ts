@@ -57,6 +57,15 @@ export const SOUND_PROFILES: Record<ThemeId, SoundProfile> = {
     decayScale: 0.72,
     masterGain: 0.82,
   },
+  // Short square-wave blips: retro arcade-like.
+  platform: {
+    pitchScale: 1.059,
+    wave: 'square',
+    harmonicGain: 0.05,
+    harmonicRatio: 2,
+    decayScale: 0.62,
+    masterGain: 0.5,
+  },
 };
 
 interface Note {

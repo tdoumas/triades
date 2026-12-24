@@ -1,6 +1,6 @@
 import { SYMBOLS, type TileSymbol } from './game/symbols';
 
-export type ThemeId = 'classic' | 'wizard' | 'forest';
+export type ThemeId = 'classic' | 'wizard' | 'forest' | 'platform';
 
 export interface ThemeDefinition {
   id: ThemeId;
@@ -88,10 +88,42 @@ export const THEMES: ThemeDefinition[] = [
       { emoji: '🐰', name: 'κουνέλι', hue: 318 },
     ],
   },
+  {
+    id: 'platform',
+    label: 'Arcade Πίστες',
+    icon: '🍄',
+    themeColor: '#10131f',
+    symbols: [
+      { emoji: '🍄', name: 'κόκκινο μανιτάρι', hue: 0 },
+      { emoji: '⭐', name: 'χρυσό αστέρι', hue: 48 },
+      { emoji: '🪙', name: 'νόμισμα πίστας', hue: 44 },
+      { emoji: '🧱', name: 'τούβλο', hue: 16 },
+      { emoji: '🐢', name: 'χελώνα πίστας', hue: 140 },
+      { emoji: '🌼', name: 'λουλούδι δύναμης', hue: 52 },
+      { emoji: '🔥', name: 'μπάλα φωτιάς', hue: 24 },
+      { emoji: '❄️', name: 'χιονονιφάδα', hue: 198 },
+      { emoji: '🍃', name: 'φύλλο πτήσης', hue: 128 },
+      { emoji: '👑', name: 'χρυσή κορώνα', hue: 46 },
+      { emoji: '🚩', name: 'σημαία τερματισμού', hue: 356 },
+      { emoji: '🏰', name: 'κάστρο πίστας', hue: 226 },
+      { emoji: '🌈', name: 'ουράνιο τόξο', hue: 286 },
+      { emoji: '⚡', name: 'κεραυνός ταχύτητας', hue: 52 },
+      { emoji: '🍒', name: 'κεράσια', hue: 344 },
+      { emoji: '🍓', name: 'φράουλα πίστας', hue: 350 },
+      { emoji: '🧢', name: 'κόκκινο καπέλο', hue: 358 },
+      { emoji: '🥾', name: 'μπότα άλματος', hue: 28 },
+      { emoji: '🧤', name: 'λευκό γάντι', hue: 210 },
+      { emoji: '🔧', name: 'εργαλείο', hue: 216 },
+      { emoji: '🪜', name: 'σκάλα', hue: 34 },
+      { emoji: '🚪', name: 'πόρτα πίστας', hue: 262 },
+      { emoji: '💎', name: 'διαμάντι', hue: 190 },
+      { emoji: '🎈', name: 'μπαλόνι', hue: 330 },
+    ],
+  },
 ];
 
 export function isThemeId(value: unknown): value is ThemeId {
-  return value === 'classic' || value === 'wizard' || value === 'forest';
+  return value === 'classic' || value === 'wizard' || value === 'forest' || value === 'platform';
 }
 
 export function normalizeThemeId(value: unknown): ThemeId {
