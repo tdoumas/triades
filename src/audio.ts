@@ -249,3 +249,180 @@ export function vibrate(pattern: number | number[], enabled: boolean): void {
     // Vibration unsupported; ignore.
   }
 }
+
+// --- Background music -----------------------------------------------------
+// Original generated loops (no audio files, no borrowed melodies): a soft
+// bass line plus a sparse melody over a four-chord progression, with a
+// different tempo/waveform per theme. Kept quiet under the sound effects.
+
+export interface MusicProfile {
+  tempo: number;
+  root: number;
+  wave: OscillatorType;
+  bassWave: OscillatorType;
+  /** Chord roots as semitone offsets from `root`, one per bar. */
+  progression: number[];
+  /** 32 eighth-note steps; semitone offset from the bar chord, null = rest. */
+  melody: Array<number | null>;
+  gain: number;
+}
+
+export const MUSIC_PROFILES: Record<ThemeId, MusicProfile> = {
+  classic: {
+    tempo: 112,
+    root: 261.63,
+    wave: 'triangle',
+    bassWave: 'sine',
+    progression: [0, 7, 9, 5],
+    melody: [
+      12, null, 16, null, 19, null, 16, null,
+      14, null, 19, null, 23, null, 19, null,
+      12, null, 16, null, 21, null, 16, null,
+      17, null, 21, null, 24, null, 21, null,
+    ],
+    gain: 0.16,
+  },
+  wizard: {
+    tempo: 84,
+    root: 220,
+    wave: 'sine',
+    bassWave: 'sine',
+    progression: [0, 8, 3, 10],
+    melody: [
+      12, null, null, 15, null, null, 19, null,
+      null, 20, null, null, 15, null, null, null,
+      12, null, null, 15, null, 22, null, 19,
+      null, null, 17, null, 15, null, null, null,
+    ],
+    gain: 0.15,
+  },
+  forest: {
+    tempo: 96,
+    root: 196,
+    wave: 'sine',
+    bassWave: 'triangle',
+    progression: [0, 5, 9, 7],
+    melody: [
+      12, null, 16, 19, null, 16, null, null,
+      17, null, 21, 24, null, 21, null, null,
+      16, null, 21, 24, null, 21, 16, null,
+      14, null, 19, 23, null, 19, null, null,
+    ],
+    gain: 0.14,
+  },
+  platform: {
+    tempo: 132,
+    root: 261.63,
+    wave: 'square',
+    bassWave: 'triangle',
+    progression: [0, 5, 7, 5],
+    melody: [
+      12, 16, 19, 16, 24, 19, 16, 19,
+      17, 21, 24, 21, 29, 24, 21, 24,
+      19, 23, 26, 23, 31, 26, 23, 26,
+      17, 21, 24, 21, 19, 16, 12, null,
+    ],
+    gain: 0.07,
+  },
+};
+
+let musicTimer: number | null = null;
+let musicGain: GainNode | null = null;
+let musicTheme: ThemeId = DEFAULT_THEME;
+let musicStep = 0;
+let nextStepAt = 0;
+
+function musicNote(
+  audio: AudioContext,
+  freq: number,
+  start: number,
+  duration: number,
+  wave: OscillatorType,
+  peak: number,
+): void {
+  if (!musicGain) return;
+  const osc = audio.createOscillator();
+  const amp = audio.createGain();
+  osc.type = wave;
+  osc.frequency.setValueAtTime(freq, start);
+  amp.gain.setValueAtTime(0, start);
+  amp.gain.linearRampToValueAtTime(peak, start + 0.02);
+  amp.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+  osc.connect(amp).connect(musicGain);
+  osc.start(start);
+  osc.stop(start + duration + 0.05);
+}
+
+function scheduleMusic(): void {
+  const audio = ctx;
+  if (!audio || !musicGain) return;
+  const profile = MUSIC_PROFILES[musicTheme];
+  const stepDuration = 60 / profile.tempo / 2;
+  while (nextStepAt < audio.currentTime + 0.3) {
+    const bar = Math.floor(musicStep / 8) % profile.progression.length;
+    const chord = profile.progression[bar] as number;
+    const stepInBar = musicStep % 8;
+    if (stepInBar === 0 || stepInBar === 4) {
+      const bassFreq = (profile.root / 2) * Math.pow(2, chord / 12);
+      musicNote(audio, bassFreq, nextStepAt, stepDuration * 3.6, profile.bassWave, 0.5);
+    }
+    const melodyNote = profile.melody[musicStep % profile.melody.length];
+    if (melodyNote !== null && melodyNote !== undefined) {
+      const freq = profile.root * Math.pow(2, (chord + melodyNote) / 12);
+      musicNote(audio, freq, nextStepAt, stepDuration * 1.8, profile.wave, 0.34);
+    }
+    musicStep += 1;
+    nextStepAt += stepDuration;
+  }
+}
+
+export function startMusic(theme: ThemeId = DEFAULT_THEME): void {
+  try {
+    const audio = ensureContext();
+    if (!audio) return;
+    musicTheme = theme;
+    if (musicTimer !== null) return;
+    musicGain = audio.createGain();
+    musicGain.gain.setValueAtTime(0, audio.currentTime);
+    musicGain.gain.linearRampToValueAtTime(
+      MUSIC_PROFILES[theme].gain,
+      audio.currentTime + 0.8,
+    );
+    musicGain.connect(audio.destination);
+    musicStep = 0;
+    nextStepAt = audio.currentTime + 0.06;
+    scheduleMusic();
+    musicTimer = window.setInterval(scheduleMusic, 120);
+  } catch {
+    // Music is optional; never interrupt the game.
+  }
+}
+
+export function stopMusic(): void {
+  if (musicTimer !== null) {
+    window.clearInterval(musicTimer);
+    musicTimer = null;
+  }
+  if (musicGain && ctx) {
+    const gain = musicGain;
+    gain.gain.cancelScheduledValues(ctx.currentTime);
+    gain.gain.setValueAtTime(gain.gain.value, ctx.currentTime);
+    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.35);
+    window.setTimeout(() => gain.disconnect(), 450);
+  }
+  musicGain = null;
+}
+
+export function setMusicTheme(theme: ThemeId): void {
+  musicTheme = theme;
+  if (musicGain && ctx) {
+    musicGain.gain.linearRampToValueAtTime(
+      MUSIC_PROFILES[theme].gain,
+      ctx.currentTime + 0.4,
+    );
+  }
+}
+
+export function isMusicPlaying(): boolean {
+  return musicTimer !== null;
+}

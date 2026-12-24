@@ -307,6 +307,7 @@ export function mergeProgress(
     bestScores,
     bestTimesMs,
     sound: settings.sound,
+    music: local.music,
     vibration: settings.vibration,
     theme: normalizeThemeId(settings.theme),
   };

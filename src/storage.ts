@@ -8,6 +8,8 @@ export interface Progress {
    * stored progress simply has no times yet. */
   bestTimesMs: Record<string, number>;
   sound: boolean;
+  /** Background music; stored per device, not synced to the cloud. */
+  music: boolean;
   vibration: boolean;
   theme: ThemeId;
 }
@@ -21,6 +23,7 @@ export function defaultProgress(): Progress {
     bestScores: {},
     bestTimesMs: {},
     sound: true,
+    music: true,
     vibration: true,
     theme: DEFAULT_THEME,
   };
@@ -67,6 +70,7 @@ export function normalizeProgress(value: unknown): Progress {
     bestScores: normalizeRecord(parsed.bestScores, false),
     bestTimesMs: normalizeRecord(parsed.bestTimesMs, true),
     sound: booleanOr(parsed.sound, defaults.sound),
+    music: booleanOr(parsed.music, defaults.music),
     vibration: booleanOr(parsed.vibration, defaults.vibration),
     theme: normalizeThemeId(parsed.theme),
   };

@@ -15,7 +15,7 @@ import {
 } from './game/engine';
 import { THEMES, getTheme, type ThemeId } from './themes';
 import { loadProgress, saveProgress, type Progress } from './storage';
-import { sounds, vibrate, type SoundEffect } from './audio';
+import { setMusicTheme, sounds, startMusic, stopMusic, vibrate, type SoundEffect } from './audio';
 import { setPendingBattleCode } from './cloud/auth';
 import { normalizeCode } from './cloud/helpers';
 import { CloudUi, type BattleBarState, type BattleSnapshot } from './cloud/ui';
@@ -30,6 +30,7 @@ app.innerHTML = `
       <h1 class="logo"><span aria-hidden="true">🧩</span> Τριάδες</h1>
       <div class="top-actions">
         <button id="installBtn" class="icon-btn install-btn" type="button" hidden>⬇️ Εγκατάσταση</button>
+        <button id="musicBtn" class="icon-btn" type="button" aria-label="Μουσική"></button>
         <button id="soundBtn" class="icon-btn" type="button" aria-label="Ήχος"></button>
         <button id="vibrationBtn" class="icon-btn" type="button" aria-label="Δόνηση"></button>
         <button id="helpBtn" class="icon-btn" type="button" aria-label="Οδηγίες">?</button>
@@ -303,6 +304,10 @@ function applyTheme(): void {
 }
 
 function renderToggles(): void {
+  const musicBtn = $<HTMLButtonElement>('musicBtn');
+  musicBtn.textContent = progress.music ? '🎵' : '🔇';
+  musicBtn.setAttribute('aria-pressed', String(progress.music));
+  musicBtn.setAttribute('aria-label', progress.music ? 'Απενεργοποίηση μουσικής' : 'Ενεργοποίηση μουσικής');
   const soundBtn = $<HTMLButtonElement>('soundBtn');
   const vibrationBtn = $<HTMLButtonElement>('vibrationBtn');
   soundBtn.textContent = progress.sound ? '🔊' : '🔇';
@@ -631,6 +636,13 @@ $<HTMLSelectElement>('levelSelect').addEventListener('change', (event) => {
   startLevel(Number((event.target as HTMLSelectElement).value));
 });
 
+$<HTMLButtonElement>('musicBtn').addEventListener('click', () => {
+  progress.music = !progress.music;
+  persist();
+  renderToggles();
+  if (progress.music) startMusic(progress.theme);
+  else stopMusic();
+});
 $<HTMLButtonElement>('soundBtn').addEventListener('click', () => {
   progress.sound = !progress.sound;
   persist();
@@ -679,8 +691,22 @@ $('themeSelector').addEventListener('click', (event) => {
   progress.theme = themeId;
   persist();
   applyTheme();
+  setMusicTheme(progress.theme);
   play('themeChange');
   vibrate(30, progress.vibration);
+});
+
+// Background music can only start after a user gesture (autoplay rules).
+window.addEventListener(
+  'pointerdown',
+  () => {
+    if (progress.music) startMusic(progress.theme);
+  },
+  { once: true },
+);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopMusic();
+  else if (progress.music) startMusic(progress.theme);
 });
 
 // --- PWA install prompt -------------------------------------------------
