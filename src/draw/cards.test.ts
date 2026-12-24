@@ -2,12 +2,56 @@ import { describe, expect, it } from 'vitest';
 import {
   DRAW_CARDS,
   DRAW_CATEGORIES,
+  DRAW_DIFFICULTIES,
   cardById,
   comboFromSeed,
+  normalizeDrawDifficulty,
+  poolFor,
   scoreRound,
 } from './cards';
 
 describe('draw cards', () => {
+  it('category order is Ποιος → Τι → Πού', () => {
+    expect(DRAW_CATEGORIES).toEqual(['who', 'what', 'where']);
+  });
+
+  it('every difficulty pool has enough cards for combo + distractors', () => {
+    for (const difficulty of DRAW_DIFFICULTIES) {
+      for (const category of DRAW_CATEGORIES) {
+        expect(poolFor(category, difficulty).length).toBeGreaterThanOrEqual(12);
+      }
+    }
+    // Easy pool is the biggest where it matters most for little kids.
+    expect(poolFor('who', 'easy').length).toBeGreaterThanOrEqual(16);
+    expect(poolFor('what', 'easy').length).toBeGreaterThanOrEqual(16);
+    expect(poolFor('where', 'easy').length).toBeGreaterThanOrEqual(16);
+  });
+
+  it('combo and options stay inside the chosen difficulty pool', () => {
+    for (const difficulty of DRAW_DIFFICULTIES) {
+      const level = difficulty === 'easy' ? 1 : difficulty === 'medium' ? 2 : 3;
+      for (let seed = 0; seed < 60; seed += 1) {
+        const { combo, options } = comboFromSeed(seed * 7919, difficulty);
+        for (const category of DRAW_CATEGORIES) {
+          expect(cardById(combo[category])?.difficulty).toBe(level);
+          for (const id of options[category]) {
+            expect(cardById(id)?.difficulty).toBe(level);
+          }
+        }
+      }
+    }
+  });
+
+  it('difficulty defaults to easy', () => {
+    expect(normalizeDrawDifficulty(undefined)).toBe('easy');
+    expect(normalizeDrawDifficulty('bogus')).toBe('easy');
+    expect(normalizeDrawDifficulty('hard')).toBe('hard');
+    const { combo } = comboFromSeed(42);
+    for (const category of DRAW_CATEGORIES) {
+      expect(cardById(combo[category])?.difficulty).toBe(1);
+    }
+  });
+
   it('has enough original cards per category', () => {
     expect(DRAW_CARDS.who.length).toBeGreaterThanOrEqual(40);
     expect(DRAW_CARDS.where.length).toBeGreaterThanOrEqual(30);

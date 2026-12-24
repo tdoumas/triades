@@ -167,6 +167,7 @@ export type DrawPlayerStatus = 'joined' | 'ready' | 'playing' | 'finished' | 'le
 
 export interface DrawBattle {
   id: string;
+  difficulty: 'easy' | 'medium' | 'hard';
   familyId: string;
   code: string;
   status: DrawBattleStatus;

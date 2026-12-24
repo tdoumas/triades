@@ -32,12 +32,17 @@ import type {
 import {
   CATEGORY_ICON,
   CATEGORY_LABEL,
+  DIFFICULTY_ICON,
+  DIFFICULTY_LABEL,
   DRAW_CATEGORIES,
+  DRAW_DIFFICULTIES,
   cardById,
   comboFromSeed,
+  normalizeDrawDifficulty,
   speakCombo,
   type DrawCategory,
   type DrawCombo,
+  type DrawDifficulty,
 } from './cards';
 
 export interface DrawGameDeps {
@@ -79,7 +84,7 @@ const ERASER_COLOR = '#ffffff';
 
 /**
  * «Σκίτσο-Μάντεψε» — original draw-and-guess for the whole family.
- * The drawer secretly sees Ποιος/Πού/Τι picture cards and draws;
+ * The drawer secretly sees Ποιος/Τι/Πού picture cards and draws;
  * guessers pick from 4 picture options per category. Picture-first,
  * big buttons, spoken combo, no typing, generous 90-second rounds.
  */
@@ -93,8 +98,11 @@ export class DrawGame {
   private renderKey = '';
 
   // Practice state
+  private practiceDifficulty: DrawDifficulty = 'easy';
+  private battleDifficulty: DrawDifficulty = 'easy';
   private practiceCombo: DrawCombo = comboFromSeed(
     Math.floor(Math.random() * 2147483647),
+    'easy',
   ).combo;
   private practiceStrokes: Stroke[] = [];
 
@@ -217,10 +225,10 @@ export class DrawGame {
   private computeRenderKey(profile: Profile | null): string {
     const base = `${this.mode}|${profile?.id ?? ''}|${this.busy}|${this.menuError}`;
     if (this.mode === 'practice') {
-      return `${base}|${this.practiceCombo.who}|${this.practiceCombo.where}|${this.practiceCombo.what}|${this.color}|${this.brushWidth}|${this.erasing}`;
+      return `${base}|${this.practiceDifficulty}|${this.practiceCombo.who}|${this.practiceCombo.what}|${this.practiceCombo.where}|${this.color}|${this.brushWidth}|${this.erasing}`;
     }
     if (this.mode === 'menu') {
-      return `${base}|${pendingDrawCode()}|${activeDrawRef()?.battleId ?? ''}`;
+      return `${base}|${this.battleDifficulty}|${pendingDrawCode()}|${activeDrawRef()?.battleId ?? ''}`;
     }
     const state = this.session?.state;
     if (!state) return `${base}|loading`;
@@ -229,6 +237,7 @@ export class DrawGame {
     return [
       base,
       battle.id,
+      battle.difficulty,
       battle.status,
       battle.currentRound,
       battle.roundsTotal,
@@ -267,6 +276,21 @@ export class DrawGame {
         data-draw-action="mode-battle" aria-pressed="${this.mode !== 'practice'}"
         aria-label="Μάχη" title="Μάχη">⚔️</button>
     </span>`;
+  }
+
+  private difficultyChipsHtml(
+    selected: DrawDifficulty,
+    action: string,
+  ): string {
+    const chips = DRAW_DIFFICULTIES.map(
+      (difficulty) => `<button type="button"
+        class="draw-difficulty-chip${selected === difficulty ? ' active' : ''}"
+        data-draw-action="${action}" data-difficulty="${difficulty}"
+        aria-pressed="${selected === difficulty}">
+        ${DIFFICULTY_ICON[difficulty]} ${DIFFICULTY_LABEL[difficulty]}
+      </button>`,
+    ).join('');
+    return `<div class="draw-difficulty" role="group" aria-label="Δυσκολία λέξεων">${chips}</div>`;
   }
 
   private comboChipsHtml(combo: DrawCombo): string {
@@ -323,6 +347,7 @@ export class DrawGame {
         <button type="button" class="draw-icon-btn" data-draw-action="practice-new"
           aria-label="Νέο θέμα" title="Νέο θέμα">🔀</button>
       </div>
+      ${this.difficultyChipsHtml(this.practiceDifficulty, 'practice-difficulty')}
       ${this.comboChipsHtml(this.practiceCombo)}
       ${this.canvasHtml(true)}
       ${this.toolsHtml(false)}`;
@@ -347,7 +372,7 @@ export class DrawGame {
     const active = activeDrawRef();
     return `
       <div class="draw-toolbar">${this.modeChipsHtml()}</div>
-      <p class="draw-prompt">🎨 2–4 παίκτες · όλοι ζωγραφίζουν από μία φορά · μάντεψε Ποιος, Πού, Τι!</p>
+      <p class="draw-prompt">🎨 2–4 παίκτες · όλοι ζωγραφίζουν από μία φορά · μάντεψε Ποιος, Τι, Πού!</p>
       ${
         active && active.profileId === profile.id
           ? `<div class="draw-controls">
@@ -357,6 +382,7 @@ export class DrawGame {
              </div>`
           : ''
       }
+      ${this.difficultyChipsHtml(this.battleDifficulty, 'battle-difficulty')}
       <div class="draw-controls">
         <button type="button" class="draw-big-btn primary" data-draw-action="create" ${this.busy ? 'disabled' : ''}>
           ⚔️ Νέα μάχη
@@ -469,6 +495,7 @@ export class DrawGame {
         <div class="draw-toolbar">${this.modeChipsHtml()}</div>
         <p class="draw-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
         <p class="draw-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
+        <p class="draw-note">${DIFFICULTY_ICON[battle.difficulty]} Δυσκολία: ${DIFFICULTY_LABEL[battle.difficulty]}</p>
         <div class="draw-controls">
           <button type="button" class="draw-big-btn" data-draw-action="copy-code">📋 Κωδικός</button>
           <button type="button" class="draw-big-btn" data-draw-action="share">🔗 Πρόσκληση</button>
@@ -858,8 +885,26 @@ export class DrawGame {
       case 'practice-new':
         this.practiceCombo = comboFromSeed(
           Math.floor(Math.random() * 2147483647),
+          this.practiceDifficulty,
         ).combo;
         this.practiceStrokes = [];
+        this.render(true);
+        break;
+      case 'practice-difficulty':
+        this.practiceDifficulty = normalizeDrawDifficulty(
+          button.dataset.difficulty,
+        );
+        this.practiceCombo = comboFromSeed(
+          Math.floor(Math.random() * 2147483647),
+          this.practiceDifficulty,
+        ).combo;
+        this.practiceStrokes = [];
+        this.render(true);
+        break;
+      case 'battle-difficulty':
+        this.battleDifficulty = normalizeDrawDifficulty(
+          button.dataset.difficulty,
+        );
         this.render(true);
         break;
       case 'speak': {
@@ -989,7 +1034,7 @@ export class DrawGame {
     this.menuError = '';
     this.render(true);
     try {
-      const state = await createDrawBattle();
+      const state = await createDrawBattle(this.battleDifficulty);
       await decorateDrawPlayers(state);
       this.enterBattle(state);
     } catch (error) {

@@ -20,8 +20,13 @@ No secret keys belong in this repository or in the frontend.
   after the multiplayer migration.
 - `migrations/20261224210000_draw_game.sql` — «Σκίτσο-Μάντεψε»
   draw-and-guess battles: `draw_battles`/`draw_players`/`draw_rounds`/
-  `draw_guesses`/`draw_strokes`, server-held secret Ποιος/Πού/Τι combo,
+  `draw_guesses`/`draw_strokes`, server-held secret Ποιος/Τι/Πού combo,
   everyone draws once. Apply after the spot migration.
+- `migrations/20261224220000_draw_difficulty.sql` — draw difficulty
+  levels: `draw_battles.difficulty` (default `'easy'`),
+  `create_draw_battle(p_difficulty)`, `draw_pool_ids()` mirroring the
+  difficulty pools in `src/draw/cards.ts`; rounds pick combo +
+  distractors only from the battle's pool, rematch keeps difficulty.
 - `functions/family-auth/index.ts` — Edge Function, no external
   imports (REST + WebCrypto only).
 - `config.toml` — sets `verify_jwt = false` for `family-auth`.

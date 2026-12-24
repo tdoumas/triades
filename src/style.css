@@ -2942,3 +2942,37 @@ body.spot-mode .cloudbar {
 .home-card-name {
   font-size: clamp(24px, 7vw, 34px);
 }
+
+
+/* Draw difficulty selector */
+.draw-difficulty {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 2px 0 6px;
+}
+
+.draw-difficulty-chip {
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.draw-difficulty-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.draw-difficulty-chip:active {
+  transform: scale(0.97);
+}

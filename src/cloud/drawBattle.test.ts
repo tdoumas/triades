@@ -42,6 +42,7 @@ describe('normalizeDrawState', () => {
     expect(state.round?.options.who).toHaveLength(4);
     expect(state.round?.myGuesses).toEqual({ who: 'who_02' });
     expect(state.reveal).toBeNull();
+    expect(state.battle.difficulty).toBe('easy');
   });
 
   it('parses reveal combo and guesses', () => {

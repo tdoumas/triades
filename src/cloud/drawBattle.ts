@@ -10,7 +10,12 @@ import type {
   DrawStrokeEvent,
   Profile,
 } from './types';
-import type { DrawCategory, DrawCombo } from '../draw/cards';
+import {
+  normalizeDrawDifficulty,
+  type DrawCategory,
+  type DrawCombo,
+  type DrawDifficulty,
+} from '../draw/cards';
 
 /**
  * «Σκίτσο-Μάντεψε» family battles: 2-4 players, everyone draws once.
@@ -24,7 +29,7 @@ export const DRAW_ROUND_SECONDS = 90;
 
 const DRAW_STATUSES = ['waiting', 'countdown', 'playing', 'finished', 'cancelled', 'expired'];
 const DRAW_PLAYER_STATUSES = ['joined', 'ready', 'playing', 'finished', 'left'];
-const CATEGORIES: DrawCategory[] = ['who', 'where', 'what'];
+const CATEGORIES: DrawCategory[] = ['who', 'what', 'where'];
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -91,6 +96,7 @@ export function normalizeDrawBattle(value: unknown): DrawBattle {
   const status = str(r, 'status');
   return {
     id: str(r, 'id', 'battle_id', 'battleId'),
+    difficulty: normalizeDrawDifficulty(r.difficulty),
     familyId: str(r, 'family_id', 'familyId'),
     code: normalizeCode(str(r, 'code')),
     status: (DRAW_STATUSES.includes(status) ? status : 'waiting') as DrawBattle['status'],
@@ -241,8 +247,10 @@ async function rpcDrawState(
   return state;
 }
 
-export function createDrawBattle(): Promise<DrawBattleState> {
-  return rpcDrawState('create_draw_battle', {});
+export function createDrawBattle(
+  difficulty: DrawDifficulty = 'easy',
+): Promise<DrawBattleState> {
+  return rpcDrawState('create_draw_battle', { p_difficulty: difficulty });
 }
 
 export function joinDrawBattle(code: string): Promise<DrawBattleState> {
