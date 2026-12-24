@@ -1,0 +1,83 @@
+# Supabase keep-alive for the Triades PWA.
+#
+# Manual addition required: the GitHub connector used for the other project
+# files cannot create or update workflow files. Add this file to the
+# repository manually (GitHub web UI, or a git push with a token that has
+# the "workflow" scope) at exactly:
+#   .github/workflows/supabase-keepalive.yml
+# Then run it once from Actions -> Supabase Keep Alive -> Run workflow.
+#
+# Notes:
+# - The publishable key below is the public frontend key. It is safe to
+#   expose in a browser; data access is controlled by Row Level Security,
+#   RPC definitions and the Edge Function, not by hiding this key.
+# - Optionally set the repository secret SUPABASE_PUBLISHABLE_KEY (and the
+#   repository variable SUPABASE_URL) to override the public defaults, e.g.
+#   after rotating keys or moving to another project.
+# - Never put a service-role key, database password or access token here.
+# - Scheduled workflows in a public repository may be disabled by GitHub
+#   after 60 days without repository activity. If that happens, re-enable
+#   this workflow from the Actions tab. Keep-alive reduces the chance of a
+#   free project pausing from inactivity, but it is not a guarantee.
+
+name: Supabase Keep Alive
+
+"on":
+  schedule:
+    # Three times a day (UTC), at an odd minute to avoid the top-of-hour rush.
+    - cron: "17 5,13,21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: false
+
+jobs:
+  health-check:
+    name: Supabase health check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL || 'https://bbajavoprtwdswasxgmh.supabase.co' }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_9R0mZz_h-_MmsDvLJlfKrg_8pLMHLV4' }}
+    steps:
+      - name: Call health_check RPC
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          base_url="${SUPABASE_URL%/}"
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+
+          # Do not echo the key or request headers. --fail-with-body makes
+          # curl exit non-zero on any non-2xx response; the body is kept in
+          # a temporary file and is not printed.
+          if ! curl --silent --show-error --fail-with-body \
+              --retry 3 --retry-delay 5 --retry-all-errors \
+              --connect-timeout 10 --max-time 30 \
+              --request POST \
+              --header "apikey: ${SUPABASE_PUBLISHABLE_KEY}" \
+              --header "Content-Type: application/json" \
+              --data '{}' \
+              --output "$response_file" \
+              "${base_url}/rest/v1/rpc/health_check"; then
+            echo "Supabase health check failed: non-2xx response or network error." >&2
+            exit 1
+          fi
+
+          # Accept {"ok": true, ...}, a bare true, or [{"ok": true, ...}].
+          # Anything else (including invalid JSON) fails the workflow.
+          if ! jq -e '
+            . == true
+            or (type == "object" and .ok == true)
+            or (type == "array" and length > 0 and (.[0] | type == "object" and .ok == true))
+          ' "$response_file" > /dev/null; then
+            echo "Supabase health check failed: unexpected response payload." >&2
+            exit 1
+          fi
+
+          echo "Supabase health check OK."
