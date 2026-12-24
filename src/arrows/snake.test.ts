@@ -78,11 +78,11 @@ describe('snake exit track', () => {
     expect(win.head[1]).toBeLessThan(2.5);
   });
 
-  it('duration is clamped to 650–850ms and ease is monotonic', () => {
+  it('duration is clamped to 500–700ms and ease is monotonic', () => {
     const track = buildExitTrack(bent, 9);
     const ms = exitDurationMs(track, bodyLength(bent));
-    expect(ms).toBeGreaterThanOrEqual(650);
-    expect(ms).toBeLessThanOrEqual(850);
+    expect(ms).toBeGreaterThanOrEqual(500);
+    expect(ms).toBeLessThanOrEqual(700);
     expect(snakeEase(0)).toBe(0);
     expect(snakeEase(1)).toBeCloseTo(1);
     expect(snakeEase(0.5)).toBeLessThan(0.5); // accelerates

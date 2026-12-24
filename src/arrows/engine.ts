@@ -1,9 +1,13 @@
 import { mulberry32, type Rng } from '../game/rng';
+import { shapeForLevel, shapeMaskCells, type ArrowsShape } from './shapes';
+
+export type { ArrowsShape } from './shapes';
+export { ARROWS_SHAPES, shapeForLevel, shapeMaskCells } from './shapes';
 
 /**
  * «🏹 Βέλη» — original arrow-escape puzzle.
  *
- * Each arrow is a path of 2–6 cells (straight or with 1–2 bends) ending
+ * Each arrow is a path of 2–7 cells (straight or with bends) ending
  * in an arrowhead pointing ↑↓←→. Tapping an arrow whose head lane to
  * the grid edge is clear of other arrows slides the whole arrow out in
  * the head direction and opens lanes; tapping a blocked arrow costs a
@@ -86,11 +90,16 @@ export interface ArrowsLevelParams {
   /** Shortest / longest arrow path, in cells. */
   minLength: number;
   maxLength: number;
+  /** Silhouette shape for this level, or null for a plain board. */
+  shape: ArrowsShape | null;
+  /** Cells arrows may occupy (the shape mask, or the whole grid). */
+  mask: Cell[];
 }
 
 /**
- * Level curve: starts with a few short arrows on a 5×5 (gentle for a
- * 7-year-old) and grows to long, bent arrows densely filling a 9×9.
+ * Level curve: a sparse 7×7 to start (gentle for a 7-year-old), plain
+ * boards for the first levels, then silhouette shape boards on grids
+ * growing to 14×14 with longer, thinner arrows filling the shape.
  */
 export function arrowsLevelParams(level: number): ArrowsLevelParams {
   const clamped = Math.min(
@@ -98,16 +107,25 @@ export function arrowsLevelParams(level: number): ArrowsLevelParams {
     Math.max(1, Math.round(level) || 1),
   );
   const t = (clamped - 1) / (ARROWS_MAX_LEVEL - 1);
-  const size = Math.min(9, 5 + Math.floor((clamped - 1) / 4));
-  const coverage = 0.42 + 0.36 * t;
-  const averageLength = 2.3 + 2.1 * t;
-  const count = Math.max(3, Math.round((size * size * coverage) / averageLength));
+  const size = 7 + Math.round(t * 7);
+  const shape = shapeForLevel(clamped);
+  const mask = shapeMaskCells(shape, size);
+  // Solid silhouettes (ball, house) get slightly sparser fill than
+  // open ones (rocket, moon), whose lanes escape the mask easily.
+  const solidity = mask.length / (size * size);
+  const coverage = (0.55 + 0.13 * t) * (1.18 - solidity * 0.3);
+  const averageLength = 2.5 + 2.1 * t;
+  const count = shape
+    ? Math.max(4, Math.round((mask.length * coverage) / averageLength))
+    : 6 + 2 * (clamped - 1);
   return {
     level: clamped,
     size,
     count,
-    minLength: clamped >= 20 ? 3 : 2,
-    maxLength: 3 + Math.round(3 * t),
+    minLength: 2,
+    maxLength: 3 + Math.round(4 * t),
+    shape,
+    mask,
   };
 }
 
@@ -198,45 +216,60 @@ export function arrowBends(arrow: Arrow): number {
  * back is opposite the head direction (so the head segment points the
  * way the arrow flies); later steps may turn, at most twice.
  */
+interface BoardMask {
+  cells: Cell[];
+  set: Set<string>;
+  /** Mask cells touching the outside (short exit lanes). */
+  boundary: Cell[];
+}
+
+function buildMask(params: ArrowsLevelParams): BoardMask {
+  const set = new Set(params.mask.map(cellKey));
+  const boundary = params.mask.filter(([x, y]) =>
+    DIRS.some((dir) => {
+      const [dx, dy] = ARROW_DELTA[dir];
+      return !set.has(cellKey([x + dx, y + dy]));
+    }),
+  );
+  return { cells: params.mask, set, boundary };
+}
+
 function sampleCandidate(
   id: number,
   size: number,
   length: number,
   occupied: Set<string>,
+  mask: BoardMask,
   rng: Rng,
 ): Arrow | null {
-  // Bias heads toward the edges: their lanes are short, which keeps
-  // dense boards placeable under the reverse-placement rule.
-  const edgeBiased = rng() < 0.55;
-  const pick = () =>
-    edgeBiased && rng() < 0.7
-      ? rng() < 0.5
-        ? Math.floor(rng() * 2)
-        : size - 1 - Math.floor(rng() * 2)
-      : Math.floor(rng() * size);
-  const head: Cell = [pick(), pick()];
+  // Bias heads toward the shape boundary: their lanes leave the mask
+  // quickly, which keeps dense boards placeable under reverse placement.
+  const pool =
+    rng() < 0.75 && mask.boundary.length > 0 ? mask.boundary : mask.cells;
+  const head = pool[Math.floor(rng() * pool.length)] as Cell;
   if (occupied.has(cellKey(head))) return null;
-  // Heads on an edge usually point outward: a short/empty lane keeps
-  // dense boards placeable, and those arrows peel off first.
-  const outward: ArrowDir[] = [];
-  if (head[1] === 0) outward.push('up');
-  if (head[1] === size - 1) outward.push('down');
-  if (head[0] === 0) outward.push('left');
-  if (head[0] === size - 1) outward.push('right');
+  // Heads on the boundary usually point outward (next cell outside the
+  // mask): a lane crossing only empty cells keeps dense boards
+  // placeable, and those arrows peel off first.
+  const outward = DIRS.filter((dir) => {
+    const [dx, dy] = ARROW_DELTA[dir];
+    return !mask.set.has(cellKey([head[0] + dx, head[1] + dy]));
+  });
   const dir =
-    outward.length > 0 && rng() < 0.72
+    outward.length > 0 && rng() < 0.85
       ? (outward[Math.floor(rng() * outward.length)] as ArrowDir)
       : (DIRS[Math.floor(rng() * DIRS.length)] as ArrowDir);
   const cells: Cell[] = [head];
   const own = new Set([cellKey(head)]);
   let stepDir = OPPOSITE[dir];
   let bends = 0;
+  const maxBends = length >= 6 ? 3 : 2;
   while (cells.length < length) {
     const [cx, cy] = cells[cells.length - 1] as Cell;
     const options: ArrowDir[] = [stepDir];
     // The first step back must stay opposite the head direction so the
     // head segment points the way the arrow flies.
-    if (cells.length > 1 && bends < 2) options.push(...TURNS[stepDir]);
+    if (cells.length > 1 && bends < maxBends) options.push(...TURNS[stepDir]);
     // Prefer going straight so bends stay readable.
     const ordered =
       rng() < 0.6 ? options : [...options].sort(() => rng() - 0.5);
@@ -245,6 +278,7 @@ function sampleCandidate(
       const [dx, dy] = ARROW_DELTA[option];
       const next: Cell = [cx + dx, cy + dy];
       if (next[0] < 0 || next[0] >= size || next[1] < 0 || next[1] >= size) continue;
+      if (!mask.set.has(cellKey(next))) continue;
       if (own.has(cellKey(next)) || occupied.has(cellKey(next))) continue;
       if (option !== stepDir) bends += 1;
       stepDir = option;
@@ -261,72 +295,91 @@ function sampleCandidate(
 
 function generateBoard(params: ArrowsLevelParams, rng: Rng): Arrow[] {
   const { size, count, minLength, maxLength } = params;
-  for (let attempt = 0; attempt < 160; attempt++) {
-    const placed: Arrow[] = [];
+  const mask = buildMask(params);
+  // Reverse placement with backtracking: if a slot cannot be filled,
+  // un-place the previous arrow and resample instead of restarting the
+  // whole board (dense shape masks need this to fill reliably/fast).
+  let placed: Arrow[] = [];
+  for (let attempt = 0; attempt < 12 && placed.length < count; attempt++) {
+    placed = [];
     const occupied = new Set<string>();
-    let stuck = false;
-    for (let i = 0; i < count; i++) {
-      // Sample candidates whose lane avoids every placed arrow (the
-      // reverse-placement rule) and keep the most interesting one:
-      // prefer arrows that block already-placed arrows, so the player
-      // must think about order instead of tapping anything.
-      let best: { arrow: Arrow; score: number } | null = null;
-      for (let sample = 0; sample < 220; sample++) {
-        // Second half of sampling falls back to short arrows so dense
-        // boards still fill up.
-        const length =
-          sample < 130
-            ? minLength + Math.floor(rng() * (maxLength - minLength + 1))
-            : 2;
-        const candidate = sampleCandidate(i, size, length, occupied, rng);
-        if (!candidate) continue;
-        const lane = laneCells(candidate, size);
-        const own = new Set(candidate.cells.map(cellKey));
-        if (lane.some((cell) => occupied.has(cellKey(cell)) || own.has(cellKey(cell)))) {
-          continue;
-        }
-        let blocks = 0;
-        for (const other of placed) {
-          const otherLane = new Set(laneCells(other, size).map(cellKey));
-          if (candidate.cells.some((cell) => otherLane.has(cellKey(cell)))) {
-            blocks += 1;
-          }
-        }
-        const score =
-          blocks * 3 +
-          candidate.cells.length * 0.6 +
-          arrowBends(candidate) * 0.9 +
-          lane.length * 0.05 +
-          rng() * 2;
-        if (!best || score > best.score) best = { arrow: candidate, score };
+    let steps = 0;
+    while (placed.length < count && steps < count * 50) {
+    steps += 1;
+    const i = placed.length;
+    // Lanes of placed arrows, computed once per slot for scoring.
+    const placedLanes = placed.map(
+      (other) => new Set(laneCells(other, size).map(cellKey)),
+    );
+    let best: { arrow: Arrow; score: number } | null = null;
+    for (let sample = 0; sample < 160; sample++) {
+      // Later sampling falls back to short arrows so dense boards fill.
+      const length =
+        sample < 100
+          ? rng() < 0.35
+            ? 2 + Math.floor(rng() * 2)
+            : minLength + Math.floor(rng() * (maxLength - minLength + 1))
+          : 2;
+      const candidate = sampleCandidate(i, size, length, occupied, mask, rng);
+      if (!candidate) continue;
+      const lane = laneCells(candidate, size);
+      const own = new Set(candidate.cells.map(cellKey));
+      if (lane.some((cell) => occupied.has(cellKey(cell)) || own.has(cellKey(cell)))) {
+        continue;
       }
-      if (!best) {
-        stuck = true;
+      // Prefer arrows that block already-placed arrows, so the player
+      // must think about order instead of tapping anything.
+      let blocks = 0;
+      for (const otherLane of placedLanes) {
+        if (candidate.cells.some((cell) => otherLane.has(cellKey(cell)))) {
+          blocks += 1;
+        }
+      }
+      const score =
+        blocks * 3 +
+        candidate.cells.length * 0.6 +
+        arrowBends(candidate) * 0.9 +
+        lane.length * 0.05 +
+        rng() * 2;
+      if (!best || score > best.score) best = { arrow: candidate, score };
+    }
+      if (best) {
+        placed.push(best.arrow);
+        for (const cell of best.arrow.cells) occupied.add(cellKey(cell));
+      } else if (placed.length > 0) {
+        const removed = placed.pop() as Arrow;
+        for (const cell of removed.cells) occupied.delete(cellKey(cell));
+      } else {
         break;
       }
-      placed.push(best.arrow);
-      for (const cell of best.arrow.cells) occupied.add(cellKey(cell));
     }
-    if (!stuck && placed.length === count) return placed;
   }
-  // Extremely defensive fallback: short arrows along the top rows,
-  // each pointing up with a clear lane. (Not reached in tests; keeps
-  // the game playable no matter what.)
+  if (placed.length === count) return placed;
+  // Extremely defensive fallback: short arrows inside the mask, each
+  // pointing up with a lane clear of the fallback arrows before it.
+  // (Not reached in tests; keeps the game playable no matter what.)
   const fallback: Arrow[] = [];
-  for (let y = 0; y < size && fallback.length < count; y += 2) {
-    for (let x = 0; x < size && fallback.length < count; x++) {
-      if (y + 1 >= size) continue;
-      fallback.push({
-        id: fallback.length,
-        cells: [
-          [x, y + 1],
-          [x, y],
-        ],
-        dir: 'up',
-      });
+  const used = new Set<string>();
+  for (const [x, y] of params.mask) {
+    if (fallback.length >= count) break;
+    if (y === 0 || used.has(cellKey([x, y])) || used.has(cellKey([x, y - 1]))) {
+      continue;
     }
+    if (!mask.set.has(cellKey([x, y - 1]))) continue;
+    const arrow: Arrow = {
+      id: fallback.length,
+      cells: [
+        [x, y],
+        [x, y - 1],
+      ],
+      dir: 'up',
+    };
+    if (!isArrowFree(arrow, fallback, size)) continue;
+    fallback.push(arrow);
+    used.add(cellKey([x, y]));
+    used.add(cellKey([x, y - 1]));
   }
-  return fallback.slice(0, count);
+  return fallback;
 }
 
 export type ArrowsStatus = 'playing' | 'won' | 'failed';
@@ -339,6 +392,8 @@ export interface ArrowsState {
   level: number;
   seed: number;
   size: number;
+  shape: ArrowsShape | null;
+  mask: Cell[];
   total: number;
   arrows: Arrow[];
   hearts: number;
@@ -357,6 +412,8 @@ export function createArrowsLevel(level: number, seed: number): ArrowsState {
     level: params.level,
     seed: normalizedSeed,
     size: params.size,
+    shape: params.shape,
+    mask: params.mask,
     total: arrows.length,
     arrows,
     hearts: ARROWS_HEARTS,

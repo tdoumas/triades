@@ -94,10 +94,10 @@ export function snakeWindow(
   return { points, head, headDir: [vx / len, vy / len] };
 }
 
-/** Exit duration scaled by how far the snake must travel: 650–850ms. */
+/** Exit duration scaled by how far the snake must travel: 500–700ms. */
 export function exitDurationMs(track: Pt[], bodyLen: number): number {
   const travel = Math.max(0, trackLength(track) - bodyLen);
-  return Math.round(Math.min(850, Math.max(650, 600 + travel * 28)));
+  return Math.round(Math.min(700, Math.max(500, 460 + travel * 22)));
 }
 
 /** Gentle start, accelerating exit (the snake darts out at the end). */

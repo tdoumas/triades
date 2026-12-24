@@ -17,23 +17,25 @@ import {
 } from './engine';
 
 describe('arrowsLevelParams', () => {
-  it('starts with a few short arrows, grows to long arrows on a 9x9', () => {
+  it('starts sparse on a 7x7, grows to shape boards on a 14x14', () => {
     const first = arrowsLevelParams(1);
-    expect(first.size).toBe(5);
-    expect(first.count).toBeLessThanOrEqual(6);
+    expect(first.size).toBe(7);
+    expect(first.shape).toBeNull();
+    expect(first.count).toBeLessThanOrEqual(7);
     expect(first.maxLength).toBe(3);
     const last = arrowsLevelParams(30);
-    expect(last.size).toBe(9);
-    expect(last.count).toBeGreaterThanOrEqual(14);
-    expect(last.maxLength).toBe(6);
+    expect(last.size).toBe(14);
+    expect(last.shape).not.toBeNull();
+    expect(last.count).toBeGreaterThanOrEqual(16);
+    expect(last.maxLength).toBe(7);
     let previousSize = 0;
     for (let level = 1; level <= 30; level++) {
       const params = arrowsLevelParams(level);
       expect(params.size).toBeGreaterThanOrEqual(previousSize);
       expect(params.minLength).toBeGreaterThanOrEqual(2);
-      expect(params.maxLength).toBeLessThanOrEqual(6);
+      expect(params.maxLength).toBeLessThanOrEqual(7);
       expect(params.count * params.minLength).toBeLessThanOrEqual(
-        params.size * params.size,
+        params.mask.length,
       );
       previousSize = params.size;
     }
@@ -54,7 +56,7 @@ describe('createArrowsLevel', () => {
   });
 
   it('generates guaranteed-solvable multi-cell boards across levels and seeds', () => {
-    for (const level of [1, 2, 5, 9, 13, 17, 21, 25, 30]) {
+    for (const level of [1, 2, 3, 4, 5, 9, 13, 17, 21, 25, 30]) {
       for (const seed of [1, 7, 12345, 987654321, 2147483646]) {
         const state = createArrowsLevel(level, seed);
         const params = arrowsLevelParams(level);
@@ -63,8 +65,8 @@ describe('createArrowsLevel', () => {
         const cells = new Set<string>();
         for (const arrow of state.arrows) {
           expect(arrow.cells.length).toBeGreaterThanOrEqual(2);
-          expect(arrow.cells.length).toBeLessThanOrEqual(6);
-          expect(arrowBends(arrow)).toBeLessThanOrEqual(2);
+          expect(arrow.cells.length).toBeLessThanOrEqual(7);
+          expect(arrowBends(arrow)).toBeLessThanOrEqual(3);
           // Path is contiguous and the head segment points along dir.
           for (let i = 1; i < arrow.cells.length; i++) {
             const [ax, ay] = arrow.cells[i - 1] as [number, number];
@@ -77,7 +79,9 @@ describe('createArrowsLevel', () => {
           expect(step).toBe(
             { up: '0,-1', down: '0,1', left: '-1,0', right: '1,0' }[arrow.dir],
           );
+          const maskKeys = new Set(state.mask.map(([mx, my]) => `${mx},${my}`));
           for (const [x, y] of arrow.cells) {
+            expect(maskKeys.has(`${x},${y}`)).toBe(true);
             expect(x).toBeGreaterThanOrEqual(0);
             expect(x).toBeLessThan(state.size);
             expect(y).toBeGreaterThanOrEqual(0);
@@ -101,6 +105,32 @@ describe('createArrowsLevel', () => {
       bent += state.arrows.filter((arrow) => arrowBends(arrow) > 0).length;
     }
     expect(bent).toBeGreaterThan(0);
+  });
+
+  it('shape boards from level 4 with at least 10 distinct shapes', () => {
+    const shapes = new Set<string>();
+    for (let level = 4; level <= 30; level++) {
+      const params = arrowsLevelParams(level);
+      expect(params.shape).not.toBeNull();
+      shapes.add(params.shape?.id as string);
+      // Mask is a proper silhouette, not the whole grid.
+      expect(params.mask.length).toBeLessThan(params.size * params.size);
+      expect(params.mask.length).toBeGreaterThanOrEqual(18);
+    }
+    expect(shapes.size).toBeGreaterThanOrEqual(10);
+    for (let level = 1; level <= 3; level++) {
+      expect(arrowsLevelParams(level).shape).toBeNull();
+    }
+  });
+
+  it('every level generates its full arrow count, solvable, per seed', () => {
+    for (let level = 1; level <= 30; level++) {
+      for (const seed of [3, 777]) {
+        const state = createArrowsLevel(level, seed);
+        expect(state.arrows).toHaveLength(arrowsLevelParams(level).count);
+        expect(solveOrder(state.arrows, state.size)).toHaveLength(state.total);
+      }
+    }
   });
 });
 
@@ -202,6 +232,25 @@ describe('tapArrow / hearts / win / fail', () => {
       expect(state.hearts).toBe(ARROWS_HEARTS);
     }
     expect(undoArrows(state)).toBe(false);
+  });
+
+  it('rapid sequential taps: a removed arrow stops blocking at once', () => {
+    // Arrow 1 blocks arrow 0's lane; the instant 1 is tapped out
+    // (its exit animation is still running in the UI), 0 is free.
+    const state = createArrowsLevel(12, 5);
+    state.arrows = [
+      { id: 0, cells: [[0, 3], [0, 2]], dir: 'up' },
+      { id: 1, cells: [[2, 1], [1, 1], [0, 1]], dir: 'left' },
+      { id: 2, cells: [[4, 4], [4, 3]], dir: 'up' },
+    ];
+    state.total = 3;
+    expect(isArrowFree(state.arrows[0] as Arrow, state.arrows, state.size)).toBe(false);
+    expect(tapArrow(state, 1)).toBe('escaped');
+    // No waiting for any animation: the next tap already works.
+    expect(tapArrow(state, 0)).toBe('escaped');
+    expect(tapArrow(state, 2)).toBe('escaped');
+    expect(state.status).toBe('won');
+    expect(state.moves).toBe(3);
   });
 
   it('hint points at a free arrow', () => {

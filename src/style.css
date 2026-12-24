@@ -3087,6 +3087,15 @@ body.spot-mode .cloudbar {
   height: 100%;
   overflow: visible;
   -webkit-tap-highlight-color: transparent;
+  /* Taps land instantly: no scroll/zoom gesture delay on the board. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.arrows-mask-cell {
+  fill: rgba(180, 150, 90, 0.16);
+  pointer-events: none;
 }
 
 .arrows-dot {
@@ -3105,7 +3114,7 @@ body.spot-mode .cloudbar {
 .arrows-hit {
   fill: none;
   stroke: transparent;
-  stroke-width: 0.95;
+  stroke-width: 1;
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: stroke;
@@ -3113,7 +3122,7 @@ body.spot-mode .cloudbar {
 
 .arrows-tail {
   fill: none;
-  stroke-width: 0.3;
+  stroke-width: 0.2;
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
@@ -3121,7 +3130,7 @@ body.spot-mode .cloudbar {
 
 .arrows-body {
   fill: none;
-  stroke-width: 0.52;
+  stroke-width: 0.34;
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
@@ -3130,15 +3139,15 @@ body.spot-mode .cloudbar {
 .arrows-shine {
   fill: none;
   stroke: rgba(255, 255, 255, 0.38);
-  stroke-width: 0.15;
+  stroke-width: 0.09;
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
-  transform: translate(-0.07px, -0.09px);
+  transform: translate(-0.045px, -0.055px);
 }
 
 .arrows-head {
-  stroke-width: 0.14;
+  stroke-width: 0.09;
   stroke-linejoin: round;
   pointer-events: all;
 }
