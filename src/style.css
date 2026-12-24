@@ -2976,3 +2976,446 @@ body.spot-mode .cloudbar {
 .draw-difficulty-chip:active {
   transform: scale(0.97);
 }
+
+/* --- «Βέλη» (arrow-escape) ----------------------------------------------
+   Calm color-coded arrows on a square grid that fills the available
+   height; one compact toolbar + scoreboard, like the other games. */
+.home-card-arrows {
+  background: linear-gradient(160deg, #d3f9d8, #c5f6fa 55%, #e7f5ff);
+  color: #14402e;
+}
+
+.arrows-game[hidden] {
+  display: none;
+}
+
+.arrows-game {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.arrows-game.arrows-scroll {
+  overflow-y: auto;
+}
+
+.arrows-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 38px;
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.arrows-level,
+.arrows-remaining,
+.arrows-timer,
+.arrows-hearts {
+  white-space: nowrap;
+}
+
+.arrows-hearts {
+  letter-spacing: 1px;
+}
+
+.arrows-mode-chips {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.arrows-mode-chip,
+.arrows-icon-btn {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.arrows-mode-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.arrows-icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.arrows-stage,
+.arrows-board-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+}
+
+.arrows-board {
+  display: grid;
+  gap: 4px;
+  width: min(100cqw, 100cqh, 560px);
+  aspect-ratio: 1;
+  container-type: inline-size;
+  padding: 8px;
+  border: 3px solid var(--accent-border);
+  border-radius: 22px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.arrows-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  border: none;
+  border-radius: 22%;
+  font: inherit;
+  font-weight: 900;
+  /* Glyph scales with the board and the grid size. */
+  font-size: calc(58cqw / var(--size));
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.26s ease-in, opacity 0.26s ease-in;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.arrows-cell.empty {
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  cursor: default;
+}
+
+.arrows-cell.dir-up {
+  background: #d3f9d8;
+  color: #1e7a46;
+}
+
+.arrows-cell.dir-down {
+  background: #d0ebff;
+  color: #1565a8;
+}
+
+.arrows-cell.dir-left {
+  background: #ffe8cc;
+  color: #c25e00;
+}
+
+.arrows-cell.dir-right {
+  background: #ffd6e8;
+  color: #a61e4d;
+}
+
+.arrows-cell:active {
+  transform: scale(0.92);
+}
+
+.arrows-cell.exiting {
+  z-index: 5;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.arrows-cell.exit-up {
+  transform: translateY(-700%);
+}
+
+.arrows-cell.exit-down {
+  transform: translateY(700%);
+}
+
+.arrows-cell.exit-left {
+  transform: translateX(-700%);
+}
+
+.arrows-cell.exit-right {
+  transform: translateX(700%);
+}
+
+.arrows-cell.shake {
+  animation: arrows-shake 0.4s ease;
+}
+
+@keyframes arrows-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6%); }
+  50% { transform: translateX(6%); }
+  75% { transform: translateX(-4%); }
+}
+
+.arrows-cell.hint {
+  outline: 4px solid #f5b301;
+  outline-offset: -4px;
+  animation: arrows-hint-pulse 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes arrows-hint-pulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.12); }
+}
+
+.arrows-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 19px;
+  font-weight: 900;
+  text-align: center;
+}
+
+.arrows-prompt {
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+  margin: 6px 0;
+}
+
+.arrows-note {
+  text-align: center;
+  font-weight: 700;
+  margin: 4px 0;
+}
+
+.arrows-result {
+  font-size: 26px;
+  font-weight: 900;
+  text-align: center;
+  margin: 8px 0;
+}
+
+.arrows-code {
+  font-size: 40px;
+  font-weight: 900;
+  letter-spacing: 6px;
+  text-align: center;
+  margin: 4px 0;
+}
+
+.arrows-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.arrows-big-btn {
+  min-height: 50px;
+  padding: 8px 20px;
+  border-radius: 16px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.arrows-big-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.arrows-big-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.arrows-level-select {
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 800;
+}
+
+.arrows-join {
+  text-align: center;
+  margin: 10px 0;
+}
+
+.arrows-join-label {
+  display: block;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.arrows-join-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.arrows-join-row input {
+  width: min(200px, 55vw);
+  min-height: 50px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.arrows-error {
+  color: #c92a2a;
+  font-weight: 800;
+  text-align: center;
+}
+
+.arrows-players {
+  list-style: none;
+  margin: 8px auto;
+  padding: 0;
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.arrows-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 2px solid var(--accent-border);
+  border-radius: 16px;
+  background: var(--panel);
+  font-size: 16px;
+}
+
+.arrows-player strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arrows-player.me {
+  border-color: var(--accent);
+}
+
+.arrows-player.empty {
+  opacity: 0.55;
+}
+
+.arrows-scoreboard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  justify-content: center;
+}
+
+.arrows-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 2px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 14px;
+  font-weight: 700;
+  max-width: 100%;
+}
+
+.arrows-chip.me {
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+}
+
+.arrows-chip.left {
+  opacity: 0.55;
+}
+
+.arrows-countdown-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  border-radius: 22px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.arrows-countdown {
+  font-size: 84px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.arrows-countdown-label {
+  font-size: 20px;
+  font-weight: 900;
+}
+
+@media (max-width: 620px) {
+  .arrows-big-btn {
+    min-height: 48px;
+  }
+
+  .arrows-toolbar {
+    font-size: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrows-cell {
+    transition: opacity 0.1s linear;
+  }
+
+  .arrows-cell.shake,
+  .arrows-cell.hint {
+    animation: none;
+  }
+}
+
+/* Four home cards now share the height: slightly smaller art/name. */
+.home-card-art {
+  font-size: clamp(34px, 9.5vw, 56px);
+}
+
+.home-card-name {
+  font-size: clamp(21px, 6vw, 30px);
+}
+
+.home-card-sub {
+  font-size: clamp(17px, 5vw, 24px);
+}

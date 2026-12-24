@@ -1,0 +1,1207 @@
+import type { SoundEffect } from '../audio';
+import {
+  activeArrowsRef,
+  arrowsShareUrl,
+  createArrowsBattle,
+  failArrowsBattle,
+  fetchArrowsBattleState,
+  finishArrowsBattle,
+  joinArrowsBattle,
+  leaveArrowsBattle,
+  pendingArrowsCode,
+  rankArrowsPlayers,
+  rematchArrowsBattle,
+  reportArrowsProgress,
+  setActiveArrowsRef,
+  setArrowsReady,
+  setPendingArrowsCode,
+  subscribeArrowsBattle,
+} from '../cloud/arrowsBattle';
+import { friendlyError, isCloudConfigured } from '../cloud/client';
+import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
+import type { ArrowsBattleState, Profile } from '../cloud/types';
+import {
+  ARROWS_HEARTS,
+  ARROWS_MAX_LEVEL,
+  ARROW_CHAR,
+  ARROW_DIR_LABEL,
+  arrowsLevelParams,
+  createArrowsLevel,
+  hintArrowId,
+  isArrowFree,
+  tapArrow,
+  undoArrows,
+  type ArrowsState,
+} from './engine';
+
+export interface ArrowsGameDeps {
+  getProfile(): Profile | null;
+  openProfile(): void;
+  toast(message: string): void;
+  play(effect: SoundEffect): void;
+  vibrate(pattern: number | number[]): void;
+  /** Lets the shell lock navigation during a live arrows battle. */
+  onBattleActiveChange(active: boolean): void;
+}
+
+type ArrowsMode = 'solo' | 'menu' | 'battle';
+
+interface ArrowsSession {
+  battleId: string;
+  state: ArrowsBattleState | null;
+  unsubscribe: () => void;
+  pollTimer: number;
+  countdownTimer: number | null;
+  /** Board currently on screen: `${battleId}` (one board per battle). */
+  boardKey: string;
+  board: ArrowsState | null;
+  unlocked: boolean;
+  resultShown: boolean;
+  /** Serializes progress/finish reports so they cannot race. */
+  reportChain: Promise<void>;
+}
+
+/**
+ * Solo progress is a local per-profile snapshot on this device (guest
+ * included): unlocked level + best time per level. It deliberately does
+ * not cloud-sync — the cloud progress table is shaped for Τριάδες —
+ * but switching profiles on a shared device keeps copies separate.
+ */
+interface ArrowsSoloProgress {
+  currentLevel: number;
+  unlockedLevel: number;
+  bestTimesMs: Record<string, number>;
+}
+
+const SOLO_PROGRESS_KEY = 'triades-arrows-progress-v1';
+const SLOT_COLORS = ['#2f9e6e', '#e8590c', '#1971c2', '#a61e4d'];
+const EXIT_MS = 260;
+
+function defaultSoloProgress(): ArrowsSoloProgress {
+  return { currentLevel: 1, unlockedLevel: 1, bestTimesMs: {} };
+}
+
+function loadSoloProgress(profileId: string | null): ArrowsSoloProgress {
+  try {
+    const raw = localStorage.getItem(SOLO_PROGRESS_KEY);
+    if (!raw) return defaultSoloProgress();
+    const all = JSON.parse(raw) as Record<string, Partial<ArrowsSoloProgress>>;
+    const entry = all[profileId ?? 'guest'];
+    if (!entry) return defaultSoloProgress();
+    const unlocked = Math.min(
+      ARROWS_MAX_LEVEL,
+      Math.max(1, Math.round(entry.unlockedLevel ?? 1) || 1),
+    );
+    return {
+      currentLevel: Math.min(unlocked, Math.max(1, Math.round(entry.currentLevel ?? 1) || 1)),
+      unlockedLevel: unlocked,
+      bestTimesMs:
+        entry.bestTimesMs && typeof entry.bestTimesMs === 'object'
+          ? entry.bestTimesMs
+          : {},
+    };
+  } catch {
+    return defaultSoloProgress();
+  }
+}
+
+function saveSoloProgress(
+  profileId: string | null,
+  progress: ArrowsSoloProgress,
+): void {
+  try {
+    const raw = localStorage.getItem(SOLO_PROGRESS_KEY);
+    const all = raw
+      ? (JSON.parse(raw) as Record<string, ArrowsSoloProgress>)
+      : {};
+    all[profileId ?? 'guest'] = progress;
+    localStorage.setItem(SOLO_PROGRESS_KEY, JSON.stringify(all));
+  } catch {
+    // Storage unavailable; solo still works for this session.
+  }
+}
+
+function formatTime(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+}
+
+function randomSeed(): number {
+  return Math.floor(Math.random() * 2147483647);
+}
+
+/**
+ * «🏹 Βέλη» — tap an arrow with a clear lane and it flies off the grid;
+ * a blocked tap costs a heart. Solo levels work for guests/offline;
+ * battles reuse the family profiles (same seeded board, live progress,
+ * finish-order ranking). Picture-first: big arrows, minimal text.
+ */
+export class ArrowsGame {
+  private mode: ArrowsMode = 'solo';
+  private visible = false;
+  private profileWatchTimer: number | null = null;
+  private lastProfileId: string | null = null;
+  private renderKey = '';
+
+  // Solo state
+  private soloProgress: ArrowsSoloProgress;
+  private solo: ArrowsState;
+  private soloStartedAt: number | null = null;
+  private soloElapsedMs = 0;
+  private soloTimer: number | null = null;
+
+  // Shared board feedback
+  private exitingId: number | null = null;
+  private shakeId: number | null = null;
+  private shakeTimer: number | null = null;
+  private hintId: number | null = null;
+  private hintTimer: number | null = null;
+
+  private battleLevel = 5;
+  private session: ArrowsSession | null = null;
+  private menuError = '';
+  private busy = false;
+
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly deps: ArrowsGameDeps,
+  ) {
+    this.soloProgress = loadSoloProgress(deps.getProfile()?.id ?? null);
+    this.solo = createArrowsLevel(this.soloProgress.currentLevel, randomSeed());
+    this.battleLevel = Math.min(10, Math.max(1, this.soloProgress.currentLevel));
+    this.root.addEventListener('click', (event) => this.onClick(event));
+    this.root.addEventListener('change', (event) => this.onChange(event));
+    this.render(true);
+  }
+
+  get battleActive(): boolean {
+    const status = this.session?.state?.battle.status;
+    return status === 'countdown' || status === 'playing';
+  }
+
+  show(): void {
+    this.visible = true;
+    this.lastProfileId = this.deps.getProfile()?.id ?? null;
+    this.reloadSoloForProfile();
+    if (this.profileWatchTimer === null) {
+      this.profileWatchTimer = window.setInterval(() => this.watchProfile(), 1000);
+    }
+    void this.maybeAutoJoin();
+    this.render(true);
+  }
+
+  hide(): void {
+    this.visible = false;
+    if (this.profileWatchTimer !== null) {
+      window.clearInterval(this.profileWatchTimer);
+      this.profileWatchTimer = null;
+    }
+  }
+
+  /** A ?arrows=CODE link was opened: remember it and try to join. */
+  handlePendingCode(code: string): void {
+    setPendingArrowsCode(code);
+    this.mode = 'menu';
+    void this.maybeAutoJoin();
+    this.render(true);
+  }
+
+  private watchProfile(): void {
+    const profileId = this.deps.getProfile()?.id ?? null;
+    if (profileId === this.lastProfileId) return;
+    this.lastProfileId = profileId;
+    this.reloadSoloForProfile();
+    if (this.mode === 'menu') void this.maybeAutoJoin();
+    this.render(true);
+  }
+
+  private reloadSoloForProfile(): void {
+    const profileId = this.deps.getProfile()?.id ?? null;
+    const progress = loadSoloProgress(profileId);
+    if (
+      progress.currentLevel !== this.soloProgress.currentLevel ||
+      progress.unlockedLevel !== this.soloProgress.unlockedLevel
+    ) {
+      this.soloProgress = progress;
+      this.startSoloLevel(progress.currentLevel, randomSeed());
+    } else {
+      this.soloProgress = progress;
+    }
+  }
+
+  private async maybeAutoJoin(): Promise<void> {
+    const profile = this.deps.getProfile();
+    const pending = pendingArrowsCode();
+    if (!profile || !pending || this.session || this.busy) return;
+    this.busy = true;
+    try {
+      const state = await joinArrowsBattle(pending);
+      setPendingArrowsCode(null);
+      this.enterBattle(state);
+    } catch (error) {
+      this.menuError = friendlyError(error);
+      this.mode = 'menu';
+      this.render(true);
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+
+  // ------------------------------------------------------------ rendering
+
+  private render(force = false): void {
+    const profile = this.deps.getProfile();
+    const key = this.computeRenderKey(profile);
+    if (!force && key === this.renderKey) return;
+    this.renderKey = key;
+    let body = '';
+    if (this.mode === 'solo') body = this.soloHtml();
+    else if (this.mode === 'menu') body = this.menuHtml(profile);
+    else body = this.battleHtml(profile);
+    const scrollable =
+      this.mode === 'menu' ||
+      (this.mode === 'battle' &&
+        this.session?.state?.battle.status !== 'countdown' &&
+        this.session?.state?.battle.status !== 'playing');
+    this.root.classList.toggle('arrows-scroll', scrollable);
+    this.root.innerHTML = body;
+  }
+
+  /** Structural key: polling must not wipe exit/shake animations. */
+  private computeRenderKey(profile: Profile | null): string {
+    const base = `${this.mode}|${profile?.id ?? ''}|${this.busy}|${this.menuError}|${this.exitingId}|${this.shakeId}|${this.hintId}`;
+    if (this.mode === 'solo') {
+      const s = this.solo;
+      return `${base}|${s.level}|${s.seed}|${s.arrows.map((a) => a.id).join(',')}|${s.hearts}|${s.status}|${this.soloProgress.unlockedLevel}`;
+    }
+    if (this.mode === 'menu') {
+      return `${base}|${pendingArrowsCode()}|${activeArrowsRef()?.battleId ?? ''}|${this.battleLevel}`;
+    }
+    const session = this.session;
+    const state = session?.state;
+    if (!session || !state) return `${base}|loading`;
+    const board = session.board;
+    return [
+      base,
+      state.battle.id,
+      state.battle.status,
+      state.battle.level,
+      session.unlocked ? 'unlocked' : 'locked',
+      state.players
+        .map(
+          (p) =>
+            `${p.profileId}:${p.status}:${p.ready}:${p.arrowsRemaining}:${p.hearts}:${p.rank ?? ''}:${p.displayName ?? ''}`,
+        )
+        .join(','),
+      board
+        ? `${board.arrows.map((a) => a.id).join(',')}|${board.hearts}|${board.status}`
+        : 'noboard',
+    ].join('|');
+  }
+
+  private modeChipsHtml(): string {
+    return `<span class="arrows-mode-chips" role="group" aria-label="Τρόπος παιχνιδιού">
+      <button type="button" class="arrows-mode-chip${this.mode === 'solo' ? ' active' : ''}"
+        data-arrows-action="mode-solo" aria-pressed="${this.mode === 'solo'}"
+        aria-label="Μόνος μου" title="Μόνος μου">👤</button>
+      <button type="button" class="arrows-mode-chip${this.mode !== 'solo' ? ' active' : ''}"
+        data-arrows-action="mode-battle" aria-pressed="${this.mode !== 'solo'}"
+        aria-label="Μάχη" title="Μάχη">⚔️</button>
+    </span>`;
+  }
+
+  private heartsHtml(hearts: number): string {
+    const icons = Array.from({ length: ARROWS_HEARTS }, (_, i) =>
+      i < hearts ? '❤️' : '🖤',
+    ).join('');
+    return `<span class="arrows-hearts" aria-label="Καρδιές ${hearts} από ${ARROWS_HEARTS}">${icons}</span>`;
+  }
+
+  private boardHtml(board: ArrowsState, interactive: boolean): string {
+    const byCell = new Map(board.arrows.map((arrow) => [`${arrow.x},${arrow.y}`, arrow]));
+    const cells: string[] = [];
+    for (let y = 0; y < board.size; y++) {
+      for (let x = 0; x < board.size; x++) {
+        const arrow = byCell.get(`${x},${y}`);
+        if (!arrow) {
+          cells.push('<span class="arrows-cell empty" aria-hidden="true"></span>');
+          continue;
+        }
+        const classes = [
+          'arrows-cell',
+          `dir-${arrow.dir}`,
+          this.exitingId === arrow.id ? `exiting exit-${arrow.dir}` : '',
+          this.shakeId === arrow.id ? 'shake' : '',
+          this.hintId === arrow.id ? 'hint' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        cells.push(
+          `<button type="button" class="${classes}" data-arrows-arrow="${arrow.id}"
+            ${interactive ? '' : 'disabled'}
+            aria-label="Βέλος ${ARROW_DIR_LABEL[arrow.dir]}">
+            <span aria-hidden="true">${ARROW_CHAR[arrow.dir]}</span>
+          </button>`,
+        );
+      }
+    }
+    return `<div class="arrows-stage">
+      <div class="arrows-board" role="group" aria-label="Πλέγμα βελών"
+        style="--size:${board.size};grid-template-columns:repeat(${board.size},1fr)">
+        ${cells.join('')}
+      </div>
+    </div>`;
+  }
+
+  private soloHtml(): string {
+    const s = this.solo;
+    const best = this.soloProgress.bestTimesMs[String(s.level)];
+    const banner =
+      s.status === 'won'
+        ? `<div class="arrows-banner" role="status">
+             <span>🎉 Μπράβο! ${formatTime(this.soloElapsedMs)}${best ? ` · ⭐ ${formatTime(best)}` : ''}</span>
+             ${
+               s.level < ARROWS_MAX_LEVEL
+                 ? `<button type="button" class="arrows-big-btn primary" data-arrows-action="solo-next">▶️ Επίπεδο ${s.level + 1}</button>`
+                 : ''
+             }
+           </div>`
+        : s.status === 'failed'
+          ? `<div class="arrows-banner" role="status">
+               <span>💪 Κόντεψες! Δοκίμασε ξανά.</span>
+               <button type="button" class="arrows-big-btn primary" data-arrows-action="solo-retry">↻ Ξανά</button>
+             </div>`
+          : '';
+    return `
+      <div class="arrows-toolbar">
+        <button type="button" class="arrows-icon-btn" data-arrows-action="solo-prev"
+          ${s.level <= 1 ? 'disabled' : ''} aria-label="Προηγούμενο επίπεδο">‹</button>
+        <span class="arrows-level" aria-label="Επίπεδο ${s.level}">🏹 ${s.level}</span>
+        <button type="button" class="arrows-icon-btn" data-arrows-action="solo-next-level"
+          ${s.level >= this.soloProgress.unlockedLevel ? 'disabled' : ''}
+          aria-label="Επόμενο επίπεδο">›</button>
+        ${this.heartsHtml(s.hearts)}
+        <span class="arrows-remaining" aria-label="Μένουν ${s.arrows.length} βέλη">🎯 ${s.arrows.length}</span>
+        <span class="arrows-timer" data-arrows-timer>⏱️ ${formatTime(this.soloElapsedMs)}</span>
+        ${this.modeChipsHtml()}
+        <button type="button" class="arrows-icon-btn" data-arrows-action="solo-hint"
+          aria-label="Βοήθεια" title="Βοήθεια">💡</button>
+        <button type="button" class="arrows-icon-btn" data-arrows-action="solo-undo"
+          aria-label="Αναίρεση" title="Αναίρεση">↩️</button>
+        <button type="button" class="arrows-icon-btn" data-arrows-action="solo-restart"
+          aria-label="Νέα πίστα" title="Νέα πίστα">🔀</button>
+      </div>
+      ${this.boardHtml(s, s.status === 'playing')}
+      ${banner}`;
+  }
+
+  private menuHtml(profile: Profile | null): string {
+    if (!isCloudConfigured()) {
+      return `<div class="arrows-toolbar">${this.modeChipsHtml()}</div>
+        <p class="arrows-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
+    }
+    if (!profile) {
+      const pending = pendingArrowsCode();
+      return `
+        <div class="arrows-toolbar">${this.modeChipsHtml()}</div>
+        <p class="arrows-prompt">⚔️ Οι μάχες παίζονται με προφίλ, με όλη την οικογένεια!</p>
+        ${pending ? `<p class="arrows-note">Ο κωδικός <strong>${escapeHtml(pending)}</strong> κρατήθηκε· θα μπεις μόλις συνδεθείς.</p>` : ''}
+        <div class="arrows-controls">
+          <button type="button" class="arrows-big-btn primary" data-arrows-action="open-profile">👤 Προφίλ</button>
+        </div>`;
+    }
+    const pending = pendingArrowsCode();
+    const active = activeArrowsRef();
+    const params = arrowsLevelParams(this.battleLevel);
+    const levelOptions = Array.from({ length: ARROWS_MAX_LEVEL }, (_, i) => i + 1)
+      .map(
+        (level) =>
+          `<option value="${level}"${level === this.battleLevel ? ' selected' : ''}>Επίπεδο ${level}</option>`,
+      )
+      .join('');
+    return `
+      <div class="arrows-toolbar">${this.modeChipsHtml()}</div>
+      <p class="arrows-prompt">⚔️ 2–4 παίκτες · ίδια πίστα · ποιος θα διώξει όλα τα βέλη πρώτος;</p>
+      ${
+        active && active.profileId === profile.id
+          ? `<div class="arrows-controls">
+               <button type="button" class="arrows-big-btn primary" data-arrows-action="resume" ${this.busy ? 'disabled' : ''}>
+                 ↩️ Συνέχεια μάχης ${escapeHtml(active.code)}
+               </button>
+             </div>`
+          : ''
+      }
+      <div class="arrows-controls">
+        <label class="arrows-level-label" for="arrowsBattleLevel">🏹</label>
+        <select id="arrowsBattleLevel" class="arrows-level-select" data-arrows-level-select
+          aria-label="Επίπεδο μάχης">${levelOptions}</select>
+        <span class="arrows-note">${params.size}×${params.size} · ${params.count} βέλη</span>
+      </div>
+      <div class="arrows-controls">
+        <button type="button" class="arrows-big-btn primary" data-arrows-action="create" ${this.busy ? 'disabled' : ''}>
+          ⚔️ Νέα μάχη
+        </button>
+      </div>
+      <form class="arrows-join" data-arrows-join-form>
+        <label class="arrows-join-label" for="arrowsJoinCode">Κωδικός μάχης</label>
+        <div class="arrows-join-row">
+          <input id="arrowsJoinCode" name="code" type="text" autocomplete="off"
+            autocapitalize="characters" spellcheck="false" placeholder="π.χ. K7X2P9"
+            value="${escapeHtml(pending)}" required />
+          <button type="submit" class="arrows-big-btn" ${this.busy ? 'disabled' : ''}>▶️ Μπες</button>
+        </div>
+      </form>
+      ${this.menuError ? `<p class="arrows-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
+  }
+
+  private scoreboardHtml(state: ArrowsBattleState, profile: Profile | null): string {
+    const ranked = rankArrowsPlayers(state.players);
+    const chips = ranked
+      .map((player) => {
+        const color = SLOT_COLORS[(player.slot - 1) % SLOT_COLORS.length] as string;
+        const isMe = profile !== null && player.profileId === profile.id;
+        const medal = state.battle.status === 'finished' ? medalForRank(player.rank) : '';
+        const statusIcon =
+          player.status === 'finished'
+            ? '🏁'
+            : player.status === 'failed'
+              ? '💔'
+              : player.status === 'left'
+                ? '👋'
+                : `🎯 ${player.arrowsRemaining}`;
+        return `<span class="arrows-chip${isMe ? ' me' : ''}${player.status === 'left' ? ' left' : ''}"
+          style="border-color:${color}">
+          ${medal} ${escapeHtml(player.avatar ?? '⭐')} ${escapeHtml(player.displayName ?? 'Παίκτης')}
+          <strong>${statusIcon}</strong>
+        </span>`;
+      })
+      .join('');
+    return `<div class="arrows-scoreboard" aria-label="Πρόοδος παικτών">${chips}</div>`;
+  }
+
+  private resultListHtml(state: ArrowsBattleState, profile: Profile | null): string {
+    const ranked = rankArrowsPlayers(state.players);
+    const rows = ranked
+      .map((player) => {
+        const isMe = profile !== null && player.profileId === profile.id;
+        const detail =
+          player.status === 'finished'
+            ? `🏁 ${player.elapsedMs !== null ? formatTime(player.elapsedMs) : ''} · ${'❤️'.repeat(player.hearts)}`
+            : player.status === 'failed'
+              ? `💔 ${player.arrowsCleared}/${state.battle.totalArrows} βέλη`
+              : `👋 ${player.arrowsCleared}/${state.battle.totalArrows} βέλη`;
+        return `<li class="arrows-player${isMe ? ' me' : ''}">
+          <span aria-hidden="true">${medalForRank(player.rank) || '⭐'}</span>
+          <strong>${escapeHtml(player.avatar ?? '⭐')} ${escapeHtml(player.displayName ?? 'Παίκτης')}${isMe ? ' (εσύ)' : ''}</strong>
+          <span>${detail}</span>
+        </li>`;
+      })
+      .join('');
+    return `<ul class="arrows-players">${rows}</ul>`;
+  }
+
+  private battleHtml(profile: Profile | null): string {
+    const session = this.session;
+    if (!session?.state) {
+      return `<div class="arrows-toolbar">${this.modeChipsHtml()}</div>
+        <p class="arrows-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
+    }
+    const { battle, players } = session.state;
+    const me = players.find((player) => player.profileId === profile?.id) ?? null;
+    const active = players.filter((player) => player.status !== 'left');
+    const readyCount = active.filter((player) => player.ready).length;
+    const remaining = countdownSeconds(battle.startsAt, Date.now());
+    const countingDown =
+      battle.status === 'countdown' &&
+      remaining !== null &&
+      remaining > 0 &&
+      !session.unlocked;
+
+    if (battle.status === 'waiting') {
+      return `
+        <div class="arrows-toolbar">${this.modeChipsHtml()}</div>
+        <p class="arrows-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
+        <p class="arrows-note">🏹 Επίπεδο ${battle.level} · ${battle.totalArrows} βέλη · ❤️❤️❤️</p>
+        <p class="arrows-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
+        <div class="arrows-controls">
+          <button type="button" class="arrows-big-btn" data-arrows-action="copy-code">📋 Κωδικός</button>
+          <button type="button" class="arrows-big-btn" data-arrows-action="share">🔗 Πρόσκληση</button>
+        </div>
+        <ul class="arrows-players">
+          ${players
+            .map(
+              (player) => `<li class="arrows-player${player.profileId === profile?.id ? ' me' : ''}">
+                <span aria-hidden="true">${escapeHtml(player.avatar ?? '⭐')}</span>
+                <strong>${escapeHtml(player.displayName ?? 'Παίκτης')}${player.profileId === profile?.id ? ' (εσύ)' : ''}</strong>
+                <span>${player.ready ? '✅ Έτοιμος/η' : '⏳ Περιμένει'}</span>
+              </li>`,
+            )
+            .join('')}
+          ${Array.from(
+            { length: Math.max(0, 4 - active.length) },
+            () =>
+              '<li class="arrows-player empty"><span aria-hidden="true">❓</span><strong>Ελεύθερη θέση</strong></li>',
+          ).join('')}
+        </ul>
+        <div class="arrows-controls">
+          <button type="button" class="arrows-big-btn primary" data-arrows-action="ready"
+            ${active.length < 2 || this.busy ? 'disabled' : ''}>
+            ${me?.ready ? `⏳ Έτοιμοι ${readyCount}/${active.length}` : '✅ Έτοιμος!'}
+          </button>
+          <button type="button" class="arrows-big-btn" data-arrows-action="leave">👋 Αποχώρηση</button>
+        </div>
+        ${this.menuError ? `<p class="arrows-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
+    }
+
+    if (battle.status === 'finished') {
+      const ranked = rankArrowsPlayers(players);
+      const myRank = ranked.find((player) => player.profileId === profile?.id)?.rank;
+      return `
+        <div class="arrows-toolbar">${this.modeChipsHtml()}</div>
+        <p class="arrows-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
+        ${this.resultListHtml(session.state, profile)}
+        <div class="arrows-controls">
+          <button type="button" class="arrows-big-btn primary" data-arrows-action="rematch" ${this.busy ? 'disabled' : ''}>🔁 Ρεβάνς για όλους</button>
+          <button type="button" class="arrows-big-btn" data-arrows-action="close-battle">🏠 Τέλος</button>
+        </div>
+        ${this.menuError ? `<p class="arrows-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
+    }
+
+    // countdown / playing
+    const board = session.board;
+    const myDone = me?.status === 'finished' || me?.status === 'failed';
+    const elapsedMs =
+      battle.startsAt !== null
+        ? Math.max(0, Date.now() - Date.parse(battle.startsAt))
+        : 0;
+    return `
+      <div class="arrows-toolbar">
+        <span class="arrows-level" aria-label="Επίπεδο ${battle.level}">🏹 ${battle.level}</span>
+        ${board ? this.heartsHtml(board.hearts) : ''}
+        <span class="arrows-remaining">🎯 ${board?.arrows.length ?? battle.totalArrows}</span>
+        <span class="arrows-timer" data-arrows-timer>⏱️ ${formatTime(elapsedMs)}</span>
+        ${this.modeChipsHtml()}
+        <button type="button" class="arrows-icon-btn" data-arrows-action="leave"
+          aria-label="Αποχώρηση" title="Αποχώρηση">👋</button>
+      </div>
+      ${this.scoreboardHtml(session.state, profile)}
+      ${
+        myDone
+          ? `<p class="arrows-prompt">${me?.status === 'finished' ? '🏁 Τέλειωσες! Περιμένουμε τους υπόλοιπους…' : '💔 Έχασες τις καρδιές. Περιμένουμε τους υπόλοιπους…'}</p>`
+          : ''
+      }
+      <div class="arrows-board-wrap">
+        ${board ? this.boardHtml(board, session.unlocked && !myDone && board.status === 'playing') : ''}
+        ${
+          countingDown
+            ? `<div class="arrows-countdown-overlay" aria-live="assertive">
+                 <span class="arrows-countdown" data-arrows-countdown>${Math.ceil(remaining as number)}</span>
+                 <span class="arrows-countdown-label">🏹 Ετοιμάσου…</span>
+               </div>`
+            : ''
+        }
+      </div>
+      ${this.menuError ? `<p class="arrows-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
+  }
+
+  // -------------------------------------------------------------- actions
+
+  private onChange(event: Event): void {
+    const select = (event.target as HTMLElement).closest<HTMLSelectElement>(
+      '[data-arrows-level-select]',
+    );
+    if (!select) return;
+    this.battleLevel = Math.min(
+      ARROWS_MAX_LEVEL,
+      Math.max(1, Math.round(Number(select.value)) || 1),
+    );
+    this.render(true);
+  }
+
+  private onClick(event: Event): void {
+    const target = event.target as HTMLElement;
+    const arrowButton = target.closest<HTMLElement>('[data-arrows-arrow]');
+    if (arrowButton && !(arrowButton as HTMLButtonElement).disabled) {
+      this.onArrowTap(Number(arrowButton.dataset.arrowsArrow));
+      return;
+    }
+    const button = target.closest<HTMLElement>('[data-arrows-action]');
+    if (!button || (button as HTMLButtonElement).disabled) return;
+    const action = button.dataset.arrowsAction;
+    this.deps.play('button');
+    switch (action) {
+      case 'mode-solo':
+        if (this.battleActive) {
+          this.deps.toast('⚔️ Τελείωσε πρώτα τη μάχη!');
+          return;
+        }
+        this.mode = 'solo';
+        this.render(true);
+        break;
+      case 'mode-battle':
+        this.mode = this.session ? 'battle' : 'menu';
+        this.render(true);
+        break;
+      case 'open-profile':
+        this.deps.openProfile();
+        break;
+      case 'solo-prev':
+        this.startSoloLevel(this.solo.level - 1, randomSeed());
+        break;
+      case 'solo-next-level':
+        this.startSoloLevel(
+          Math.min(this.soloProgress.unlockedLevel, this.solo.level + 1),
+          randomSeed(),
+        );
+        break;
+      case 'solo-next':
+        this.startSoloLevel(Math.min(ARROWS_MAX_LEVEL, this.solo.level + 1), randomSeed());
+        break;
+      case 'solo-retry':
+        this.startSoloLevel(this.solo.level, this.solo.seed);
+        break;
+      case 'solo-restart':
+        this.startSoloLevel(this.solo.level, randomSeed());
+        break;
+      case 'solo-hint':
+        this.showHint(this.solo);
+        break;
+      case 'solo-undo':
+        if (undoArrows(this.solo)) {
+          this.deps.play('undo');
+          this.hintId = null;
+          this.render(true);
+        }
+        break;
+      case 'create':
+        void this.createBattle();
+        break;
+      case 'resume':
+        void this.resumeBattle();
+        break;
+      case 'ready':
+        void this.toggleReady();
+        break;
+      case 'leave':
+        void this.leaveBattle();
+        break;
+      case 'rematch':
+        void this.rematch();
+        break;
+      case 'close-battle':
+        this.cleanupSession();
+        this.mode = 'menu';
+        this.render(true);
+        break;
+      case 'copy-code':
+        void this.copyText(this.session?.state?.battle.code ?? '', '📋 Ο κωδικός αντιγράφηκε.');
+        break;
+      case 'share':
+        void this.shareBattle();
+        break;
+      default:
+        break;
+    }
+  }
+
+  private async copyText(text: string, message: string): Promise<void> {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      this.deps.toast(message);
+    } catch {
+      this.deps.toast(text);
+    }
+  }
+
+  private async shareBattle(): Promise<void> {
+    const code = this.session?.state?.battle.code;
+    if (!code) return;
+    const url = arrowsShareUrl(window.location.href, code);
+    const shareData = {
+      title: 'Βέλη — Μάχη',
+      text: `Μπες στη μάχη «Βέλη»! Κωδικός: ${code}`,
+      url,
+    };
+    if (navigator.share) {
+      await navigator.share(shareData).catch(() => undefined);
+    } else {
+      await this.copyText(url, '🔗 Ο σύνδεσμος αντιγράφηκε.');
+    }
+  }
+
+  private showHint(board: ArrowsState): void {
+    const hint = hintArrowId(board);
+    if (hint === null) return;
+    this.deps.play('hint');
+    this.hintId = hint;
+    this.render(true);
+    if (this.hintTimer !== null) window.clearTimeout(this.hintTimer);
+    this.hintTimer = window.setTimeout(() => {
+      this.hintId = null;
+      this.render(true);
+    }, 1800);
+  }
+
+  private shake(arrowId: number): void {
+    this.shakeId = arrowId;
+    this.render(true);
+    if (this.shakeTimer !== null) window.clearTimeout(this.shakeTimer);
+    this.shakeTimer = window.setTimeout(() => {
+      this.shakeId = null;
+      this.render(true);
+    }, 450);
+  }
+
+  // ----------------------------------------------------------------- solo
+
+  private startSoloLevel(level: number, seed: number): void {
+    this.solo = createArrowsLevel(level, seed);
+    this.soloProgress.currentLevel = this.solo.level;
+    saveSoloProgress(this.deps.getProfile()?.id ?? null, this.soloProgress);
+    this.soloStartedAt = null;
+    this.soloElapsedMs = 0;
+    this.exitingId = null;
+    this.shakeId = null;
+    this.hintId = null;
+    this.stopSoloTimer();
+    this.render(true);
+  }
+
+  private stopSoloTimer(): void {
+    if (this.soloTimer !== null) {
+      window.clearInterval(this.soloTimer);
+      this.soloTimer = null;
+    }
+  }
+
+  private ensureSoloTimer(): void {
+    if (this.soloStartedAt !== null) return;
+    this.soloStartedAt = Date.now();
+    this.soloTimer = window.setInterval(() => {
+      if (this.soloStartedAt === null) return;
+      this.soloElapsedMs = Date.now() - this.soloStartedAt;
+      const el = this.root.querySelector('[data-arrows-timer]');
+      if (el && this.mode === 'solo') el.textContent = `⏱️ ${formatTime(this.soloElapsedMs)}`;
+    }, 500);
+  }
+
+  private onSoloResolved(): void {
+    if (this.soloStartedAt !== null) {
+      this.soloElapsedMs = Date.now() - this.soloStartedAt;
+    }
+    this.stopSoloTimer();
+    if (this.solo.status === 'won') {
+      const level = this.solo.level;
+      this.soloProgress.unlockedLevel = Math.max(
+        this.soloProgress.unlockedLevel,
+        Math.min(ARROWS_MAX_LEVEL, level + 1),
+      );
+      const key = String(level);
+      const best = this.soloProgress.bestTimesMs[key];
+      if (!best || this.soloElapsedMs < best) {
+        this.soloProgress.bestTimesMs[key] = this.soloElapsedMs;
+      }
+      saveSoloProgress(this.deps.getProfile()?.id ?? null, this.soloProgress);
+      this.deps.play('win');
+      this.deps.vibrate([60, 40, 60, 40, 120]);
+    } else if (this.solo.status === 'failed') {
+      this.deps.play('lose');
+      this.deps.vibrate(80);
+    }
+  }
+
+  // ------------------------------------------------------------ arrow tap
+
+  private onArrowTap(arrowId: number): void {
+    if (this.exitingId !== null) return;
+    if (this.mode === 'solo') {
+      this.tapBoard(this.solo, arrowId, () => {
+        if (this.solo.status !== 'playing') this.onSoloResolved();
+      });
+      return;
+    }
+    if (this.mode !== 'battle') return;
+    const session = this.session;
+    if (!session?.board || !session.unlocked) return;
+    const me = session.state?.players.find(
+      (player) => player.profileId === this.deps.getProfile()?.id,
+    );
+    if (me?.status === 'finished' || me?.status === 'failed' || me?.status === 'left') {
+      return;
+    }
+    this.tapBoard(session.board, arrowId, () => this.reportBattleProgress());
+  }
+
+  /**
+   * Shared tap flow: a free arrow first flies out (animation), then the
+   * engine applies the tap; a blocked arrow shakes and loses a heart.
+   */
+  private tapBoard(board: ArrowsState, arrowId: number, after: () => void): void {
+    if (board.status !== 'playing') return;
+    const arrow = board.arrows.find((candidate) => candidate.id === arrowId);
+    if (!arrow) return;
+    if (this.mode === 'solo') this.ensureSoloTimer();
+    this.hintId = null;
+    if (isArrowFree(arrow, board.arrows, board.size)) {
+      this.exitingId = arrowId;
+      this.deps.play('whoosh');
+      this.deps.vibrate(20);
+      this.render(true);
+      window.setTimeout(() => {
+        this.exitingId = null;
+        tapArrow(board, arrowId);
+        after();
+        this.render(true);
+      }, EXIT_MS);
+      return;
+    }
+    tapArrow(board, arrowId);
+    this.deps.play('invalid');
+    this.deps.vibrate(40);
+    after();
+    this.shake(arrowId);
+  }
+
+  // --------------------------------------------------------------- battle
+
+  private async createBattle(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.menuError = '';
+    this.render(true);
+    try {
+      const params = arrowsLevelParams(this.battleLevel);
+      const state = await createArrowsBattle(params.level, params.count);
+      this.enterBattle(state);
+    } catch (error) {
+      this.menuError = friendlyError(error);
+    } finally {
+      this.busy = false;
+      this.render(true);
+    }
+  }
+
+  /** Join a battle by its 6-character code (menu form / share link). */
+  async joinWithCode(code: string): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.menuError = '';
+    this.render(true);
+    try {
+      const state = await joinArrowsBattle(code);
+      setPendingArrowsCode(null);
+      this.enterBattle(state);
+    } catch (error) {
+      this.menuError = friendlyError(error);
+    } finally {
+      this.busy = false;
+      this.render(true);
+    }
+  }
+
+  private async resumeBattle(): Promise<void> {
+    const active = activeArrowsRef();
+    const profile = this.deps.getProfile();
+    if (!active || !profile || this.busy) return;
+    this.busy = true;
+    try {
+      const state = await fetchArrowsBattleState(active.battleId, profile.familyId);
+      if (!state || ['finished', 'cancelled', 'expired'].includes(state.battle.status)) {
+        setActiveArrowsRef(null);
+        this.menuError = 'Η μάχη δεν είναι πια ενεργή.';
+        return;
+      }
+      this.enterBattle(state);
+    } catch (error) {
+      this.menuError = friendlyError(error);
+    } finally {
+      this.busy = false;
+      this.render(true);
+    }
+  }
+
+  private enterBattle(state: ArrowsBattleState): void {
+    this.cleanupSession();
+    const session: ArrowsSession = {
+      battleId: state.battle.id,
+      state,
+      unsubscribe: subscribeArrowsBattle(state.battle.id, () => void this.refreshBattle()),
+      pollTimer: window.setInterval(() => void this.refreshBattle(), 2500),
+      countdownTimer: null,
+      boardKey: '',
+      board: null,
+      unlocked: false,
+      resultShown: state.battle.status === 'finished',
+      reportChain: Promise.resolve(),
+    };
+    this.session = session;
+    this.mode = 'battle';
+    this.menuError = '';
+    this.exitingId = null;
+    this.shakeId = null;
+    this.hintId = null;
+    const profile = this.deps.getProfile();
+    if (profile) {
+      setActiveArrowsRef({
+        battleId: state.battle.id,
+        code: state.battle.code,
+        profileId: profile.id,
+      });
+    }
+    this.handleState(state);
+    this.render(true);
+  }
+
+  private cleanupSession(): void {
+    const session = this.session;
+    if (!session) return;
+    session.unsubscribe();
+    window.clearInterval(session.pollTimer);
+    if (session.countdownTimer !== null) window.clearInterval(session.countdownTimer);
+    this.session = null;
+    this.deps.onBattleActiveChange(false);
+  }
+
+  private async refreshBattle(): Promise<void> {
+    const session = this.session;
+    const profile = this.deps.getProfile();
+    if (!session || !profile) return;
+    let state: ArrowsBattleState | null;
+    try {
+      state = await fetchArrowsBattleState(session.battleId, profile.familyId);
+    } catch {
+      return; // Polling/realtime will retry.
+    }
+    if (this.session !== session) return;
+    if (!state) {
+      setActiveArrowsRef(null);
+      this.cleanupSession();
+      this.mode = 'menu';
+      this.deps.toast('Η μάχη δεν βρέθηκε.');
+      this.render(true);
+      return;
+    }
+    this.handleState(state);
+    this.render();
+    this.updateBattleTimerLabel();
+  }
+
+  private updateBattleTimerLabel(): void {
+    const battle = this.session?.state?.battle;
+    if (!battle?.startsAt || this.mode !== 'battle') return;
+    const el = this.root.querySelector('[data-arrows-timer]');
+    if (el) {
+      el.textContent = `⏱️ ${formatTime(Math.max(0, Date.now() - Date.parse(battle.startsAt)))}`;
+    }
+  }
+
+  private handleState(state: ArrowsBattleState): void {
+    const session = this.session;
+    const profile = this.deps.getProfile();
+    if (!session || !profile) return;
+    session.state = state;
+    const { battle, players } = state;
+    setActiveArrowsRef({ battleId: battle.id, code: battle.code, profileId: profile.id });
+
+    if (battle.status === 'cancelled' || battle.status === 'expired') {
+      setActiveArrowsRef(null);
+      this.cleanupSession();
+      this.mode = 'menu';
+      this.deps.toast(battle.status === 'expired' ? 'Η μάχη έληξε.' : 'Η μάχη ακυρώθηκε.');
+      return;
+    }
+
+    // Same seeded board on every device. Rejoining mid-battle recreates
+    // the board from the start (family trust model, like Τριάδες); a
+    // player who already finished/failed sees that state instead.
+    if (battle.status === 'countdown' || battle.status === 'playing') {
+      if (session.boardKey !== battle.id) {
+        session.boardKey = battle.id;
+        session.board = createArrowsLevel(battle.level, battle.seed);
+        const me = players.find((player) => player.profileId === profile.id);
+        if (me?.status === 'finished') {
+          session.board.arrows = [];
+          session.board.status = 'won';
+          session.board.hearts = me.hearts;
+        } else if (me?.status === 'failed') {
+          session.board.status = 'failed';
+          session.board.hearts = 0;
+        }
+        session.unlocked = false;
+      }
+      const remaining = countdownSeconds(battle.startsAt, Date.now());
+      if (battle.status === 'playing' || remaining === null || remaining <= 0) {
+        // The server row may stay in 'countdown' until the first
+        // progress report, so an elapsed countdown unlocks on every
+        // refresh (the locked-board lesson from the tile battle).
+        const firstUnlock = !session.unlocked;
+        session.unlocked = true;
+        if (firstUnlock && battle.status === 'countdown') {
+          this.deps.toast('🏹 Ξεκίνα!');
+          this.deps.play('match');
+        }
+      } else {
+        session.unlocked = false;
+        this.startCountdownTicker();
+      }
+    }
+
+    if (battle.status === 'finished') {
+      setActiveArrowsRef(null);
+      if (!session.resultShown) {
+        session.resultShown = true;
+        const ranked = rankArrowsPlayers(players);
+        const myRank = ranked.find((player) => player.profileId === profile.id)?.rank;
+        this.deps.play(myRank === 1 ? 'win' : 'lose');
+        this.deps.vibrate(myRank === 1 ? [60, 40, 60, 40, 120] : 80);
+      }
+    }
+    this.deps.onBattleActiveChange(this.battleActive);
+  }
+
+  private startCountdownTicker(): void {
+    const session = this.session;
+    if (!session || session.countdownTimer !== null) return;
+    const tick = () => {
+      const current = this.session;
+      if (!current?.state) return;
+      const { battle } = current.state;
+      const remaining = countdownSeconds(battle.startsAt, Date.now());
+      if (remaining === null || remaining <= 0) {
+        if (current.countdownTimer !== null) {
+          window.clearInterval(current.countdownTimer);
+          current.countdownTimer = null;
+        }
+        const firstUnlock = !current.unlocked;
+        current.unlocked = true;
+        if (firstUnlock) {
+          this.deps.toast('🏹 Ξεκίνα!');
+          this.deps.play('match');
+        }
+        this.render(true);
+        void this.refreshBattle();
+        return;
+      }
+      const el = this.root.querySelector('[data-arrows-countdown]');
+      if (el) el.textContent = String(Math.ceil(remaining));
+    };
+    session.countdownTimer = window.setInterval(tick, 250);
+    tick();
+  }
+
+  private mergeKnownPlayers(state: ArrowsBattleState): void {
+    const known = new Map(
+      (this.session?.state?.players ?? []).map((player) => [player.profileId, player]),
+    );
+    for (const player of state.players) {
+      const previous = known.get(player.profileId);
+      if (previous?.displayName && !player.displayName) {
+        player.displayName = previous.displayName;
+        if (previous.avatar) player.avatar = previous.avatar;
+      }
+    }
+  }
+
+  /** Reports local progress; finish/fail use their own RPCs. */
+  private reportBattleProgress(): void {
+    const session = this.session;
+    const board = session?.board;
+    if (!session || !board) return;
+    const progress = {
+      arrowsCleared: board.total - board.arrows.length,
+      hearts: board.hearts,
+      moves: board.moves,
+    };
+    const status = board.status;
+    session.reportChain = session.reportChain.then(async () => {
+      if (this.session !== session) return;
+      try {
+        let state: ArrowsBattleState;
+        if (status === 'won') {
+          state = await finishArrowsBattle(session.battleId, progress);
+          this.deps.toast('🏁 Τέλειωσες!');
+        } else if (status === 'failed') {
+          state = await failArrowsBattle(session.battleId, {
+            ...progress,
+            arrowsRemaining: board.arrows.length,
+          });
+          this.deps.toast('💔 Έχασες τις καρδιές.');
+        } else {
+          state = await reportArrowsProgress(session.battleId, progress);
+        }
+        if (this.session !== session) return;
+        this.mergeKnownPlayers(state);
+        this.handleState(state);
+        this.render(true);
+      } catch {
+        // Polling/realtime will resync; the next tap reports again.
+        void this.refreshBattle();
+      }
+    });
+  }
+
+  private async toggleReady(): Promise<void> {
+    const session = this.session;
+    const profile = this.deps.getProfile();
+    if (!session?.state || !profile || this.busy) return;
+    const me = session.state.players.find((player) => player.profileId === profile.id);
+    this.busy = true;
+    try {
+      const state = await setArrowsReady(session.battleId, !(me?.ready ?? false));
+      this.mergeKnownPlayers(state);
+      this.handleState(state);
+    } catch (error) {
+      this.menuError = friendlyError(error);
+    } finally {
+      this.busy = false;
+      this.render(true);
+    }
+  }
+
+  private async leaveBattle(): Promise<void> {
+    const session = this.session;
+    if (!session || this.busy) return;
+    this.busy = true;
+    try {
+      await leaveArrowsBattle(session.battleId);
+    } catch {
+      // Leaving locally regardless; the server expires stale battles.
+    } finally {
+      this.busy = false;
+    }
+    setActiveArrowsRef(null);
+    this.cleanupSession();
+    this.mode = 'menu';
+    this.render(true);
+  }
+
+  private async rematch(): Promise<void> {
+    const session = this.session;
+    if (!session || this.busy) return;
+    this.busy = true;
+    try {
+      const state = await rematchArrowsBattle(session.battleId);
+      this.busy = false;
+      this.enterBattle(state);
+    } catch (error) {
+      this.menuError = friendlyError(error);
+      this.busy = false;
+      this.render(true);
+    }
+  }
+}
+
+/** Wires the join-by-code form (submit is not a click on a button). */
+export function bindArrowsJoinForm(root: HTMLElement, game: ArrowsGame): void {
+  root.addEventListener('submit', (event) => {
+    const form = (event.target as HTMLElement).closest('[data-arrows-join-form]');
+    if (!form) return;
+    event.preventDefault();
+    const code = normalizeCode(
+      String(new FormData(form as HTMLFormElement).get('code') ?? ''),
+    );
+    if (code) void game.joinWithCode(code);
+  });
+}

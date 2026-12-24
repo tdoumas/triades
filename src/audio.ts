@@ -13,7 +13,8 @@ export type SoundEffect =
   | 'win'
   | 'lose'
   | 'button'
-  | 'themeChange';
+  | 'themeChange'
+  | 'whoosh';
 
 export interface SoundProfile {
   /** Multiplies every note frequency for the theme's overall register. */
@@ -132,6 +133,9 @@ const EFFECT_NOTES: Record<SoundEffect, Note[]> = {
     gain: 0.08,
   })),
   button: [{ freq: 720, offset: 0, duration: 0.07, gain: 0.05, glideTo: 820 }],
+  whoosh: [
+    { freq: 480, offset: 0, duration: 0.22, gain: 0.05, glideTo: 1450 },
+  ],
   themeChange: [
     { freq: 587, offset: 0, duration: 0.13, gain: 0.065 },
     { freq: 880, offset: 0.08, duration: 0.15, gain: 0.065 },
@@ -220,7 +224,7 @@ export function playSound(effect: SoundEffect, theme: ThemeId = DEFAULT_THEME): 
     if (!audio) return;
     const profile = getSoundProfile(theme);
     for (const note of EFFECT_NOTES[effect]) playTone(audio, note, profile);
-    if (effect === 'shuffle') playNoise(audio, profile);
+    if (effect === 'shuffle' || effect === 'whoosh') playNoise(audio, profile);
   } catch {
     // Audio is optional feedback; never let it interrupt the game.
   }
@@ -256,6 +260,9 @@ export const sounds = {
   },
   themeChange(theme?: ThemeId): void {
     playSound('themeChange', theme);
+  },
+  whoosh(theme?: ThemeId): void {
+    playSound('whoosh', theme);
   },
 };
 

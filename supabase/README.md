@@ -27,6 +27,10 @@ No secret keys belong in this repository or in the frontend.
   `create_draw_battle(p_difficulty)`, `draw_pool_ids()` mirroring the
   difficulty pools in `src/draw/cards.ts`; rounds pick combo +
   distractors only from the battle's pool, rematch keeps difficulty.
+- `migrations/20261224230000_arrows_game.sql` — «Βέλη» arrow-escape
+  battles: `arrows_battles`/`arrows_players`, same seeded board,
+  client-reported progress, finish-order ranking; mutual exclusion
+  redefined across all four games. Apply after the draw migrations.
 - `functions/family-auth/index.ts` — Edge Function, no external
   imports (REST + WebCrypto only).
 - `config.toml` — sets `verify_jwt = false` for `family-auth`.
@@ -129,7 +133,8 @@ grants or policies.
   (finishers are ranked on finishing, the rest at finalization).
 
 Realtime publishes `profiles`, `progress`, `score_events`, `battles`,
-`battle_players`, `spot_battles`, `spot_players`, `spot_claims`
+`battle_players`, `spot_battles`, `spot_players`, `spot_claims`,
+`draw_battles`, `draw_players`, `arrows_battles`, `arrows_players`
 (RLS applies to subscribers).
 
 ## RPCs (authenticated unless noted)
@@ -262,6 +267,46 @@ finalizes the battle), `rematch_draw_battle(p_battle_id)` (idempotent),
 started battle with progress is finalized by score instead.
 `get_draw_battle_state` also lazily finalizes an overdue round so an
 idle drawer cannot stall the match.
+
+### Arrow-escape battles («Βέλη»)
+
+Tables `arrows_battles` (code, `level` 1-30, server `seed`,
+`total_arrows`) and `arrows_players` (slot, ready, status incl.
+`failed`, `arrows_cleared`/`arrows_remaining`, `hearts`, `moves`,
+`elapsed_ms`, `rank`). RLS: family members may select; all writes go
+through RPCs. Realtime publishes both tables. Progress is
+client-reported within the family trust model (like the tile battle);
+server timestamps decide finish order. RPCs return
+`{ battle, players }`:
+
+- `create_arrows_battle(p_level, p_total_arrows)` /
+  `join_arrows_battle(p_code)` — 2-4 players, same family, lobby
+  (`waiting`). Creating/joining is blocked while the caller is in
+  another active battle of any of the four games (the tile/spot/draw
+  assert functions were redefined in this migration to check arrows
+  too, and vice versa).
+- `set_arrows_ready(p_battle_id, p_ready)` — all ready (≥2) starts a
+  5-second countdown (`starts_at`); un-readying before `starts_at`
+  cancels back to `waiting`.
+- `report_arrows_progress(p_battle_id, p_arrows_cleared, p_hearts,
+  p_moves)` — monotonic progress; the first report after an elapsed
+  countdown flips the battle to `playing`.
+- `finish_arrows_battle(p_battle_id, p_arrows_cleared, p_hearts,
+  p_moves)` — requires all arrows cleared; rank by finish order,
+  first finisher is the winner; battle continues until everyone is
+  finished/failed/left.
+- `fail_arrows_battle(p_battle_id, p_arrows_cleared,
+  p_arrows_remaining, p_moves)` — out of hearts; ranked after
+  finishers by arrows cleared, hearts, elapsed.
+- `leave_arrows_battle(p_battle_id)` — lobby leave deletes the row and
+  passes host; during play marks `left` (progress stands); a
+  finished/failed player keeps their result.
+- `rematch_arrows_battle(p_battle_id)` — finished battles only, same
+  level/total, fresh code/seed, previous non-left participants
+  pre-joined, nobody ready; idempotent while a live rematch exists.
+- `expire_arrows_battle(p_battle_id)` — forces lazy
+  expiry/finalization. Battles expire after 30 minutes; a started
+  battle with progress is finalized with the current ranking instead.
 
 Identity helpers `current_profile_id()`, `current_family_id()` and
 `is_parent()` are executable by `authenticated` (RLS policies use

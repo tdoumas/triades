@@ -235,3 +235,61 @@ export type DrawStrokeEvent =
     }
   | { t: 'undo' }
   | { t: 'clear' };
+
+// --- «Βέλη» (arrow-escape) battles --------------------------------------
+
+export type ArrowsBattleStatus =
+  | 'waiting'
+  | 'countdown'
+  | 'playing'
+  | 'finished'
+  | 'cancelled'
+  | 'expired';
+
+export type ArrowsPlayerStatus =
+  | 'joined'
+  | 'ready'
+  | 'playing'
+  | 'finished'
+  | 'failed'
+  | 'left';
+
+export interface ArrowsBattle {
+  id: string;
+  familyId: string;
+  code: string;
+  level: number;
+  /** Server seed; every client generates the identical board. */
+  seed: number;
+  totalArrows: number;
+  status: ArrowsBattleStatus;
+  createdBy: string;
+  startsAt: string | null;
+  finishedAt: string | null;
+  winnerProfileId: string | null;
+  expiresAt: string | null;
+  createdAt: string | null;
+}
+
+export interface ArrowsPlayer {
+  battleId: string;
+  profileId: string;
+  slot: number;
+  isHost: boolean;
+  ready: boolean;
+  status: ArrowsPlayerStatus;
+  arrowsCleared: number;
+  arrowsRemaining: number;
+  hearts: number;
+  moves: number;
+  elapsedMs: number | null;
+  finishedAt: string | null;
+  rank: number | null;
+  displayName?: string;
+  avatar?: string;
+}
+
+export interface ArrowsBattleState {
+  battle: ArrowsBattle;
+  players: ArrowsPlayer[];
+}
