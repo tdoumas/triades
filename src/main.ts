@@ -29,11 +29,8 @@ app.innerHTML = `
     <header class="topbar">
       <h1 class="logo"><span aria-hidden="true">🧩</span> Τριάδες</h1>
       <div class="top-actions">
-        <button id="installBtn" class="icon-btn install-btn" type="button" hidden>⬇️ Εγκατάσταση</button>
-        <button id="musicBtn" class="icon-btn" type="button" aria-label="Μουσική"></button>
-        <button id="soundBtn" class="icon-btn" type="button" aria-label="Ήχος"></button>
-        <button id="vibrationBtn" class="icon-btn" type="button" aria-label="Δόνηση"></button>
-        <button id="helpBtn" class="icon-btn" type="button" aria-label="Οδηγίες">?</button>
+        <button id="installBtn" class="icon-btn install-btn" type="button" hidden aria-label="Εγκατάσταση εφαρμογής">⬇️</button>
+        <button id="settingsBtn" class="icon-btn" type="button" aria-label="Ρυθμίσεις">⚙️</button>
       </div>
     </header>
 
@@ -64,11 +61,6 @@ app.innerHTML = `
       <select id="levelSelect" aria-label="Επιλογή επιπέδου"></select>
       <button id="nextLevelBtn" class="nav-btn" type="button" aria-label="Επόμενο επίπεδο">›</button>
       <button id="restartBtn" class="restart-btn" type="button">↻ Ξανά</button>
-    </div>
-
-    <div class="themebar" role="group" aria-label="Επιλογή θέματος">
-      <span class="theme-label" aria-hidden="true">Θέμα</span>
-      <div id="themeSelector" class="theme-selector"></div>
     </div>
 
     <div class="stats" aria-live="off">
@@ -280,7 +272,8 @@ function renderLevelBar(): void {
 }
 
 function renderThemeSelector(): void {
-  const selector = $('themeSelector');
+  const selector = document.getElementById('themeSelector');
+  if (!selector) return;
   selector.innerHTML = THEMES.map((theme) => {
     const active = theme.id === progress.theme;
     return `<button type="button" class="theme-btn${active ? ' active' : ''}" data-theme-id="${theme.id}"
@@ -304,18 +297,18 @@ function applyTheme(): void {
 }
 
 function renderToggles(): void {
-  const musicBtn = $<HTMLButtonElement>('musicBtn');
-  musicBtn.textContent = progress.music ? '🎵' : '🔇';
-  musicBtn.setAttribute('aria-pressed', String(progress.music));
-  musicBtn.setAttribute('aria-label', progress.music ? 'Απενεργοποίηση μουσικής' : 'Ενεργοποίηση μουσικής');
-  const soundBtn = $<HTMLButtonElement>('soundBtn');
-  const vibrationBtn = $<HTMLButtonElement>('vibrationBtn');
-  soundBtn.textContent = progress.sound ? '🔊' : '🔇';
-  soundBtn.setAttribute('aria-pressed', String(progress.sound));
-  soundBtn.setAttribute('aria-label', progress.sound ? 'Απενεργοποίηση ήχου' : 'Ενεργοποίηση ήχου');
-  vibrationBtn.textContent = progress.vibration ? '📳' : '📴';
-  vibrationBtn.setAttribute('aria-pressed', String(progress.vibration));
-  vibrationBtn.setAttribute('aria-label', progress.vibration ? 'Απενεργοποίηση δόνησης' : 'Ενεργοποίηση δόνησης');
+  const states: Array<[string, boolean]> = [
+    ['music', progress.music],
+    ['sound', progress.sound],
+    ['vibration', progress.vibration],
+  ];
+  for (const [key, on] of states) {
+    const btn = document.querySelector<HTMLButtonElement>(`[data-setting="${key}"]`);
+    if (!btn) continue;
+    btn.textContent = on ? 'Ενεργό' : 'Ανενεργό';
+    btn.setAttribute('aria-pressed', String(on));
+    btn.classList.toggle('on', on);
+  }
 }
 
 function render(): void {
@@ -636,25 +629,31 @@ $<HTMLSelectElement>('levelSelect').addEventListener('change', (event) => {
   startLevel(Number((event.target as HTMLSelectElement).value));
 });
 
-$<HTMLButtonElement>('musicBtn').addEventListener('click', () => {
-  progress.music = !progress.music;
-  persist();
+function showSettings(): void {
+  showDialog(
+    '⚙️ Ρυθμίσεις',
+    `<div class="settings-section">
+       <h3>Θέμα</h3>
+       <div id="themeSelector" class="theme-selector" role="group" aria-label="Επιλογή θέματος"></div>
+     </div>
+     <div class="settings-section">
+       <h3>Ήχος & δόνηση</h3>
+       <div class="settings-row"><span>🎵 Μουσική</span><button type="button" class="setting-toggle" data-setting="music"></button></div>
+       <div class="settings-row"><span>🔊 Ηχητικά εφέ</span><button type="button" class="setting-toggle" data-setting="sound"></button></div>
+       <div class="settings-row"><span>📳 Δόνηση</span><button type="button" class="setting-toggle" data-setting="vibration"></button></div>
+     </div>
+     <div class="settings-section">
+       <button type="button" class="dialog-btn settings-help" data-open-help>❓ Πώς παίζεται</button>
+     </div>`,
+    [{ label: 'Κλείσιμο', primary: true, onClick: hideDialog }],
+  );
+  renderThemeSelector();
   renderToggles();
-  if (progress.music) startMusic(progress.theme);
-  else stopMusic();
-});
-$<HTMLButtonElement>('soundBtn').addEventListener('click', () => {
-  progress.sound = !progress.sound;
-  persist();
-  renderToggles();
-  if (progress.sound) play('button');
-});
-$<HTMLButtonElement>('vibrationBtn').addEventListener('click', () => {
-  progress.vibration = !progress.vibration;
-  persist();
-  renderToggles();
+}
+
+$<HTMLButtonElement>('settingsBtn').addEventListener('click', () => {
   play('button');
-  vibrate(40, progress.vibration);
+  showSettings();
 });
 
 function showHelp(): void {
@@ -668,22 +667,41 @@ function showHelp(): void {
        <li>Καθάρισε όλα τα πλακίδια για να περάσεις στο επόμενο επίπεδο.</li>
        <li>Χρησιμοποίησε <strong>Αναίρεση</strong>, <strong>Ανακάτεμα</strong> και <strong>Υπόδειξη</strong> όταν κολλήσεις.</li>
        <li>Με <strong>προφίλ</strong> η πρόοδος συγχρονίζεται ανάμεσα σε συσκευές, βλέπεις τη βαθμολογία της οικογένειας και παίζεις <strong>μάχες</strong> στην ίδια πίστα με αντίπαλο (χωρίς βοηθήματα).</li>
-       <li>Διάλεξε <strong>θέμα</strong> από τα κουμπιά πάνω από τον πίνακα· η αλλαγή γίνεται αμέσως χωρίς να χάσεις την πρόοδο της πίστας.</li>
+       <li>Από το <strong>⚙️</strong> αλλάζεις θέμα, μουσική, ήχο και δόνηση· η αλλαγή θέματος γίνεται αμέσως χωρίς να χάσεις την πρόοδο της πίστας.</li>
      </ul>
      <p>📴 Μετά την πρώτη φόρτωση, το παιχνίδι παίζεται και <strong>offline</strong>. Ως επισκέπτης η πρόοδος μένει σε αυτή τη συσκευή· με προφίλ συγχρονίζεται όταν υπάρξει σύνδεση.</p>
      ${isIos ? '<p>📱 Για εγκατάσταση σε iPhone/iPad: πάτα <strong>Κοινή χρήση</strong> στο Safari και μετά <strong>«Προσθήκη στην αφετηρία»</strong>.</p>' : ''}`,
     [{ label: 'Κατάλαβα!', primary: true, onClick: hideDialog }],
   );
 }
-$<HTMLButtonElement>('helpBtn').addEventListener('click', () => {
-  play('button');
-  showHelp();
-});
-
-$('themeSelector').addEventListener('click', (event) => {
-  const target = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-theme-id]');
-  if (!target) return;
-  const themeId = target.dataset.themeId as ThemeId;
+$('dialogBody').addEventListener('click', (event) => {
+  const target = event.target as HTMLElement;
+  if (target.closest('[data-open-help]')) {
+    play('button');
+    showHelp();
+    return;
+  }
+  const settingBtn = target.closest<HTMLButtonElement>('[data-setting]');
+  if (settingBtn) {
+    const key = settingBtn.dataset.setting;
+    if (key === 'music') {
+      progress.music = !progress.music;
+      if (progress.music) startMusic(progress.theme);
+      else stopMusic();
+    } else if (key === 'sound') {
+      progress.sound = !progress.sound;
+      if (progress.sound) play('button');
+    } else if (key === 'vibration') {
+      progress.vibration = !progress.vibration;
+      vibrate(40, progress.vibration);
+    }
+    persist();
+    renderToggles();
+    return;
+  }
+  const themeBtn = target.closest<HTMLButtonElement>('[data-theme-id]');
+  if (!themeBtn) return;
+  const themeId = themeBtn.dataset.themeId as ThemeId;
   if (themeId === progress.theme) {
     play('button');
     return;
