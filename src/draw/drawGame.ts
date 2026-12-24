@@ -103,6 +103,14 @@ export class DrawGame {
   private brushWidth = BRUSH_WIDTHS[1] as number;
   private erasing = false;
   private currentStroke: Stroke | null = null;
+  /** Cached canvas geometry/context so pointermove never forces layout. */
+  private canvasCache: {
+    el: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+    width: number;
+    height: number;
+    rect: DOMRect;
+  } | null = null;
   private segmentBuffer: Array<[number, number]> = [];
   private segmentTimer: number | null = null;
   private strokeCounter = 0;
@@ -184,7 +192,7 @@ export class DrawGame {
     const profile = this.deps.getProfile();
     const key = this.computeRenderKey(profile);
     if (!force && key === this.renderKey) {
-      this.drawCanvas();
+      if (!this.currentStroke) this.drawCanvas();
       return;
     }
     this.renderKey = key;
@@ -199,6 +207,7 @@ export class DrawGame {
         this.session?.state?.battle.status !== 'playing');
     this.root.classList.toggle('draw-scroll', scrollable);
     this.root.innerHTML = body;
+    this.canvasCache = null;
     this.drawCanvas();
     this.updateTimerLabel();
   }
@@ -554,11 +563,12 @@ export class DrawGame {
     return strokes;
   }
 
-  private drawCanvas(): void {
+  private canvasContext(): NonNullable<DrawGame['canvasCache']> | null {
     const canvas = this.root.querySelector<HTMLCanvasElement>('.draw-canvas');
-    if (!canvas) return;
+    if (!canvas) return null;
+    if (this.canvasCache?.el === canvas) return this.canvasCache;
     const rect = canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
+    if (rect.width === 0 || rect.height === 0) return null;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const width = Math.round(rect.width * dpr);
     const height = Math.round(rect.height * dpr);
@@ -566,12 +576,20 @@ export class DrawGame {
       canvas.width = width;
       canvas.height = height;
     }
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, width, height);
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (!ctx) return null;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    this.canvasCache = { el: canvas, ctx, width, height, rect };
+    return this.canvasCache;
+  }
+
+  private drawCanvas(): void {
+    const cache = this.canvasContext();
+    if (!cache) return;
+    const { ctx, width, height } = cache;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, width, height);
     for (const stroke of this.visibleStrokes()) {
       if (stroke.points.length === 0) continue;
       ctx.strokeStyle = stroke.color;
@@ -599,6 +617,31 @@ export class DrawGame {
     }
   }
 
+  /** Paints only the newest segment of the in-progress stroke, so drawing
+   * stays at pointer speed no matter how much is already on the canvas. */
+  private paintSegment(
+    stroke: Stroke,
+    from: [number, number],
+    to: [number, number],
+  ): void {
+    const cache = this.canvasContext();
+    if (!cache) return;
+    const { ctx, width, height } = cache;
+    ctx.strokeStyle = stroke.color;
+    ctx.fillStyle = stroke.color;
+    ctx.lineWidth = Math.max(1, (stroke.width / 1000) * width);
+    if (from[0] === to[0] && from[1] === to[1]) {
+      ctx.beginPath();
+      ctx.arc((to[0] / 1000) * width, (to[1] / 1000) * height, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    ctx.beginPath();
+    ctx.moveTo((from[0] / 1000) * width, (from[1] / 1000) * height);
+    ctx.lineTo((to[0] / 1000) * width, (to[1] / 1000) * height);
+    ctx.stroke();
+  }
+
   private canDraw(): boolean {
     if (this.mode === 'practice') return true;
     const state = this.session?.state;
@@ -615,10 +658,9 @@ export class DrawGame {
   }
 
   private pointerPoint(event: PointerEvent): [number, number] | null {
-    const canvas = this.root.querySelector<HTMLCanvasElement>('.draw-canvas');
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return null;
+    const cache = this.canvasContext();
+    if (!cache) return null;
+    const { rect } = cache;
     return [
       Math.round(
         Math.min(1000, Math.max(0, ((event.clientX - rect.left) / rect.width) * 1000)),
@@ -644,22 +686,32 @@ export class DrawGame {
       points: [point],
     };
     this.segmentBuffer = [point];
-    this.drawCanvas();
+    try {
+      (event.target as HTMLElement).setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is a nicety; drawing works without it.
+    }
+    this.paintSegment(this.currentStroke, point, point);
   }
 
   private onPointerMove(event: PointerEvent): void {
-    if (!this.currentStroke || !this.canDraw()) return;
+    if (!this.currentStroke) return;
     event.preventDefault();
-    const point = this.pointerPoint(event);
-    if (!point) return;
-    const last = this.currentStroke.points[this.currentStroke.points.length - 1] as [
-      number,
-      number,
-    ];
-    if (Math.abs(point[0] - last[0]) + Math.abs(point[1] - last[1]) < 4) return;
-    this.currentStroke.points.push(point);
-    this.segmentBuffer.push(point);
-    this.drawCanvas();
+    const events =
+      typeof event.getCoalescedEvents === 'function'
+        ? event.getCoalescedEvents()
+        : [event];
+    for (const coalesced of events.length > 0 ? events : [event]) {
+      const point = this.pointerPoint(coalesced);
+      if (!point) continue;
+      const last = this.currentStroke.points[
+        this.currentStroke.points.length - 1
+      ] as [number, number];
+      if (Math.abs(point[0] - last[0]) + Math.abs(point[1] - last[1]) < 2) continue;
+      this.currentStroke.points.push(point);
+      this.segmentBuffer.push(point);
+      this.paintSegment(this.currentStroke, last, point);
+    }
     if (this.mode === 'battle' && this.segmentBuffer.length >= 6) {
       this.flushSegment(false);
     } else if (this.mode === 'battle' && this.segmentTimer === null) {
@@ -686,7 +738,6 @@ export class DrawGame {
       this.queuePersist(stroke);
     }
     this.segmentBuffer = [];
-    this.drawCanvas();
     void event;
   }
 
