@@ -262,8 +262,12 @@ function renderBoosters(): void {
 function renderLevelBar(): void {
   const select = $<HTMLSelectElement>('levelSelect');
   const options: string[] = [];
-  for (let level = 1; level <= progress.unlockedLevel; level++) {
-    options.push(`<option value="${level}"${level === state.level ? ' selected' : ''}>${level}</option>`);
+  const highestShown = Math.max(progress.unlockedLevel, state.level);
+  for (let level = 1; level <= highestShown; level++) {
+    const unavailable = level > progress.unlockedLevel && level !== state.level;
+    options.push(
+      `<option value="${level}"${level === state.level ? ' selected' : ''}${unavailable ? ' disabled' : ''}>${level}</option>`,
+    );
   }
   select.innerHTML = options.join('');
   const levelLocked = battleMode !== null;
