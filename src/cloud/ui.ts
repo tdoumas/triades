@@ -1228,17 +1228,22 @@ export class CloudUi {
       this.deps.prepareBattle(battle);
     }
 
-    if (battle.status === 'countdown') {
-      this.deps.setBattleLocked(true);
-      this.startCountdownTicker();
-    } else if (battle.status === 'playing' && !session.unlocked && !session.localEnd) {
+    if (battle.status === 'countdown' || battle.status === 'playing') {
       const remaining = countdownSeconds(battle.startsAt, Date.now());
-      if (remaining === null || remaining <= 0) {
+      if (!session.localEnd && (remaining === null || remaining <= 0)) {
+        // The server row stays in 'countdown' until a progress/finish RPC
+        // moves it to 'playing', so an elapsed countdown must unlock here
+        // on every refresh, not only the first time.
+        const firstUnlock = !session.unlocked;
         session.unlocked = true;
         this.deps.setBattleLocked(false);
         if (this.modalOpen) this.closeModal();
-        this.deps.toast('⚔️ Ξεκίνα!');
-      } else {
+        if (firstUnlock) {
+          this.deps.toast('⚔️ Ξεκίνα!');
+          const snapshot = this.deps.getBattleSnapshot();
+          if (snapshot) this.reportBattleProgress(snapshot);
+        }
+      } else if (!session.localEnd) {
         this.deps.setBattleLocked(true);
         this.startCountdownTicker();
       }
@@ -1288,14 +1293,19 @@ export class CloudUi {
           window.clearInterval(current.countdownTimer);
           current.countdownTimer = null;
         }
-        void this.refreshBattle();
         // Unlock locally right away; the server state catches up on poll.
-        if (!current.unlocked && !current.localEnd) {
+        if (!current.localEnd) {
+          const firstUnlock = !current.unlocked;
           current.unlocked = true;
           this.deps.setBattleLocked(false);
           if (this.modalOpen) this.closeModal();
-          this.deps.toast('⚔️ Ξεκίνα!');
+          if (firstUnlock) {
+            this.deps.toast('⚔️ Ξεκίνα!');
+            const snapshot = this.deps.getBattleSnapshot();
+            if (snapshot) this.reportBattleProgress(snapshot);
+          }
         }
+        void this.refreshBattle();
         return;
       }
       const shown = remaining !== null ? Math.ceil(remaining) : -1;
@@ -1317,6 +1327,8 @@ export class CloudUi {
     let statusText = BATTLE_STATUS_LABEL[state.battle.status];
     if (state.battle.status === 'countdown' && remaining !== null && remaining > 0) {
       statusText = `Ξεκινά σε ${Math.ceil(remaining)}…`;
+    } else if (state.battle.status === 'countdown') {
+      statusText = 'Παίζεται!';
     } else if (opponent?.status === 'failed') {
       statusText = 'Ο αντίπαλος δεν τα κατάφερε — συνέχισε!';
     } else if (opponent?.status === 'finished') {
@@ -1336,9 +1348,13 @@ export class CloudUi {
   /** Called by the game after every move/clear; throttled with trailing send. */
   reportBattleProgress(snapshot: BattleSnapshot): void {
     const session = this.battleSession;
-    if (!session?.state || session.state.battle.status !== 'playing' || session.localEnd) {
-      return;
-    }
+    if (!session?.state || session.localEnd) return;
+    const battle = session.state.battle;
+    const remaining = countdownSeconds(battle.startsAt, Date.now());
+    const started =
+      battle.status === 'playing' ||
+      (battle.status === 'countdown' && (remaining === null || remaining <= 0));
+    if (!started) return;
     const now = Date.now();
     const send = () => {
       session.lastReportAt = Date.now();
@@ -1418,7 +1434,7 @@ export class CloudUi {
       battle.status,
       battle.winnerProfileId,
       session.localEnd?.kind ?? '',
-      battle.status === 'countdown' && remaining !== null ? Math.ceil(remaining) : 0,
+      battle.status === 'countdown' && remaining !== null && remaining > 0 ? Math.ceil(remaining) : 0,
       players.map((player) => [
         player.profileId,
         player.ready,
@@ -1452,13 +1468,13 @@ export class CloudUi {
           </button>
           <button type="button" class="dialog-btn" id="leaveBattleBtn">Ακύρωση μάχης</button>
         </div>`;
-    } else if (battle.status === 'countdown' || (battle.status === 'playing' && remaining !== null && remaining > 0 && !session.unlocked)) {
+    } else if ((battle.status === 'countdown' || battle.status === 'playing') && remaining !== null && remaining > 0 && !session.unlocked) {
       headline = `<p class="battle-countdown" aria-live="assertive">${remaining !== null && remaining > 0 ? Math.ceil(remaining) : '…'}</p>
         <p>Ίδια πίστα και για τους δύο. Καλή τύχη!</p>`;
       actions = `<div class="dialog-actions">
           <button type="button" class="dialog-btn" id="leaveBattleBtn">Αποχώρηση</button>
         </div>`;
-    } else if (battle.status === 'playing') {
+    } else if (battle.status === 'playing' || battle.status === 'countdown') {
       if (session.localEnd?.kind === 'won') {
         headline = '<p>🎉 Τελείωσες! Περιμένουμε να τελειώσει και ο αντίπαλος για το τελικό αποτέλεσμα.</p>';
       } else if (session.localEnd?.kind === 'lost') {
