@@ -13,9 +13,9 @@ import {
   type GameState,
   type Tile,
 } from './game/engine';
-import { SYMBOLS } from './game/symbols';
+import { THEMES, getTheme, type ThemeId } from './themes';
 import { loadProgress, saveProgress, type Progress } from './storage';
-import { sounds, vibrate } from './audio';
+import { sounds, vibrate, type SoundEffect } from './audio';
 import './style.css';
 
 const app = document.getElementById('app') as HTMLDivElement;
@@ -38,6 +38,11 @@ app.innerHTML = `
       <select id="levelSelect" aria-label="Επιλογή επιπέδου"></select>
       <button id="nextLevelBtn" class="nav-btn" type="button" aria-label="Επόμενο επίπεδο">›</button>
       <button id="restartBtn" class="restart-btn" type="button">↻ Ξανά</button>
+    </div>
+
+    <div class="themebar" role="group" aria-label="Επιλογή θέματος">
+      <span class="theme-label" aria-hidden="true">Θέμα</span>
+      <div id="themeSelector" class="theme-selector"></div>
     </div>
 
     <div class="stats" aria-live="off">
@@ -87,6 +92,19 @@ let elapsedMs = 0;
 let timerStartedAt: number | null = null;
 let clearTimer: number | null = null;
 
+function currentTheme() {
+  return getTheme(progress.theme);
+}
+
+function symbolFor(symbolIndex: number) {
+  const symbols = currentTheme().symbols;
+  return symbols[symbolIndex % symbols.length] as (typeof symbols)[number];
+}
+
+function play(effect: SoundEffect): void {
+  if (progress.sound) sounds[effect](progress.theme);
+}
+
 function persist(): void {
   progress.currentLevel = state.level;
   saveProgress(progress);
@@ -117,7 +135,7 @@ function tileStyle(tile: Tile): string {
   const top = (tile.y / BOARD_H) * 100;
   const width = (2 / BOARD_W) * 100;
   const height = (2 / BOARD_H) * 100;
-  const hue = (SYMBOLS[tile.symbol] as (typeof SYMBOLS)[number]).hue;
+  const hue = symbolFor(tile.symbol).hue;
   return `left:${left}%;top:${top}%;width:${width}%;height:${height}%;z-index:${tile.layer * 100 + tile.y};--hue:${hue};--layer:${tile.layer}`;
 }
 
@@ -125,7 +143,7 @@ function renderBoard(): void {
   const freeIds = new Set(freeTiles(state.board).map((t) => t.id));
   boardEl.innerHTML = state.board
     .map((tile) => {
-      const symbol = SYMBOLS[tile.symbol] as (typeof SYMBOLS)[number];
+      const symbol = symbolFor(tile.symbol);
       const free = freeIds.has(tile.id);
       const classes = ['tile', free ? 'free' : 'covered', tile.id === hintTileId ? 'hinted' : '']
         .filter(Boolean)
@@ -133,8 +151,9 @@ function renderBoard(): void {
       const label = free
         ? `Πλακίδιο ${symbol.name}`
         : `Πλακίδιο ${symbol.name}, καλυμμένο`;
+      const selectable = free && state.status === 'playing';
       return `<button type="button" class="${classes}" data-tile-id="${tile.id}" style="${tileStyle(tile)}"
-        aria-label="${label}" ${free && state.status === 'playing' ? '' : 'disabled'}>
+        aria-label="${label}" aria-disabled="${selectable ? 'false' : 'true'}" ${selectable ? '' : 'tabindex="-1"'}>
         <span class="tile-face" aria-hidden="true">${symbol.emoji}</span>
       </button>`;
     })
@@ -149,7 +168,7 @@ function renderTray(): void {
       slots.push('<div class="tray-slot empty" aria-hidden="true"></div>');
       continue;
     }
-    const symbol = SYMBOLS[tile.symbol] as (typeof SYMBOLS)[number];
+    const symbol = symbolFor(tile.symbol);
     const clearing = state.clearingIds.includes(tile.id);
     const justPicked = tile.id === lastPickedId;
     slots.push(
@@ -197,6 +216,30 @@ function renderLevelBar(): void {
   $<HTMLButtonElement>('nextLevelBtn').disabled = state.level >= progress.unlockedLevel;
 }
 
+function renderThemeSelector(): void {
+  const selector = $('themeSelector');
+  selector.innerHTML = THEMES.map((theme) => {
+    const active = theme.id === progress.theme;
+    return `<button type="button" class="theme-btn${active ? ' active' : ''}" data-theme-id="${theme.id}"
+      aria-pressed="${active}" aria-label="Θέμα ${theme.label}">
+      <span aria-hidden="true">${theme.icon}</span> ${theme.label}
+    </button>`;
+  }).join('');
+}
+
+function applyTheme(): void {
+  const theme = currentTheme();
+  document.documentElement.dataset.theme = theme.id;
+  document
+    .querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    ?.setAttribute('content', theme.themeColor);
+  renderThemeSelector();
+  // Symbol indices in board/tray/history stay untouched: only their visual
+  // mapping changes, so score, moves, timer and progress are preserved.
+  renderBoard();
+  renderTray();
+}
+
 function renderToggles(): void {
   const soundBtn = $<HTMLButtonElement>('soundBtn');
   const vibrationBtn = $<HTMLButtonElement>('vibrationBtn');
@@ -209,6 +252,7 @@ function renderToggles(): void {
 }
 
 function render(): void {
+  renderThemeSelector();
   renderBoard();
   renderTray();
   renderStats();
@@ -233,7 +277,10 @@ function showDialog(title: string, bodyHtml: string, actions: DialogAction[]): v
     button.type = 'button';
     button.className = action.primary ? 'dialog-btn primary' : 'dialog-btn';
     button.textContent = action.label;
-    button.addEventListener('click', action.onClick);
+    button.addEventListener('click', () => {
+      play('button');
+      action.onClick();
+    });
     actionsEl.appendChild(button);
   }
   overlayEl.hidden = false;
@@ -283,7 +330,7 @@ function startLevel(level: number): void {
 
 function onWin(): void {
   stopTimer();
-  if (progress.sound) sounds.win();
+  play('win');
   vibrate([60, 40, 60, 40, 120], progress.vibration);
   const key = String(state.level);
   const previousBest = progress.bestScores[key] ?? 0;
@@ -306,7 +353,7 @@ function onWin(): void {
 
 function onLose(): void {
   stopTimer();
-  if (progress.sound) sounds.lose();
+  play('lose');
   vibrate([120, 60, 180], progress.vibration);
   render();
   const actions: DialogAction[] = [
@@ -317,6 +364,7 @@ function onLose(): void {
       label: `↩️ Αναίρεση (${state.boosters.undo})`,
       onClick: () => {
         state = undo(state);
+        play('undo');
         hideDialog();
         startTimer();
         render();
@@ -334,17 +382,25 @@ function onLose(): void {
 
 boardEl.addEventListener('click', (event) => {
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tile-id]');
-  if (!target || target.disabled) return;
+  if (!target) return;
   const tileId = Number(target.dataset.tileId);
   const result = selectTile(state, tileId);
-  if (result.event.type === 'ignored') return;
+  if (result.event.type === 'ignored') {
+    play('invalid');
+    vibrate(25, progress.vibration);
+    target.classList.remove('invalid');
+    void target.offsetWidth;
+    target.classList.add('invalid');
+    window.setTimeout(() => target.classList.remove('invalid'), 260);
+    return;
+  }
   state = result.state;
   hintTileId = null;
   lastPickedId = tileId;
   startTimer();
 
   if (result.event.type === 'match') {
-    if (progress.sound) sounds.match();
+    play('match');
     vibrate(45, progress.vibration);
     render();
     clearTimer = window.setTimeout(() => {
@@ -358,22 +414,33 @@ boardEl.addEventListener('click', (event) => {
     render();
     window.setTimeout(onLose, 420);
   } else {
-    if (progress.sound) sounds.pick();
+    play('pick');
     render();
   }
 });
 
 $<HTMLButtonElement>('undoBtn').addEventListener('click', () => {
+  const before = state;
   state = undo(state);
+  if (state === before) {
+    play('invalid');
+    return;
+  }
+  play('undo');
   hintTileId = null;
   lastPickedId = null;
   render();
 });
 
 $<HTMLButtonElement>('shuffleBtn').addEventListener('click', () => {
+  const before = state;
   state = shuffleBoard(state, Date.now() % 2147483647);
+  if (state === before) {
+    play('invalid');
+    return;
+  }
   hintTileId = null;
-  if (progress.sound) sounds.shuffle();
+  play('shuffle');
   vibrate(30, progress.vibration);
   boardEl.classList.remove('shuffling');
   void boardEl.offsetWidth; // restart animation
@@ -385,6 +452,8 @@ $<HTMLButtonElement>('hintBtn').addEventListener('click', () => {
   const result = useHint(state);
   state = result.state;
   hintTileId = result.tileId;
+  if (hintTileId === null) play('invalid');
+  else play('hint');
   render();
   if (hintTileId !== null) {
     window.setTimeout(() => {
@@ -396,14 +465,24 @@ $<HTMLButtonElement>('hintBtn').addEventListener('click', () => {
   }
 });
 
-$<HTMLButtonElement>('restartBtn').addEventListener('click', () => startLevel(state.level));
+$<HTMLButtonElement>('restartBtn').addEventListener('click', () => {
+  play('button');
+  startLevel(state.level);
+});
 $<HTMLButtonElement>('prevLevelBtn').addEventListener('click', () => {
-  if (state.level > 1) startLevel(state.level - 1);
+  if (state.level > 1) {
+    play('button');
+    startLevel(state.level - 1);
+  }
 });
 $<HTMLButtonElement>('nextLevelBtn').addEventListener('click', () => {
-  if (state.level < progress.unlockedLevel) startLevel(state.level + 1);
+  if (state.level < progress.unlockedLevel) {
+    play('button');
+    startLevel(state.level + 1);
+  }
 });
 $<HTMLSelectElement>('levelSelect').addEventListener('change', (event) => {
+  play('button');
   startLevel(Number((event.target as HTMLSelectElement).value));
 });
 
@@ -411,12 +490,13 @@ $<HTMLButtonElement>('soundBtn').addEventListener('click', () => {
   progress.sound = !progress.sound;
   persist();
   renderToggles();
-  if (progress.sound) sounds.pick();
+  if (progress.sound) play('button');
 });
 $<HTMLButtonElement>('vibrationBtn').addEventListener('click', () => {
   progress.vibration = !progress.vibration;
   persist();
   renderToggles();
+  play('button');
   vibrate(40, progress.vibration);
 });
 
@@ -430,13 +510,32 @@ function showHelp(): void {
        <li>Ο δίσκος χωράει <strong>7 πλακίδια</strong>. Αν γεμίσει χωρίς τριάδα, χάνεις.</li>
        <li>Καθάρισε όλα τα πλακίδια για να περάσεις στο επόμενο επίπεδο.</li>
        <li>Χρησιμοποίησε <strong>Αναίρεση</strong>, <strong>Ανακάτεμα</strong> και <strong>Υπόδειξη</strong> όταν κολλήσεις.</li>
+       <li>Διάλεξε <strong>θέμα</strong> από τα κουμπιά πάνω από τον πίνακα· η αλλαγή γίνεται αμέσως χωρίς να χάσεις την πρόοδο της πίστας.</li>
      </ul>
      <p>📴 Μετά την πρώτη φόρτωση, το παιχνίδι παίζεται και <strong>offline</strong>. Η πρόοδός σου αποθηκεύεται μόνο σε αυτή τη συσκευή.</p>
      ${isIos ? '<p>📱 Για εγκατάσταση σε iPhone/iPad: πάτα <strong>Κοινή χρήση</strong> στο Safari και μετά <strong>«Προσθήκη στην αφετηρία»</strong>.</p>' : ''}`,
     [{ label: 'Κατάλαβα!', primary: true, onClick: hideDialog }],
   );
 }
-$<HTMLButtonElement>('helpBtn').addEventListener('click', showHelp);
+$<HTMLButtonElement>('helpBtn').addEventListener('click', () => {
+  play('button');
+  showHelp();
+});
+
+$('themeSelector').addEventListener('click', (event) => {
+  const target = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-theme-id]');
+  if (!target) return;
+  const themeId = target.dataset.themeId as ThemeId;
+  if (themeId === progress.theme) {
+    play('button');
+    return;
+  }
+  progress.theme = themeId;
+  persist();
+  applyTheme();
+  play('themeChange');
+  vibrate(30, progress.vibration);
+});
 
 // --- PWA install prompt -------------------------------------------------
 interface BeforeInstallPromptEvent extends Event {
@@ -463,6 +562,7 @@ window.addEventListener('appinstalled', () => {
 if (isIos && !isStandalone) installBtn.hidden = false;
 
 installBtn.addEventListener('click', async () => {
+  play('button');
   if (deferredInstall) {
     await deferredInstall.prompt();
     const choice = await deferredInstall.userChoice;
@@ -491,4 +591,5 @@ window.setInterval(() => {
   if (timerStartedAt !== null) $('timeVal').textContent = formatTime(currentElapsed());
 }, 500);
 
+applyTheme();
 render();

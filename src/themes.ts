@@ -1,0 +1,103 @@
+import { SYMBOLS, type TileSymbol } from './game/symbols';
+
+export type ThemeId = 'classic' | 'wizard' | 'forest';
+
+export interface ThemeDefinition {
+  id: ThemeId;
+  label: string;
+  icon: string;
+  themeColor: string;
+  symbols: TileSymbol[];
+}
+
+export const DEFAULT_THEME: ThemeId = 'classic';
+
+/**
+ * Original theme definitions. The classic symbol set is imported unchanged;
+ * the other sets use generic, evocative symbols and palettes.
+ */
+export const THEMES: ThemeDefinition[] = [
+  {
+    id: 'classic',
+    label: 'Κλασικό',
+    icon: '🍓',
+    themeColor: '#2f9e6e',
+    symbols: SYMBOLS,
+  },
+  {
+    id: 'wizard',
+    label: 'Σχολή Μαγείας',
+    icon: '🪄',
+    themeColor: '#24183f',
+    symbols: [
+      { emoji: '🪄', name: 'μαγικό ραβδί', hue: 42 },
+      { emoji: '🦉', name: 'κουκουβάγια', hue: 28 },
+      { emoji: '🧪', name: 'φίλτρο', hue: 150 },
+      { emoji: '📖', name: 'βιβλίο ξορκιών', hue: 348 },
+      { emoji: '🏰', name: 'κάστρο', hue: 232 },
+      { emoji: '🧹', name: 'μαγική σκούπα', hue: 34 },
+      { emoji: '🔮', name: 'κρυστάλλινη σφαίρα', hue: 276 },
+      { emoji: '⚡', name: 'αστραπή', hue: 50 },
+      { emoji: '🗝️', name: 'παλιό κλειδί', hue: 44 },
+      { emoji: '🕯️', name: 'κερί', hue: 38 },
+      { emoji: '🐉', name: 'δράκος', hue: 158 },
+      { emoji: '🦄', name: 'μονόκερος', hue: 304 },
+      { emoji: '🌙', name: 'φεγγάρι', hue: 46 },
+      { emoji: '⭐', name: 'αστέρι', hue: 48 },
+      { emoji: '🧙', name: 'μάγος', hue: 258 },
+      { emoji: '🦇', name: 'νυχτερίδα', hue: 266 },
+      { emoji: '🕸️', name: 'ιστός αράχνης', hue: 220 },
+      { emoji: '🎩', name: 'ψηλό καπέλο', hue: 252 },
+      { emoji: '🪶', name: 'φτερό', hue: 196 },
+      { emoji: '🔔', name: 'καμπάνα', hue: 44 },
+      { emoji: '🧭', name: 'πυξίδα', hue: 18 },
+      { emoji: '🪙', name: 'χρυσό νόμισμα', hue: 46 },
+      { emoji: '🍄', name: 'μαγικό μανιτάρι', hue: 356 },
+      { emoji: '🐸', name: 'βάτραχος', hue: 126 },
+    ],
+  },
+  {
+    id: 'forest',
+    label: 'Μαγικό Δάσος',
+    icon: '🌿',
+    themeColor: '#00a98f',
+    symbols: [
+      { emoji: '🍃', name: 'φύλλο', hue: 132 },
+      { emoji: '🍄', name: 'μανιτάρι', hue: 4 },
+      { emoji: '🦊', name: 'αλεπού του δάσους', hue: 24 },
+      { emoji: '🐸', name: 'βάτραχος της λίμνης', hue: 122 },
+      { emoji: '🦋', name: 'πεταλούδα του δάσους', hue: 204 },
+      { emoji: '🌰', name: 'βελανίδι', hue: 32 },
+      { emoji: '🌸', name: 'άνθος', hue: 330 },
+      { emoji: '🐌', name: 'σαλιγκάρι', hue: 42 },
+      { emoji: '🐝', name: 'μέλισσα', hue: 48 },
+      { emoji: '🌳', name: 'δέντρο', hue: 138 },
+      { emoji: '🌈', name: 'ουράνιο τόξο του δάσους', hue: 190 },
+      { emoji: '💧', name: 'σταγόνα νερού', hue: 198 },
+      { emoji: '🍓', name: 'αγριοφράουλα', hue: 344 },
+      { emoji: '🫐', name: 'μύρτιλα', hue: 238 },
+      { emoji: '🐢', name: 'χελώνα', hue: 146 },
+      { emoji: '🦉', name: 'κουκουβάγια του δάσους', hue: 36 },
+      { emoji: '🐿️', name: 'σκίουρος', hue: 26 },
+      { emoji: '🦔', name: 'σκαντζόχοιρος', hue: 30 },
+      { emoji: '🐞', name: 'πασχαλίτσα', hue: 0 },
+      { emoji: '🌻', name: 'ηλίανθος του δάσους', hue: 48 },
+      { emoji: '🍀', name: 'τριφύλλι', hue: 140 },
+      { emoji: '🪵', name: 'κορμός', hue: 28 },
+      { emoji: '🦜', name: 'παπαγάλος', hue: 160 },
+      { emoji: '🐰', name: 'κουνέλι', hue: 318 },
+    ],
+  },
+];
+
+export function isThemeId(value: unknown): value is ThemeId {
+  return value === 'classic' || value === 'wizard' || value === 'forest';
+}
+
+export function normalizeThemeId(value: unknown): ThemeId {
+  return isThemeId(value) ? value : DEFAULT_THEME;
+}
+
+export function getTheme(themeId: ThemeId): ThemeDefinition {
+  return THEMES.find((theme) => theme.id === themeId) ?? (THEMES[0] as ThemeDefinition);
+}

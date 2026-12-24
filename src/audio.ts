@@ -1,53 +1,234 @@
+import { DEFAULT_THEME, type ThemeId } from './themes';
+
 /** Tiny generated sound effects via WebAudio — no audio files needed. */
 let ctx: AudioContext | null = null;
 
+export type SoundEffect =
+  | 'pick'
+  | 'match'
+  | 'undo'
+  | 'shuffle'
+  | 'hint'
+  | 'invalid'
+  | 'win'
+  | 'lose'
+  | 'button'
+  | 'themeChange';
+
+export interface SoundProfile {
+  /** Multiplies every note frequency for the theme's overall register. */
+  pitchScale: number;
+  wave: OscillatorType;
+  /** Relative gain of a high harmonic; higher values sound more bell-like. */
+  harmonicGain: number;
+  /** Harmonic frequency multiplier. */
+  harmonicRatio: number;
+  /** Multiplies note durations; shorter values feel more percussive. */
+  decayScale: number;
+  /** Master gain kept deliberately modest for phone speakers. */
+  masterGain: number;
+}
+
+export const SOUND_PROFILES: Record<ThemeId, SoundProfile> = {
+  // Bright, short pops.
+  classic: {
+    pitchScale: 1,
+    wave: 'triangle',
+    harmonicGain: 0.12,
+    harmonicRatio: 2,
+    decayScale: 0.9,
+    masterGain: 0.9,
+  },
+  // Higher sine tones with a quiet inharmonic partial: bell/chime-like.
+  wizard: {
+    pitchScale: 1.189,
+    wave: 'sine',
+    harmonicGain: 0.32,
+    harmonicRatio: 2.76,
+    decayScale: 1.45,
+    masterGain: 0.72,
+  },
+  // Lower, soft and percussive: marimba-like.
+  forest: {
+    pitchScale: 0.891,
+    wave: 'sine',
+    harmonicGain: 0.18,
+    harmonicRatio: 3.01,
+    decayScale: 0.72,
+    masterGain: 0.82,
+  },
+};
+
+interface Note {
+  freq: number;
+  offset: number;
+  duration: number;
+  gain?: number;
+  wave?: OscillatorType;
+  glideTo?: number;
+}
+
+const EFFECT_NOTES: Record<SoundEffect, Note[]> = {
+  pick: [{ freq: 620, offset: 0, duration: 0.09, gain: 0.075, glideTo: 760 }],
+  match: [
+    { freq: 659, offset: 0, duration: 0.15, gain: 0.09 },
+    { freq: 880, offset: 0.07, duration: 0.17, gain: 0.09 },
+    { freq: 1318, offset: 0.14, duration: 0.22, gain: 0.085 },
+  ],
+  undo: [
+    { freq: 740, offset: 0, duration: 0.1, gain: 0.065, glideTo: 620 },
+    { freq: 520, offset: 0.08, duration: 0.14, gain: 0.065, glideTo: 440 },
+  ],
+  shuffle: [
+    { freq: 440, offset: 0, duration: 0.09, gain: 0.06 },
+    { freq: 554, offset: 0.055, duration: 0.09, gain: 0.06 },
+    { freq: 659, offset: 0.11, duration: 0.09, gain: 0.06 },
+    { freq: 880, offset: 0.165, duration: 0.13, gain: 0.055 },
+  ],
+  hint: [
+    { freq: 988, offset: 0, duration: 0.12, gain: 0.06 },
+    { freq: 1318, offset: 0.1, duration: 0.18, gain: 0.055 },
+  ],
+  invalid: [
+    { freq: 220, offset: 0, duration: 0.11, gain: 0.055, wave: 'square', glideTo: 185 },
+    { freq: 185, offset: 0.09, duration: 0.13, gain: 0.045, wave: 'square', glideTo: 165 },
+  ],
+  lose: [
+    { freq: 392, offset: 0, duration: 0.22, gain: 0.085 },
+    { freq: 311, offset: 0.16, duration: 0.26, gain: 0.085 },
+    { freq: 262, offset: 0.34, duration: 0.36, gain: 0.085 },
+  ],
+  win: [523, 659, 784, 1046, 1318].map((freq, i) => ({
+    freq,
+    offset: i * 0.105,
+    duration: 0.24,
+    gain: 0.08,
+  })),
+  button: [{ freq: 720, offset: 0, duration: 0.07, gain: 0.05, glideTo: 820 }],
+  themeChange: [
+    { freq: 587, offset: 0, duration: 0.13, gain: 0.065 },
+    { freq: 880, offset: 0.08, duration: 0.15, gain: 0.065 },
+    { freq: 1175, offset: 0.16, duration: 0.22, gain: 0.06 },
+  ],
+};
+
+export function getSoundProfile(theme: ThemeId): SoundProfile {
+  return SOUND_PROFILES[theme] ?? SOUND_PROFILES[DEFAULT_THEME];
+}
+
 function ensureContext(): AudioContext | null {
   try {
-    if (!ctx) ctx = new AudioContext();
-    if (ctx.state === 'suspended') void ctx.resume();
+    if (!ctx) {
+      const AudioContextCtor =
+        window.AudioContext ??
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioContextCtor) return null;
+      ctx = new AudioContextCtor();
+    }
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => undefined);
     return ctx;
   } catch {
     return null;
   }
 }
 
-function tone(freq: number, startOffset: number, duration: number, type: OscillatorType = 'sine', gain = 0.12): void {
-  const audio = ensureContext();
-  if (!audio) return;
-  const start = audio.currentTime + startOffset;
-  const osc = audio.createOscillator();
+function playTone(audio: AudioContext, note: Note, profile: SoundProfile): void {
+  const start = audio.currentTime + note.offset;
+  const duration = note.duration * profile.decayScale;
+  const peak = (note.gain ?? 0.08) * profile.masterGain;
   const amp = audio.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, start);
   amp.gain.setValueAtTime(0, start);
-  amp.gain.linearRampToValueAtTime(gain, start + 0.012);
+  amp.gain.linearRampToValueAtTime(peak, start + 0.012);
   amp.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-  osc.connect(amp).connect(audio.destination);
-  osc.start(start);
-  osc.stop(start + duration + 0.05);
+  amp.connect(audio.destination);
+
+  const partials = [
+    { ratio: 1, gain: 1 },
+    { ratio: profile.harmonicRatio, gain: profile.harmonicGain },
+  ];
+  for (const partial of partials) {
+    const osc = audio.createOscillator();
+    const partialAmp = audio.createGain();
+    const freq = note.freq * profile.pitchScale * partial.ratio;
+    osc.type = note.wave ?? profile.wave;
+    osc.frequency.setValueAtTime(freq, start);
+    if (note.glideTo) {
+      osc.frequency.exponentialRampToValueAtTime(
+        note.glideTo * profile.pitchScale * partial.ratio,
+        start + duration,
+      );
+    }
+    partialAmp.gain.setValueAtTime(partial.gain, start);
+    osc.connect(partialAmp).connect(amp);
+    osc.start(start);
+    osc.stop(start + duration + 0.05);
+  }
+}
+
+function playNoise(audio: AudioContext, profile: SoundProfile): void {
+  // A very short filtered noise swish under the shuffle notes.
+  const duration = 0.22;
+  const buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate * duration), audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+  }
+  const source = audio.createBufferSource();
+  const filter = audio.createBiquadFilter();
+  const amp = audio.createGain();
+  source.buffer = buffer;
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(900 * profile.pitchScale, audio.currentTime);
+  filter.frequency.exponentialRampToValueAtTime(1800 * profile.pitchScale, audio.currentTime + duration);
+  filter.Q.value = 0.8;
+  amp.gain.setValueAtTime(0.018 * profile.masterGain, audio.currentTime);
+  amp.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + duration);
+  source.connect(filter).connect(amp).connect(audio.destination);
+  source.start();
+}
+
+export function playSound(effect: SoundEffect, theme: ThemeId = DEFAULT_THEME): void {
+  try {
+    const audio = ensureContext();
+    if (!audio) return;
+    const profile = getSoundProfile(theme);
+    for (const note of EFFECT_NOTES[effect]) playTone(audio, note, profile);
+    if (effect === 'shuffle') playNoise(audio, profile);
+  } catch {
+    // Audio is optional feedback; never let it interrupt the game.
+  }
 }
 
 export const sounds = {
-  pick(): void {
-    tone(620, 0, 0.09, 'triangle', 0.08);
+  pick(theme?: ThemeId): void {
+    playSound('pick', theme);
   },
-  match(): void {
-    tone(659, 0, 0.14);
-    tone(880, 0.07, 0.16);
-    tone(1318, 0.14, 0.2);
+  match(theme?: ThemeId): void {
+    playSound('match', theme);
   },
-  shuffle(): void {
-    tone(440, 0, 0.1, 'triangle', 0.07);
-    tone(554, 0.06, 0.1, 'triangle', 0.07);
-    tone(659, 0.12, 0.12, 'triangle', 0.07);
+  undo(theme?: ThemeId): void {
+    playSound('undo', theme);
   },
-  lose(): void {
-    tone(392, 0, 0.22, 'sine', 0.1);
-    tone(311, 0.16, 0.26, 'sine', 0.1);
-    tone(262, 0.34, 0.34, 'sine', 0.1);
+  shuffle(theme?: ThemeId): void {
+    playSound('shuffle', theme);
   },
-  win(): void {
-    [523, 659, 784, 1046].forEach((freq, i) => tone(freq, i * 0.11, 0.22));
+  hint(theme?: ThemeId): void {
+    playSound('hint', theme);
+  },
+  invalid(theme?: ThemeId): void {
+    playSound('invalid', theme);
+  },
+  lose(theme?: ThemeId): void {
+    playSound('lose', theme);
+  },
+  win(theme?: ThemeId): void {
+    playSound('win', theme);
+  },
+  button(theme?: ThemeId): void {
+    playSound('button', theme);
+  },
+  themeChange(theme?: ThemeId): void {
+    playSound('themeChange', theme);
   },
 };
 
