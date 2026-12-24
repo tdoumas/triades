@@ -144,6 +144,78 @@
   color-scheme: dark;
 }
 
+:root[data-theme='food'] {
+  --bg: #fff3e2;
+  --bg-glow-1: #ffd9a8;
+  --bg-glow-2: #ffc9b8;
+  --ink: #4a2a12;
+  --muted: #8a6a52;
+  --accent: #e8590c;
+  --accent-dark: #c24e02;
+  --accent-border: rgba(232, 89, 12, 0.32);
+  --accent-soft: rgba(232, 89, 12, 0.16);
+  --card: #ffffff;
+  --panel: rgba(255, 255, 255, 0.78);
+  --board-1: #ffe8c7;
+  --board-2: #ffc98a;
+  --board-3: #ffab5e;
+  --board-glow: rgba(255, 255, 255, 0.7);
+  --board-ring: rgba(255, 255, 255, 0.5);
+  --tray-1: #b3541e;
+  --tray-2: #8a3d12;
+  --button-1: #f76707;
+  --button-shadow: #9a3d02;
+  --badge-bg: #ffd43b;
+  --badge-ink: #5c3a00;
+  --focus: #e8590c;
+  --dialog-soft: #fff4e6;
+  --toast-bg: #4a2a12;
+  --toast-ink: #ffffff;
+  --shadow-color: rgba(74, 42, 18, 0.18);
+  --tile-top: 95%;
+  --tile-bottom: 85%;
+  --tile-border: 66%;
+  --tile-edge: 58%;
+  --covered-filter: brightness(0.72) saturate(0.55);
+  color-scheme: light;
+}
+
+:root[data-theme='christmas'] {
+  --bg: #0b2e24;
+  --bg-glow-1: #7a1f2b;
+  --bg-glow-2: #14532d;
+  --ink: #fdf6e3;
+  --muted: #c9d8c5;
+  --accent: #e03131;
+  --accent-dark: #ffd43b;
+  --accent-border: rgba(255, 212, 59, 0.42);
+  --accent-soft: rgba(224, 49, 49, 0.22);
+  --card: #123f31;
+  --panel: rgba(18, 63, 49, 0.86);
+  --board-1: #175c43;
+  --board-2: #0e4230;
+  --board-3: #5c1f28;
+  --board-glow: rgba(255, 212, 59, 0.2);
+  --board-ring: rgba(255, 212, 59, 0.4);
+  --tray-1: #8c2f39;
+  --tray-2: #5c1f28;
+  --button-1: #c92a2a;
+  --button-shadow: #4d0f16;
+  --badge-bg: #ffd43b;
+  --badge-ink: #4a2c00;
+  --focus: #ffd43b;
+  --dialog-soft: #175c43;
+  --toast-bg: #ffd43b;
+  --toast-ink: #332200;
+  --shadow-color: rgba(0, 0, 0, 0.48);
+  --tile-top: 93%;
+  --tile-bottom: 80%;
+  --tile-border: 60%;
+  --tile-edge: 50%;
+  --covered-filter: brightness(0.58) saturate(0.52);
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;

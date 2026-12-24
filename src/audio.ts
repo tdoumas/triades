@@ -66,6 +66,24 @@ export const SOUND_PROFILES: Record<ThemeId, SoundProfile> = {
     decayScale: 0.62,
     masterGain: 0.5,
   },
+  // Warm, bouncy pops, like a cheerful kitchen.
+  food: {
+    pitchScale: 0.943,
+    wave: 'triangle',
+    harmonicGain: 0.16,
+    harmonicRatio: 2,
+    decayScale: 0.8,
+    masterGain: 0.88,
+  },
+  // Bright sleigh-bell chimes.
+  christmas: {
+    pitchScale: 1.335,
+    wave: 'sine',
+    harmonicGain: 0.38,
+    harmonicRatio: 3.98,
+    decayScale: 1.3,
+    masterGain: 0.62,
+  },
 };
 
 interface Note {
@@ -341,6 +359,42 @@ export const MUSIC_PROFILES: Record<ThemeId, MusicProfile> = {
       24, null, null, null, null, null, null, null,
     ],
     gain: 0.11,
+  },
+  food: {
+    tempo: 104,
+    root: 233.08,
+    wave: 'triangle',
+    bassWave: 'sine',
+    progression: [0, 5, 9, 7, 0, 5, 7, 0],
+    melody: [
+      12, null, 16, null, 19, null, 16, null,
+      17, null, 16, null, 14, null, null, null,
+      12, null, 16, null, 21, null, 19, null,
+      16, null, null, null, null, null, null, null,
+      19, null, 21, null, 24, null, 21, null,
+      19, null, 16, null, 17, null, null, null,
+      16, null, 14, null, 12, null, 14, null,
+      12, null, null, null, null, null, null, null,
+    ],
+    gain: 0.13,
+  },
+  christmas: {
+    tempo: 92,
+    root: 261.63,
+    wave: 'sine',
+    bassWave: 'triangle',
+    progression: [0, 9, 5, 7, 0, 9, 5, 7],
+    melody: [
+      19, null, 19, null, 19, null, null, null,
+      19, null, 19, null, 19, null, null, null,
+      19, null, 24, null, 16, null, 14, null,
+      12, null, null, null, null, null, null, null,
+      17, null, 17, null, 17, null, 17, null,
+      17, null, 19, null, 19, null, 19, null,
+      19, null, 17, null, 17, null, 19, null,
+      21, null, null, null, 24, null, null, null,
+    ],
+    gain: 0.12,
   },
 };
 

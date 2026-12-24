@@ -11,7 +11,7 @@ describe('themes', () => {
   });
 
   it('provides four themes with enough unique symbols and names', () => {
-    expect(THEMES.map((theme) => theme.id)).toEqual(['classic', 'wizard', 'forest', 'platform']);
+    expect(THEMES.map((theme) => theme.id)).toEqual(['classic', 'wizard', 'forest', 'platform', 'food', 'christmas']);
     const maxVariety = Math.max(...Array.from({ length: 30 }, (_, i) => levelConfig(i + 1).symbolVariety));
 
     for (const theme of THEMES) {

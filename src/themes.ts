@@ -1,6 +1,6 @@
 import { SYMBOLS, type TileSymbol } from './game/symbols';
 
-export type ThemeId = 'classic' | 'wizard' | 'forest' | 'platform';
+export type ThemeId = 'classic' | 'wizard' | 'forest' | 'platform' | 'food' | 'christmas';
 
 export interface ThemeDefinition {
   id: ThemeId;
@@ -120,10 +120,81 @@ export const THEMES: ThemeDefinition[] = [
       { emoji: '🎈', name: 'μπαλόνι', hue: 330 },
     ],
   },
+  {
+    id: 'food',
+    label: 'Φαγητά & Ποτά',
+    icon: '🍔',
+    themeColor: '#e8590c',
+    symbols: [
+      { emoji: '🍔', name: 'μπέργκερ', hue: 24 },
+      { emoji: '🍕', name: 'πίτσα', hue: 18 },
+      { emoji: '🍟', name: 'πατάτες τηγανητές', hue: 46 },
+      { emoji: '🌭', name: 'χοτ ντογκ', hue: 20 },
+      { emoji: '🍣', name: 'σούσι', hue: 350 },
+      { emoji: '🍜', name: 'νούτλς', hue: 36 },
+      { emoji: '🥗', name: 'σαλάτα', hue: 120 },
+      { emoji: '🍝', name: 'μακαρόνια', hue: 42 },
+      { emoji: '🌮', name: 'τάκος', hue: 30 },
+      { emoji: '🥞', name: 'τηγανίτες', hue: 38 },
+      { emoji: '🧀', name: 'τυρί', hue: 48 },
+      { emoji: '🍦', name: 'παγωτό χωνάκι', hue: 320 },
+      { emoji: '🍩', name: 'ντόνατ', hue: 330 },
+      { emoji: '🍰', name: 'τούρτα', hue: 340 },
+      { emoji: '🍫', name: 'σοκολάτα', hue: 26 },
+      { emoji: '🍿', name: 'ποπ κορν', hue: 44 },
+      { emoji: '☕', name: 'καφές', hue: 28 },
+      { emoji: '🧃', name: 'χυμός', hue: 32 },
+      { emoji: '🥤', name: 'αναψυκτικό', hue: 200 },
+      { emoji: '🍵', name: 'τσάι', hue: 110 },
+      { emoji: '🍺', name: 'μπύρα', hue: 40 },
+      { emoji: '🍷', name: 'κρασί', hue: 348 },
+      { emoji: '🥛', name: 'γάλα', hue: 210 },
+      { emoji: '🍹', name: 'κοκτέιλ', hue: 16 },
+    ],
+  },
+  {
+    id: 'christmas',
+    label: 'Χριστούγεννα',
+    icon: '🎄',
+    themeColor: '#0b3d2e',
+    symbols: [
+      { emoji: '🎄', name: 'χριστουγεννιάτικο δέντρο', hue: 140 },
+      { emoji: '🎅', name: 'Άγιος Βασίλης', hue: 356 },
+      { emoji: '🤶', name: 'κυρία Βασίλη', hue: 350 },
+      { emoji: '🦌', name: 'τάρανδος', hue: 30 },
+      { emoji: '⛄', name: 'χιονάνθρωπος', hue: 200 },
+      { emoji: '❄️', name: 'χιονονιφάδα χριστουγέννων', hue: 198 },
+      { emoji: '🎁', name: 'δώρο', hue: 344 },
+      { emoji: '🔔', name: 'καμπανούλα', hue: 46 },
+      { emoji: '⭐', name: 'αστέρι κορυφής', hue: 48 },
+      { emoji: '🕯️', name: 'χριστουγεννιάτικο κερί', hue: 38 },
+      { emoji: '🧦', name: 'χριστουγεννιάτικη κάλτσα', hue: 0 },
+      { emoji: '🍪', name: 'μπισκότο', hue: 34 },
+      { emoji: '🍬', name: 'καραμέλα', hue: 330 },
+      { emoji: '🧸', name: 'αρκουδάκι δώρο', hue: 28 },
+      { emoji: '🛷', name: 'έλκηθρο', hue: 16 },
+      { emoji: '🎀', name: 'φιόγκος', hue: 340 },
+      { emoji: '🌟', name: 'λαμπερό αστέρι', hue: 44 },
+      { emoji: '🏠', name: 'χριστουγεννιάτικο σπιτάκι', hue: 24 },
+      { emoji: '🧣', name: 'κασκόλ', hue: 358 },
+      { emoji: '🧤', name: 'γάντια χιονιού', hue: 210 },
+      { emoji: '☃️', name: 'χιονάνθρωπος με χιόνι', hue: 205 },
+      { emoji: '🍊', name: 'μανταρίνι', hue: 28 },
+      { emoji: '🌰', name: 'κάστανο', hue: 26 },
+      { emoji: '🕊️', name: 'περιστέρι', hue: 190 },
+    ],
+  },
 ];
 
 export function isThemeId(value: unknown): value is ThemeId {
-  return value === 'classic' || value === 'wizard' || value === 'forest' || value === 'platform';
+  return (
+    value === 'classic' ||
+    value === 'wizard' ||
+    value === 'forest' ||
+    value === 'platform' ||
+    value === 'food' ||
+    value === 'christmas'
+  );
 }
 
 export function normalizeThemeId(value: unknown): ThemeId {
