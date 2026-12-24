@@ -2071,3 +2071,328 @@ body.spot-mode .cloudbar {
     animation: none;
   }
 }
+
+/* --- Home screen + slim top bar -----------------------------------------
+   Landing screen picks a game with two big picture cards; inside a game
+   only one slim bar remains (home, title, battle/leaderboard/profile,
+   settings), so boards and picture panels get the height back. */
+.home-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-screen[hidden] {
+  display: none;
+}
+
+.home-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 3px solid var(--accent-border);
+  border-radius: 28px;
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: transform 0.12s ease;
+}
+
+.home-card:active {
+  transform: scale(0.97);
+}
+
+.home-card-tiles {
+  background: linear-gradient(160deg, var(--board-1), var(--board-2) 60%, var(--board-3));
+}
+
+.home-card-spot {
+  background: linear-gradient(180deg, #bfe8ff 0 55%, #9be15d 55% 100%);
+  color: #173d2c;
+}
+
+.home-card-art {
+  font-size: clamp(52px, 15vw, 84px);
+  line-height: 1.1;
+}
+
+.home-card-name {
+  font-size: clamp(28px, 8vw, 40px);
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.home-card-sub {
+  font-size: clamp(20px, 6vw, 28px);
+  line-height: 1.1;
+}
+
+.topbar {
+  min-height: 36px;
+}
+
+.logo {
+  flex: 1;
+  min-width: 0;
+  font-size: clamp(19px, 5.6vw, 26px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-btn[hidden],
+#battleBtn[hidden] {
+  display: none;
+}
+
+.home-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.top-chip {
+  min-height: 36px;
+  height: 36px;
+  padding: 0 9px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+
+.profile-chip {
+  max-width: 118px;
+  font-size: 13.5px;
+}
+
+/* --- Spot: compact toolbar, panels fill the remaining height --- */
+.spot-game {
+  gap: 6px;
+  overflow: hidden;
+}
+
+.spot-game.spot-scroll {
+  overflow-y: auto;
+}
+
+.spot-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 38px;
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.spot-toolbar .spot-stars {
+  flex: 1;
+  text-align: center;
+  font-size: clamp(16px, 5vw, 22px);
+  letter-spacing: 1px;
+  white-space: nowrap;
+}
+
+.spot-round,
+.spot-score {
+  white-space: nowrap;
+}
+
+.spot-mode-chips {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.spot-toolbar .spot-stars + .spot-score + .spot-mode-chips,
+.spot-toolbar .spot-stars + .spot-mode-chips {
+  margin-left: 0;
+}
+
+.spot-mode-chip,
+.spot-icon-btn {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--accent-border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 18px;
+  cursor: pointer;
+  box-shadow: 0 3px 10px var(--shadow-color);
+}
+
+.spot-mode-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.spot-icon-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.spot-mode-chip:active,
+.spot-icon-btn:active {
+  transform: scale(0.94);
+}
+
+.spot-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.spot-scroll .spot-stage {
+  flex: none;
+}
+
+.spot-panels {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  gap: 6px;
+  justify-content: center;
+  container-type: size;
+}
+
+.spot-panel {
+  /* Fallback for browsers without container units. */
+  width: min(100%, calc((100dvh - 230px) / 1.5));
+  /* Two stacked 4:3 panels exactly fill the stage height/width. */
+  width: min(100cqw, calc((100cqh - 6px) / 2 * 1.3333));
+}
+
+.spot-scroll .spot-panel {
+  width: min(100%, 500px, calc((100dvh - 330px) / 1.5));
+}
+
+.spot-celebrate {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 5;
+  padding: 14px 22px;
+  border-radius: 999px;
+  background: var(--toast-bg);
+  color: var(--toast-ink);
+  font-size: clamp(20px, 6vw, 28px);
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+}
+
+.spot-countdown-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.spot-countdown-overlay .spot-countdown {
+  padding: 6px 34px;
+  border-radius: 999px;
+  background: var(--toast-bg);
+  color: var(--toast-ink);
+  box-shadow: var(--shadow);
+}
+
+.spot-countdown-label {
+  padding: 4px 16px;
+  border-radius: 999px;
+  background: var(--toast-bg);
+  color: var(--toast-ink);
+  font-weight: 800;
+  font-size: clamp(16px, 4.8vw, 20px);
+}
+
+.spot-scoreboard {
+  gap: 4px;
+}
+
+.spot-chip {
+  padding: 3px 9px;
+  font-size: clamp(12px, 3.6vw, 15px);
+}
+
+@media (max-width: 620px) {
+  .app {
+    gap: 4px;
+    padding-left: calc(8px + env(safe-area-inset-left));
+    padding-right: calc(8px + env(safe-area-inset-right));
+  }
+
+  .logo {
+    font-size: 18px;
+  }
+
+  .icon-btn {
+    min-width: 36px;
+    height: 36px;
+    padding: 0 6px;
+    font-size: 16px;
+  }
+
+  .top-chip {
+    min-height: 36px;
+    height: 36px;
+    padding: 0 7px;
+  }
+
+  .profile-chip {
+    max-width: 96px;
+    font-size: 12.5px;
+  }
+
+  /* Picker + cloud rows are gone (~76px): the board grows into them. */
+  .board {
+    width: min(100%, 500px, calc((100dvh - 232px) * 0.7778));
+  }
+
+  body.in-battle .board {
+    width: min(100%, 500px, calc((100dvh - 244px) * 0.7778));
+  }
+
+  .spot-big-btn {
+    min-height: 48px;
+  }
+}
+
+@media (max-width: 620px) and (max-height: 700px) {
+  .board {
+    width: min(100%, 500px, calc((100dvh - 222px) * 0.7778));
+  }
+
+  body.in-battle .board {
+    width: min(100%, 500px, calc((100dvh - 234px) * 0.7778));
+  }
+}
+
+/* Landscape / wider: home cards and spot panels side by side. */
+@media (min-width: 720px) {
+  .home-screen {
+    flex-direction: row;
+  }
+
+  .spot-panel {
+    width: min(49.5cqw, calc(100cqh * 1.3333));
+  }
+
+  .spot-scroll .spot-panel {
+    width: min(49%, calc((100dvh - 330px) * 1.3333));
+  }
+}

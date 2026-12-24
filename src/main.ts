@@ -16,11 +16,11 @@ import {
 import { THEMES, getTheme, type ThemeId } from './themes';
 import { loadProgress, saveProgress, type Progress } from './storage';
 import { setMusicTheme, sounds, startMusic, stopMusic, vibrate, type SoundEffect } from './audio';
-import { setPendingBattleCode } from './cloud/auth';
+import { activeBattleRef, pendingBattleCode, setPendingBattleCode } from './cloud/auth';
 import { normalizeCode } from './cloud/helpers';
 import { CloudUi, type BattleBarState, type BattleSnapshot } from './cloud/ui';
 import type { Battle } from './cloud/types';
-import { setPendingSpotCode } from './cloud/spotBattle';
+import { activeSpotRef, pendingSpotCode, setPendingSpotCode } from './cloud/spotBattle';
 import { SpotGame, bindSpotJoinForm } from './spot/spotGame';
 import './style.css';
 
@@ -29,23 +29,29 @@ const app = document.getElementById('app') as HTMLDivElement;
 app.innerHTML = `
   <div class="app">
     <header class="topbar">
-      <h1 class="logo"><span aria-hidden="true">🧩</span> Τριάδες</h1>
+      <button id="homeBtn" class="icon-btn home-btn" type="button" aria-label="Αρχική οθόνη">🏠</button>
+      <h1 class="logo"><span aria-hidden="true">🎮</span> Παιχνίδια</h1>
       <div class="top-actions">
         <button id="installBtn" class="icon-btn install-btn" type="button" hidden aria-label="Εγκατάσταση εφαρμογής">⬇️</button>
+        <button id="battleBtn" class="cloud-btn top-chip" type="button" aria-label="Μάχη Τριάδων">⚔️</button>
+        <button id="leaderboardBtn" class="cloud-btn top-chip" type="button" aria-label="Βαθμολογία">🏆</button>
+        <button id="profileBtn" class="cloud-btn top-chip profile-chip" type="button">👤 Προφίλ</button>
         <button id="settingsBtn" class="icon-btn" type="button" aria-label="Ρυθμίσεις">⚙️</button>
       </div>
     </header>
 
-    <nav class="game-picker" aria-label="Επιλογή παιχνιδιού">
-      <button id="pickerTilesBtn" class="game-picker-btn active" type="button" aria-pressed="true">🧩 Τριάδες</button>
-      <button id="pickerSpotBtn" class="game-picker-btn" type="button" aria-pressed="false">🔍 Διαφορά</button>
-    </nav>
-
-    <nav class="cloudbar" aria-label="Προφίλ, βαθμολογία και μάχες">
-      <button id="profileBtn" class="cloud-btn" type="button">👤 Προφίλ</button>
-      <button id="leaderboardBtn" class="cloud-btn" type="button">🏆 Βαθμολογία</button>
-      <button id="battleBtn" class="cloud-btn" type="button">⚔️ Μάχη</button>
-    </nav>
+    <section id="homeScreen" class="home-screen" aria-label="Επιλογή παιχνιδιού">
+      <button id="homeTilesBtn" class="home-card home-card-tiles" type="button">
+        <span class="home-card-art" aria-hidden="true">🧩🍓🦊</span>
+        <span class="home-card-name">Τριάδες</span>
+        <span class="home-card-sub" aria-hidden="true">🍎🍎🍎</span>
+      </button>
+      <button id="homeSpotBtn" class="home-card home-card-spot" type="button">
+        <span class="home-card-art" aria-hidden="true">🔍🌻🦋</span>
+        <span class="home-card-name">Βρες τη Διαφορά</span>
+        <span class="home-card-sub" aria-hidden="true">🐢 ⭐ 🐢</span>
+      </button>
+    </section>
 
     <div id="battleBar" class="battle-bar" hidden aria-live="polite">
       <div class="battle-bar-row">
@@ -58,7 +64,7 @@ app.innerHTML = `
       </div>
     </div>
 
-    <div id="tileGame">
+    <div id="tileGame" hidden>
     <div class="levelbar">
       <button id="prevLevelBtn" class="nav-btn" type="button" aria-label="Προηγούμενο επίπεδο">‹</button>
       <label class="level-label" for="levelSelect">Επίπεδο</label>
@@ -126,6 +132,11 @@ interface BattleMode {
   locked: boolean;
 }
 let battleMode: BattleMode | null = null;
+
+/** Which top-level screen is visible: home picker or one of the games. */
+type Screen = 'home' | 'tiles' | 'spot';
+let activeScreen: Screen = 'home';
+let spotGame: SpotGame | null = null;
 let applyingCloudProgress = false;
 
 function currentTheme() {
@@ -398,15 +409,9 @@ function startLevel(level: number): void {
 
 function prepareBattle(battle: Battle): void {
   if (clearTimer !== null) window.clearTimeout(clearTimer);
-  if (activeGame !== 'tiles') {
-    // A tile battle is starting (e.g. resumed): bring its board on screen.
-    activeGame = 'tiles';
-    $('tileGame').hidden = false;
-    $('spotGame').hidden = true;
-    spotGame?.hide();
-    document.querySelector('.logo')!.innerHTML =
-      '<span aria-hidden="true">🧩</span> Τριάδες';
-  }
+  // A tile battle is starting (e.g. resumed/invited): its board must be
+  // on screen, never hidden behind home or the other game.
+  showScreen('tiles', true);
   state = createLevel(battle.level, battle.seed);
   battleMode = {
     battleId: battle.id,
@@ -424,7 +429,7 @@ function prepareBattle(battle: Battle): void {
   timerStartedAt = Number.isFinite(startsAtMs) ? startsAtMs : null;
   hideDialog();
   render();
-  updatePicker();
+  updateNav();
 }
 
 function exitBattle(): void {
@@ -438,7 +443,7 @@ function exitBattle(): void {
   timerStartedAt = null;
   hideDialog();
   render();
-  updatePicker();
+  updateNav();
 }
 
 function setBattleBar(barState: BattleBarState | null): void {
@@ -831,45 +836,71 @@ window.setInterval(() => {
 applyTheme();
 render();
 
-// --- Game picker: Τριάδες | Βρες τη Διαφορά ------------------------------
-let activeGame: 'tiles' | 'spot' = 'tiles';
-let spotGame: SpotGame | null = null;
+// --- Screens: home picker | Τριάδες | Βρες τη Διαφορά -------------------
+// Home is the landing screen; each game then gets the full height with
+// only one slim top bar. A live battle locks navigation so its board can
+// never be hidden accidentally.
+const SCREEN_TITLES: Record<Screen, string> = {
+  home: '<span aria-hidden="true">🎮</span> Παιχνίδια',
+  tiles: '<span aria-hidden="true">🧩</span> Τριάδες',
+  spot: '<span aria-hidden="true">🔍</span> Διαφορά',
+};
 
-function updatePicker(): void {
-  const tilesBtn = $<HTMLButtonElement>('pickerTilesBtn');
-  const spotBtn = $<HTMLButtonElement>('pickerSpotBtn');
-  tilesBtn.classList.toggle('active', activeGame === 'tiles');
-  spotBtn.classList.toggle('active', activeGame === 'spot');
-  tilesBtn.setAttribute('aria-pressed', String(activeGame === 'tiles'));
-  spotBtn.setAttribute('aria-pressed', String(activeGame === 'spot'));
-  // Switching games mid-battle would hide a live board; lock the picker.
-  const locked = battleMode !== null || (spotGame?.battleActive ?? false);
-  tilesBtn.disabled = locked && activeGame !== 'tiles';
-  spotBtn.disabled = locked && activeGame !== 'spot';
+function battleLocked(): boolean {
+  return battleMode !== null || (spotGame?.battleActive ?? false);
 }
 
-function switchGame(game: 'tiles' | 'spot'): void {
-  if (game === activeGame) return;
-  if (battleMode !== null || (spotGame?.battleActive ?? false)) {
-    showToast('⚔️ Τελείωσε πρώτα τη μάχη!');
+function updateNav(): void {
+  const homeBtn = $<HTMLButtonElement>('homeBtn');
+  // Home is pointless on the home screen and locked during a battle.
+  homeBtn.hidden = activeScreen === 'home';
+  homeBtn.disabled = battleLocked();
+  homeBtn.setAttribute(
+    'aria-label',
+    battleLocked() ? 'Αρχική οθόνη (κλειδωμένη κατά τη μάχη)' : 'Αρχική οθόνη',
+  );
+  // The tile-battle entry point belongs to Τριάδες only; spot has its own.
+  $<HTMLButtonElement>('battleBtn').hidden = activeScreen !== 'tiles';
+}
+
+function showScreen(screen: Screen, force = false): void {
+  if (screen === activeScreen && !force) {
+    updateNav();
     return;
   }
-  activeGame = game;
-  document.body.classList.toggle('spot-mode', game === 'spot');
-  play('button');
-  $('tileGame').hidden = game !== 'tiles';
-  $('spotGame').hidden = game !== 'spot';
-  document.querySelector('.logo')!.innerHTML =
-    game === 'tiles'
-      ? '<span aria-hidden="true">🧩</span> Τριάδες'
-      : '<span aria-hidden="true">🔍</span> Διαφορά';
-  if (game === 'spot') spotGame?.show();
+  if (!force && battleLocked()) {
+    showToast('⚔️ Τελείωσε πρώτα τη μάχη!');
+    updateNav();
+    return;
+  }
+  activeScreen = screen;
+  document.body.classList.toggle('screen-home', screen === 'home');
+  document.body.classList.toggle('screen-tiles', screen === 'tiles');
+  document.body.classList.toggle('screen-spot', screen === 'spot');
+  document.body.classList.toggle('spot-mode', screen === 'spot');
+  $('homeScreen').hidden = screen !== 'home';
+  $('tileGame').hidden = screen !== 'tiles';
+  $('spotGame').hidden = screen !== 'spot';
+  if (screen !== 'tiles') $('battleBar').hidden = true;
+  else if (battleMode) $('battleBar').hidden = false;
+  document.querySelector('.logo')!.innerHTML = SCREEN_TITLES[screen];
+  if (screen === 'spot') spotGame?.show();
   else spotGame?.hide();
-  updatePicker();
+  updateNav();
 }
 
-$<HTMLButtonElement>('pickerTilesBtn').addEventListener('click', () => switchGame('tiles'));
-$<HTMLButtonElement>('pickerSpotBtn').addEventListener('click', () => switchGame('spot'));
+$<HTMLButtonElement>('homeBtn').addEventListener('click', () => {
+  play('button');
+  showScreen('home');
+});
+$<HTMLButtonElement>('homeTilesBtn').addEventListener('click', () => {
+  play('button');
+  showScreen('tiles');
+});
+$<HTMLButtonElement>('homeSpotBtn').addEventListener('click', () => {
+  play('button');
+  showScreen('spot');
+});
 
 // --- Cloud profiles / leaderboard / battles ------------------------------
 // A ?battle=CODE share link is stored as a pending battle so it survives
@@ -926,11 +957,17 @@ spotGame = new SpotGame($('spotGame'), {
   toast: (message) => showToast(message),
   play,
   vibrate: (pattern) => vibrate(pattern, progress.vibration),
-  onBattleActiveChange: () => updatePicker(),
+  onBattleActiveChange: () => updateNav(),
 });
 bindSpotJoinForm($('spotGame'), spotGame);
-if (spotParam) {
-  switchGame('spot');
-  spotGame.handlePendingCode(normalizeCode(spotParam));
-}
-updatePicker();
+
+// Landing screen: an invite link, a pending code or an active battle goes
+// straight to its game (cloud init resumes/joins it); otherwise home.
+const initialScreen: Screen =
+  battleParam || pendingBattleCode() || activeBattleRef()
+    ? 'tiles'
+    : spotParam || pendingSpotCode() || activeSpotRef()
+      ? 'spot'
+      : 'home';
+showScreen(initialScreen, true);
+if (spotParam) spotGame.handlePendingCode(normalizeCode(spotParam));

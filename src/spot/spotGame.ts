@@ -160,14 +160,15 @@ export class SpotGame {
     if (this.mode === 'solo') body = this.soloHtml();
     else if (this.mode === 'menu') body = this.menuHtml(profile);
     else body = this.battleHtml(profile);
-    this.root.innerHTML = `
-      <div class="spot-head">
-        <button type="button" class="spot-mode-btn${this.mode === 'solo' ? ' active' : ''}"
-          data-spot-action="mode-solo" aria-pressed="${this.mode === 'solo'}">👤 Μόνος μου</button>
-        <button type="button" class="spot-mode-btn${this.mode !== 'solo' ? ' active' : ''}"
-          data-spot-action="mode-battle" aria-pressed="${this.mode !== 'solo'}">⚔️ Μάχη</button>
-      </div>
-      ${body}`;
+    // Menu/lobby/result may scroll; during play everything is fixed-height
+    // and the panels flex to fill the rest, so no scrolling mid-game.
+    const scrollable =
+      this.mode === 'menu' ||
+      (this.mode === 'battle' &&
+        this.session?.state?.battle.status !== 'countdown' &&
+        this.session?.state?.battle.status !== 'playing');
+    this.root.classList.toggle('spot-scroll', scrollable);
+    this.root.innerHTML = body;
   }
 
   private starsHtml(found: number): string {
@@ -175,6 +176,18 @@ export class SpotGame {
       i < found ? '⭐' : '☆',
     ).join(' ');
     return `<span class="spot-stars" aria-label="Βρέθηκαν ${found} από ${SPOT_DIFFERENCES}">${stars}</span>`;
+  }
+
+  /** Compact 👤/⚔️ mode chips, merged into the status toolbar. */
+  private modeChipsHtml(): string {
+    return `<span class="spot-mode-chips" role="group" aria-label="Τρόπος παιχνιδιού">
+      <button type="button" class="spot-mode-chip${this.mode === 'solo' ? ' active' : ''}"
+        data-spot-action="mode-solo" aria-pressed="${this.mode === 'solo'}"
+        aria-label="Μόνος μου" title="Μόνος μου">👤</button>
+      <button type="button" class="spot-mode-chip${this.mode !== 'solo' ? ' active' : ''}"
+        data-spot-action="mode-battle" aria-pressed="${this.mode !== 'solo'}"
+        aria-label="Μάχη" title="Μάχη">⚔️</button>
+    </span>`;
   }
 
   private panelHtml(
@@ -239,33 +252,40 @@ export class SpotGame {
     }
     const complete = this.soloFound.size >= SPOT_DIFFERENCES;
     return `
-      <div class="spot-status">
-        <span class="spot-round">${this.soloScene.themeIcon} Γύρος ${this.soloRound}</span>
+      <div class="spot-toolbar">
+        <span class="spot-round" aria-label="Γύρος ${this.soloRound}">${this.soloScene.themeIcon} ${this.soloRound}</span>
         ${this.starsHtml(this.soloFound.size)}
         <span class="spot-score">🏆 ${this.soloScore}</span>
+        ${this.modeChipsHtml()}
+        ${
+          complete
+            ? `<button type="button" class="spot-icon-btn primary" data-spot-action="solo-next"
+                 aria-label="Επόμενος γύρος" title="Επόμενος γύρος">▶️</button>`
+            : `<button type="button" class="spot-icon-btn" data-spot-action="solo-hint"
+                 aria-label="Βοήθεια" title="Βοήθεια">💡</button>
+               <button type="button" class="spot-icon-btn" data-spot-action="solo-new"
+                 aria-label="Άλλη εικόνα" title="Άλλη εικόνα">🔀</button>`
+        }
       </div>
-      <p class="spot-prompt">🔍 Βρες τις <strong>5 διαφορές</strong>!</p>
-      ${this.panelsHtml(this.soloScene, found, this.soloHintIndex)}
-      ${
-        complete
-          ? `<div class="spot-celebrate" role="status">🎉🎊 Μπράβο! Τις βρήκες όλες! 🎊🎉</div>
-             <div class="spot-controls">
-               <button type="button" class="spot-big-btn primary" data-spot-action="solo-next">▶️ Επόμενος γύρος</button>
-             </div>`
-          : `<div class="spot-controls">
-               <button type="button" class="spot-big-btn" data-spot-action="solo-hint">💡 Βοήθεια</button>
-               <button type="button" class="spot-big-btn" data-spot-action="solo-new">🔀 Άλλη εικόνα</button>
-             </div>`
-      }`;
+      <div class="spot-stage">
+        ${this.panelsHtml(this.soloScene, found, this.soloHintIndex)}
+        ${
+          complete
+            ? `<div class="spot-celebrate" role="status">🎉 Μπράβο! ⭐⭐⭐⭐⭐</div>`
+            : ''
+        }
+      </div>`;
   }
 
   private menuHtml(profile: Profile | null): string {
     if (!isCloudConfigured()) {
-      return `<p class="spot-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
+      return `<div class="spot-toolbar">${this.modeChipsHtml()}</div>
+        <p class="spot-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
     }
     if (!profile) {
       const pending = pendingSpotCode();
       return `
+        <div class="spot-toolbar">${this.modeChipsHtml()}</div>
         <p class="spot-prompt">⚔️ Οι μάχες παίζονται με προφίλ, με όλη την οικογένεια!</p>
         ${pending ? `<p class="spot-note">Ο κωδικός <strong>${escapeHtml(pending)}</strong> κρατήθηκε· θα μπεις μόλις συνδεθείς.</p>` : ''}
         <div class="spot-controls">
@@ -275,6 +295,7 @@ export class SpotGame {
     const pending = pendingSpotCode();
     const active = activeSpotRef();
     return `
+      <div class="spot-toolbar">${this.modeChipsHtml()}</div>
       <p class="spot-prompt">⚔️ 2–4 παίκτες · 3 γύροι · ποιος θα βρει τις διαφορές πρώτος;</p>
       ${
         active && active.profileId === profile.id
@@ -323,7 +344,8 @@ export class SpotGame {
   private battleHtml(profile: Profile | null): string {
     const session = this.session;
     if (!session?.state) {
-      return `<p class="spot-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
+      return `<div class="spot-toolbar">${this.modeChipsHtml()}</div>
+        <p class="spot-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
     }
     const { battle, players, claims } = session.state;
     const me = players.find((player) => player.profileId === profile?.id) ?? null;
@@ -349,6 +371,7 @@ export class SpotGame {
     let bottom = '';
     if (battle.status === 'waiting') {
       top = `
+        <div class="spot-toolbar">${this.modeChipsHtml()}</div>
         <p class="spot-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
         <p class="spot-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
         <div class="spot-controls">
@@ -383,6 +406,7 @@ export class SpotGame {
       const ranked = rankSpotPlayers(players);
       const myRank = ranked.find((player) => player.profileId === profile?.id)?.rank;
       top = `
+        <div class="spot-toolbar">${this.modeChipsHtml()}</div>
         <p class="spot-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
         ${this.scoreboardHtml(session.state, profile)}`;
       bottom = `
@@ -391,31 +415,31 @@ export class SpotGame {
           <button type="button" class="spot-big-btn" data-spot-action="close-battle">🏠 Τέλος</button>
         </div>`;
     } else {
-      // countdown / playing
+      // countdown / playing: one compact toolbar + scoreboard, panels fill
+      // the rest. The prompt line is gone; countdown shows as an overlay.
       const scene = session.scene;
       top = `
-        <div class="spot-status">
-          <span class="spot-round">${scene ? `${scene.themeIcon} ` : ''}Γύρος ${battle.currentRound}/${SPOT_ROUNDS}</span>
+        <div class="spot-toolbar">
+          <span class="spot-round" aria-label="Γύρος ${battle.currentRound} από ${SPOT_ROUNDS}">${scene ? `${scene.themeIcon} ` : ''}${battle.currentRound}/${SPOT_ROUNDS}</span>
           ${this.starsHtml(roundClaims.size)}
+          ${this.modeChipsHtml()}
+          <button type="button" class="spot-icon-btn" data-spot-action="leave"
+            aria-label="Αποχώρηση" title="Αποχώρηση">👋</button>
         </div>
-        ${this.scoreboardHtml(session.state, profile)}
-        ${
-          countingDown
-            ? `<p class="spot-countdown" aria-live="assertive" data-spot-countdown>${Math.ceil(remaining as number)}</p>
-               <p class="spot-prompt">${battle.currentRound > 1 ? '🎉 Επόμενος γύρος!' : '🔍 Ετοιμάσου…'}</p>`
-            : `<p class="spot-prompt">🔍 Βρες τις διαφορές!</p>`
-        }`;
-      bottom = `
-        <div class="spot-controls">
-          <button type="button" class="spot-big-btn" data-spot-action="leave">👋 Αποχώρηση</button>
-        </div>`;
+        ${this.scoreboardHtml(session.state, profile)}`;
+      bottom = countingDown
+        ? `<div class="spot-countdown-overlay" aria-live="assertive">
+             <span class="spot-countdown" data-spot-countdown>${Math.ceil(remaining as number)}</span>
+             <span class="spot-countdown-label">${battle.currentRound > 1 ? '🎉 Επόμενος γύρος!' : '🔍 Ετοιμάσου…'}</span>
+           </div>`
+        : '';
     }
 
     const sceneHtml =
       battle.status !== 'waiting' && session.scene
-        ? this.panelsHtml(session.scene, found, null)
-        : '';
-    return `${top}${sceneHtml}${bottom}
+        ? `<div class="spot-stage">${this.panelsHtml(session.scene, found, null)}${bottom}</div>`
+        : bottom;
+    return `${top}${sceneHtml}
       ${this.menuError ? `<p class="spot-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
   }
 
