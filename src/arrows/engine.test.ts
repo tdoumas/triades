@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   ARROWS_HEARTS,
+  arrowBends,
   arrowsLevelParams,
+  blockingArrows,
   createArrowsLevel,
   freeArrows,
+  headCell,
   hintArrowId,
   isArrowFree,
+  laneCells,
   solveOrder,
   tapArrow,
   undoArrows,
@@ -13,16 +17,25 @@ import {
 } from './engine';
 
 describe('arrowsLevelParams', () => {
-  it('starts small and sparse, grows to a dense 9x9', () => {
-    expect(arrowsLevelParams(1)).toEqual({ level: 1, size: 5, count: 9 });
-    expect(arrowsLevelParams(30).size).toBe(9);
-    expect(arrowsLevelParams(30).count).toBe(66);
-    let previous = 0;
+  it('starts with a few short arrows, grows to long arrows on a 9x9', () => {
+    const first = arrowsLevelParams(1);
+    expect(first.size).toBe(5);
+    expect(first.count).toBeLessThanOrEqual(6);
+    expect(first.maxLength).toBe(3);
+    const last = arrowsLevelParams(30);
+    expect(last.size).toBe(9);
+    expect(last.count).toBeGreaterThanOrEqual(14);
+    expect(last.maxLength).toBe(6);
+    let previousSize = 0;
     for (let level = 1; level <= 30; level++) {
       const params = arrowsLevelParams(level);
-      expect(params.count).toBeGreaterThanOrEqual(previous);
-      expect(params.count).toBeLessThanOrEqual(params.size * params.size);
-      previous = params.count;
+      expect(params.size).toBeGreaterThanOrEqual(previousSize);
+      expect(params.minLength).toBeGreaterThanOrEqual(2);
+      expect(params.maxLength).toBeLessThanOrEqual(6);
+      expect(params.count * params.minLength).toBeLessThanOrEqual(
+        params.size * params.size,
+      );
+      previousSize = params.size;
     }
   });
 
@@ -40,49 +53,110 @@ describe('createArrowsLevel', () => {
     expect(a.total).toBe(arrowsLevelParams(12).count);
   });
 
-  it('generates guaranteed-solvable boards across levels and seeds', () => {
+  it('generates guaranteed-solvable multi-cell boards across levels and seeds', () => {
     for (const level of [1, 2, 5, 9, 13, 17, 21, 25, 30]) {
       for (const seed of [1, 7, 12345, 987654321, 2147483646]) {
         const state = createArrowsLevel(level, seed);
-        expect(state.arrows).toHaveLength(state.total);
-        const cells = new Set(state.arrows.map((arrow) => `${arrow.x},${arrow.y}`));
-        expect(cells.size).toBe(state.total);
+        const params = arrowsLevelParams(level);
+        expect(state.arrows).toHaveLength(params.count);
+        expect(state.total).toBe(params.count);
+        const cells = new Set<string>();
+        for (const arrow of state.arrows) {
+          expect(arrow.cells.length).toBeGreaterThanOrEqual(2);
+          expect(arrow.cells.length).toBeLessThanOrEqual(6);
+          expect(arrowBends(arrow)).toBeLessThanOrEqual(2);
+          // Path is contiguous and the head segment points along dir.
+          for (let i = 1; i < arrow.cells.length; i++) {
+            const [ax, ay] = arrow.cells[i - 1] as [number, number];
+            const [bx, by] = arrow.cells[i] as [number, number];
+            expect(Math.abs(bx - ax) + Math.abs(by - ay)).toBe(1);
+          }
+          const [hx, hy] = headCell(arrow);
+          const [px, py] = arrow.cells[arrow.cells.length - 2] as [number, number];
+          const step = `${hx - px},${hy - py}`;
+          expect(step).toBe(
+            { up: '0,-1', down: '0,1', left: '-1,0', right: '1,0' }[arrow.dir],
+          );
+          for (const [x, y] of arrow.cells) {
+            expect(x).toBeGreaterThanOrEqual(0);
+            expect(x).toBeLessThan(state.size);
+            expect(y).toBeGreaterThanOrEqual(0);
+            expect(y).toBeLessThan(state.size);
+            const key = `${x},${y}`;
+            expect(cells.has(key)).toBe(false);
+            cells.add(key);
+          }
+        }
         const order = solveOrder(state.arrows, state.size);
         expect(order).not.toBeNull();
         expect(order).toHaveLength(state.total);
       }
     }
   });
+
+  it('higher levels use bent arrows', () => {
+    let bent = 0;
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const state = createArrowsLevel(30, seed);
+      bent += state.arrows.filter((arrow) => arrowBends(arrow) > 0).length;
+    }
+    expect(bent).toBeGreaterThan(0);
+  });
 });
 
-describe('free/blocked logic', () => {
+describe('free/blocked logic with bends', () => {
+  // Arrow 0 bends: tail (0,2) → (0,0) → head (1,0) pointing right.
+  // Arrow 1 sits in its lane; arrow 2's body crosses arrow 1's lane.
   const board: Arrow[] = [
-    { id: 0, x: 0, y: 0, dir: 'right' },
-    { id: 1, x: 2, y: 0, dir: 'up' },
-    { id: 2, x: 4, y: 4, dir: 'down' },
+    { id: 0, cells: [[0, 2], [0, 1], [0, 0], [1, 0]], dir: 'right' },
+    { id: 1, cells: [[3, 1], [3, 0]], dir: 'up' },
+    { id: 2, cells: [[4, 4], [4, 3]], dir: 'up' },
   ];
 
-  it('an arrow with a clear lane is free, a blocked one is not', () => {
+  it('lane starts at the head and follows the head direction', () => {
+    expect(laneCells(board[0] as Arrow, 5)).toEqual([
+      [2, 0],
+      [3, 0],
+      [4, 0],
+    ]);
+    expect(laneCells(board[1] as Arrow, 5)).toEqual([]);
+  });
+
+  it('an arrow blocked by another arrow body is not free', () => {
     expect(isArrowFree(board[0] as Arrow, board, 5)).toBe(false);
+    expect(blockingArrows(board[0] as Arrow, board, 5).map((a) => a.id)).toEqual([1]);
     expect(isArrowFree(board[1] as Arrow, board, 5)).toBe(true);
     expect(isArrowFree(board[2] as Arrow, board, 5)).toBe(true);
     expect(freeArrows(board, 5).map((arrow) => arrow.id)).toEqual([1, 2]);
   });
 
+  it('own body in the lane does not block the arrow itself', () => {
+    // U-shape: head (2,0) pointing right, own tail cell (4,0) in lane.
+    const uShape: Arrow = {
+      id: 0,
+      cells: [[4, 0], [4, 1], [3, 1], [2, 1], [2, 0]],
+      dir: 'right',
+    };
+    expect(arrowBends(uShape)).toBe(2);
+    expect(isArrowFree(uShape, [uShape], 5)).toBe(true);
+  });
+
   it('solveOrder returns null for an unsolvable cycle', () => {
     const cycle: Arrow[] = [
-      { id: 0, x: 0, y: 0, dir: 'right' },
-      { id: 1, x: 1, y: 0, dir: 'left' },
+      { id: 0, cells: [[0, 1], [0, 0]], dir: 'right' },
+      { id: 1, cells: [[2, 1], [2, 0]], dir: 'left' },
+      // Fix head segments to match dirs:
     ];
+    cycle[0] = { id: 0, cells: [[0, 0], [1, 0]], dir: 'right' };
+    cycle[1] = { id: 1, cells: [[3, 0], [2, 0]], dir: 'left' };
     expect(solveOrder(cycle, 5)).toBeNull();
   });
 });
 
 describe('tapArrow / hearts / win / fail', () => {
   it('free tap escapes, blocked tap costs a heart, clearing wins', () => {
-    const state = createArrowsLevel(1, 99);
+    const state = createArrowsLevel(10, 99);
     const order = solveOrder(state.arrows, state.size) as number[];
-    // A blocked tap first (if the board has a blocked arrow).
     const blocked = state.arrows.find(
       (arrow) => !isArrowFree(arrow, state.arrows, state.size),
     );
@@ -99,10 +173,11 @@ describe('tapArrow / hearts / win / fail', () => {
   });
 
   it('losing all hearts fails the level', () => {
-    const state = createArrowsLevel(10, 7);
+    const state = createArrowsLevel(15, 7);
     const blocked = state.arrows.find(
       (arrow) => !isArrowFree(arrow, state.arrows, state.size),
     ) as Arrow;
+    expect(blocked).toBeDefined();
     for (let i = 0; i < ARROWS_HEARTS; i++) {
       expect(tapArrow(state, blocked.id)).toBe('blocked');
     }
@@ -111,7 +186,7 @@ describe('tapArrow / hearts / win / fail', () => {
   });
 
   it('undo restores escapes and hearts', () => {
-    const state = createArrowsLevel(5, 3);
+    const state = createArrowsLevel(8, 3);
     const free = freeArrows(state.arrows, state.size)[0] as Arrow;
     expect(tapArrow(state, free.id)).toBe('escaped');
     expect(state.arrows).toHaveLength(state.total - 1);

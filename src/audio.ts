@@ -14,7 +14,8 @@ export type SoundEffect =
   | 'lose'
   | 'button'
   | 'themeChange'
-  | 'whoosh';
+  | 'whoosh'
+  | 'thud';
 
 export interface SoundProfile {
   /** Multiplies every note frequency for the theme's overall register. */
@@ -135,6 +136,10 @@ const EFFECT_NOTES: Record<SoundEffect, Note[]> = {
   button: [{ freq: 720, offset: 0, duration: 0.07, gain: 0.05, glideTo: 820 }],
   whoosh: [
     { freq: 480, offset: 0, duration: 0.22, gain: 0.05, glideTo: 1450 },
+  ],
+  thud: [
+    { freq: 150, offset: 0, duration: 0.16, gain: 0.11, wave: 'sine', glideTo: 72 },
+    { freq: 96, offset: 0.02, duration: 0.2, gain: 0.07, wave: 'sine', glideTo: 58 },
   ],
   themeChange: [
     { freq: 587, offset: 0, duration: 0.13, gain: 0.065 },
@@ -263,6 +268,9 @@ export const sounds = {
   },
   whoosh(theme?: ThemeId): void {
     playSound('whoosh', theme);
+  },
+  thud(theme?: ThemeId): void {
+    playSound('thud', theme);
   },
 };
 

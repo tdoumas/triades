@@ -3067,110 +3067,153 @@ body.spot-mode .cloudbar {
   container-type: size;
 }
 
+/* Light, calm board so the colored arrows pop against the dark shell. */
 .arrows-board {
-  display: grid;
-  gap: 4px;
+  position: relative;
   width: min(100cqw, 100cqh, 560px);
   aspect-ratio: 1;
-  container-type: inline-size;
-  padding: 8px;
-  border: 3px solid var(--accent-border);
-  border-radius: 22px;
-  background: var(--panel);
-  box-shadow: var(--shadow);
+  border-radius: 26px;
+  background: linear-gradient(160deg, #fdfaf2, #f3ecdc 70%, #ede3cd);
+  box-shadow:
+    var(--shadow),
+    inset 0 0 0 3px rgba(180, 150, 90, 0.35),
+    inset 0 -14px 28px rgba(180, 150, 90, 0.14);
   overflow: hidden;
 }
 
-.arrows-cell {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  min-height: 0;
-  border: none;
-  border-radius: 22%;
-  font: inherit;
-  font-weight: 900;
-  /* Glyph scales with the board and the grid size. */
-  font-size: calc(58cqw / var(--size));
-  line-height: 1;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: transform 0.26s ease-in, opacity 0.26s ease-in;
+.arrows-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
   -webkit-tap-highlight-color: transparent;
 }
 
-.arrows-cell.empty {
-  background: color-mix(in srgb, var(--ink) 5%, transparent);
-  cursor: default;
+.arrows-dot {
+  fill: #ddd2ba;
 }
 
-.arrows-cell.dir-up {
-  background: #d3f9d8;
-  color: #1e7a46;
+.arrows-arrow {
+  cursor: pointer;
+  filter: drop-shadow(0 0.045px 0.05px rgba(60, 45, 20, 0.35));
 }
 
-.arrows-cell.dir-down {
-  background: #d0ebff;
-  color: #1565a8;
+.arrows-arrow:active {
+  filter: brightness(1.18) drop-shadow(0 0.045px 0.05px rgba(60, 45, 20, 0.35));
 }
 
-.arrows-cell.dir-left {
-  background: #ffe8cc;
-  color: #c25e00;
+.arrows-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 0.95;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: stroke;
 }
 
-.arrows-cell.dir-right {
-  background: #ffd6e8;
-  color: #a61e4d;
-}
-
-.arrows-cell:active {
-  transform: scale(0.92);
-}
-
-.arrows-cell.exiting {
-  z-index: 5;
-  opacity: 0;
+.arrows-body {
+  fill: none;
+  stroke-width: 0.52;
+  stroke-linecap: round;
+  stroke-linejoin: round;
   pointer-events: none;
 }
 
-.arrows-cell.exit-up {
-  transform: translateY(-700%);
+.arrows-shine {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.38);
+  stroke-width: 0.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transform: translate(-0.07px, -0.09px);
 }
 
-.arrows-cell.exit-down {
-  transform: translateY(700%);
+.arrows-head {
+  stroke-width: 0.14;
+  stroke-linejoin: round;
+  pointer-events: all;
 }
 
-.arrows-cell.exit-left {
-  transform: translateX(-700%);
+.arrows-arrow.exiting {
+  pointer-events: none;
 }
 
-.arrows-cell.exit-right {
-  transform: translateX(700%);
+.arrows-ghost {
+  pointer-events: none;
+  filter: blur(0.03px);
 }
 
-.arrows-cell.shake {
-  animation: arrows-shake 0.4s ease;
+.arrows-arrow.blocker .arrows-body,
+.arrows-arrow.blocker .arrows-head {
+  animation: arrows-blocker-flash 0.45s ease-in-out 2;
 }
 
-@keyframes arrows-shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-6%); }
-  50% { transform: translateX(6%); }
-  75% { transform: translateX(-4%); }
+@keyframes arrows-blocker-flash {
+  0%, 100% { }
+  50% {
+    stroke: #e03131;
+    fill: #e03131;
+  }
 }
 
-.arrows-cell.hint {
-  outline: 4px solid #f5b301;
-  outline-offset: -4px;
-  animation: arrows-hint-pulse 0.6s ease-in-out infinite alternate;
+.arrows-arrow.hint {
+  animation: arrows-hint-glow 0.55s ease-in-out infinite alternate;
 }
 
-@keyframes arrows-hint-pulse {
-  from { transform: scale(1); }
-  to { transform: scale(1.12); }
+@keyframes arrows-hint-glow {
+  from { filter: drop-shadow(0 0 0.02px rgba(245, 179, 1, 0.4)) brightness(1.05); }
+  to { filter: drop-shadow(0 0 0.22px rgba(245, 179, 1, 0.95)) brightness(1.3); }
+}
+
+.arrows-hint-lane {
+  fill: rgba(245, 179, 1, 0.3);
+  animation: arrows-lane-pulse 0.55s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+@keyframes arrows-lane-pulse {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
+}
+
+.arrows-heart {
+  display: inline-block;
+}
+
+.arrows-heart.heart-lost {
+  animation: arrows-heart-break 0.6s ease;
+}
+
+@keyframes arrows-heart-break {
+  0% { transform: scale(1.7) rotate(-14deg); filter: grayscale(0); }
+  45% { transform: scale(0.75) rotate(10deg); }
+  100% { transform: scale(1); filter: grayscale(1); }
+}
+
+.arrows-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.arrows-confetti-piece {
+  position: absolute;
+  top: -14px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: arrows-confetti-fall 1.7s ease-in forwards;
+}
+
+@keyframes arrows-confetti-fall {
+  0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  100% {
+    transform: translate(var(--drift, 0px), 105cqh) rotate(640deg);
+    opacity: 0.9;
+  }
 }
 
 .arrows-banner {
@@ -3397,13 +3440,16 @@ body.spot-mode .cloudbar {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .arrows-cell {
-    transition: opacity 0.1s linear;
+  .arrows-arrow.hint,
+  .arrows-hint-lane,
+  .arrows-arrow.blocker .arrows-body,
+  .arrows-arrow.blocker .arrows-head,
+  .arrows-heart.heart-lost {
+    animation: none;
   }
 
-  .arrows-cell.shake,
-  .arrows-cell.hint {
-    animation: none;
+  .arrows-confetti {
+    display: none;
   }
 }
 

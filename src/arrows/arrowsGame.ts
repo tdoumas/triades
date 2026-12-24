@@ -23,14 +23,18 @@ import type { ArrowsBattleState, Profile } from '../cloud/types';
 import {
   ARROWS_HEARTS,
   ARROWS_MAX_LEVEL,
-  ARROW_CHAR,
+  ARROW_DELTA,
   ARROW_DIR_LABEL,
   arrowsLevelParams,
+  blockingArrows,
   createArrowsLevel,
+  headCell,
   hintArrowId,
   isArrowFree,
+  laneCells,
   tapArrow,
   undoArrows,
+  type Arrow,
   type ArrowsState,
 } from './engine';
 
@@ -75,7 +79,20 @@ interface ArrowsSoloProgress {
 
 const SOLO_PROGRESS_KEY = 'triades-arrows-progress-v1';
 const SLOT_COLORS = ['#2f9e6e', '#e8590c', '#1971c2', '#a61e4d'];
-const EXIT_MS = 260;
+const EXIT_MS = 560;
+/** Harmonious arrow palette; each arrow keeps its color while sliding. */
+const ARROW_COLORS = [
+  '#e8590c', '#1971c2', '#2f9e6e', '#a61e4d', '#7048e8',
+  '#dd9b0d', '#0ca6a6', '#d6336c', '#5f8d2f', '#4263eb',
+];
+
+function arrowColor(board: ArrowsState, arrow: Arrow): string {
+  return ARROW_COLORS[(arrow.id * 7 + (board.seed % 10)) % ARROW_COLORS.length] as string;
+}
+
+function reducedMotion(): boolean {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
 
 function defaultSoloProgress(): ArrowsSoloProgress {
   return { currentLevel: 1, unlockedLevel: 1, bestTimesMs: {} };
@@ -156,6 +173,8 @@ export class ArrowsGame {
   private shakeTimer: number | null = null;
   private hintId: number | null = null;
   private hintTimer: number | null = null;
+  private blockerIds = new Set<number>();
+  private heartLostIndex: number | null = null;
 
   private battleLevel = 5;
   private session: ArrowsSession | null = null;
@@ -270,7 +289,7 @@ export class ArrowsGame {
 
   /** Structural key: polling must not wipe exit/shake animations. */
   private computeRenderKey(profile: Profile | null): string {
-    const base = `${this.mode}|${profile?.id ?? ''}|${this.busy}|${this.menuError}|${this.exitingId}|${this.shakeId}|${this.hintId}`;
+    const base = `${this.mode}|${profile?.id ?? ''}|${this.busy}|${this.menuError}|${this.exitingId}|${this.shakeId}|${this.hintId}|${[...this.blockerIds].join('.')}|${this.heartLostIndex}`;
     if (this.mode === 'solo') {
       const s = this.solo;
       return `${base}|${s.level}|${s.seed}|${s.arrows.map((a) => a.id).join(',')}|${s.hearts}|${s.status}|${this.soloProgress.unlockedLevel}`;
@@ -312,44 +331,89 @@ export class ArrowsGame {
   }
 
   private heartsHtml(hearts: number): string {
-    const icons = Array.from({ length: ARROWS_HEARTS }, (_, i) =>
-      i < hearts ? '❤️' : '🖤',
-    ).join('');
+    const icons = Array.from({ length: ARROWS_HEARTS }, (_, i) => {
+      const lost = this.heartLostIndex === i;
+      return `<span class="arrows-heart${lost ? ' heart-lost' : ''}" aria-hidden="true">${i < hearts ? '❤️' : '🖤'}</span>`;
+    }).join('');
     return `<span class="arrows-hearts" aria-label="Καρδιές ${hearts} από ${ARROWS_HEARTS}">${icons}</span>`;
   }
 
+  private arrowSvg(board: ArrowsState, arrow: Arrow, interactive: boolean): string {
+    const color = arrowColor(board, arrow);
+    const points = arrow.cells.map(([x, y]) => `${x + 0.5},${y + 0.5}`).join(' ');
+    const [hx, hy] = headCell(arrow);
+    const [dx, dy] = ARROW_DELTA[arrow.dir];
+    const cx = hx + 0.5;
+    const cy = hy + 0.5;
+    const tip = `${cx + dx * 0.44},${cy + dy * 0.44}`;
+    const baseA = `${cx - dx * 0.16 - dy * 0.36},${cy - dy * 0.16 + dx * 0.36}`;
+    const baseB = `${cx - dx * 0.16 + dy * 0.36},${cy - dy * 0.16 - dx * 0.36}`;
+    const classes = [
+      'arrows-arrow',
+      this.exitingId === arrow.id ? 'exiting' : '',
+      this.shakeId === arrow.id ? 'shake' : '',
+      this.hintId === arrow.id ? 'hint' : '',
+      this.blockerIds.has(arrow.id) ? 'blocker' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return `<g class="${classes}" data-arrows-arrow="${arrow.id}"
+        ${interactive ? 'role="button"' : ''} aria-label="Βέλος ${ARROW_DIR_LABEL[arrow.dir]}">
+      <polyline class="arrows-hit" points="${points}" />
+      <polyline class="arrows-body" points="${points}" stroke="${color}" />
+      <polyline class="arrows-shine" points="${points}" />
+      <polygon class="arrows-head" points="${tip} ${baseA} ${baseB}"
+        fill="${color}" stroke="${color}" />
+    </g>`;
+  }
+
+  private confettiHtml(board: ArrowsState): string {
+    if (board.status !== 'won') return '';
+    const pieces = Array.from({ length: 40 }, (_, i) => {
+      const left = (board.seed * (i + 3) * 37) % 100;
+      const delay = ((i * 53) % 70) / 100;
+      const color = ARROW_COLORS[i % ARROW_COLORS.length];
+      const drift = ((i * 29) % 61) - 30;
+      return `<span class="arrows-confetti-piece" style="left:${left}%;background:${color};animation-delay:${delay}s;--drift:${drift}px"></span>`;
+    }).join('');
+    return `<div class="arrows-confetti" aria-hidden="true">${pieces}</div>`;
+  }
+
   private boardHtml(board: ArrowsState, interactive: boolean): string {
-    const byCell = new Map(board.arrows.map((arrow) => [`${arrow.x},${arrow.y}`, arrow]));
-    const cells: string[] = [];
-    for (let y = 0; y < board.size; y++) {
-      for (let x = 0; x < board.size; x++) {
-        const arrow = byCell.get(`${x},${y}`);
-        if (!arrow) {
-          cells.push('<span class="arrows-cell empty" aria-hidden="true"></span>');
-          continue;
-        }
-        const classes = [
-          'arrows-cell',
-          `dir-${arrow.dir}`,
-          this.exitingId === arrow.id ? `exiting exit-${arrow.dir}` : '',
-          this.shakeId === arrow.id ? 'shake' : '',
-          this.hintId === arrow.id ? 'hint' : '',
-        ]
-          .filter(Boolean)
-          .join(' ');
-        cells.push(
-          `<button type="button" class="${classes}" data-arrows-arrow="${arrow.id}"
-            ${interactive ? '' : 'disabled'}
-            aria-label="Βέλος ${ARROW_DIR_LABEL[arrow.dir]}">
-            <span aria-hidden="true">${ARROW_CHAR[arrow.dir]}</span>
-          </button>`,
-        );
+    const size = board.size;
+    const dots: string[] = [];
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        dots.push(`<circle class="arrows-dot" cx="${x + 0.5}" cy="${y + 0.5}" r="0.05" />`);
       }
     }
+    let lane = '';
+    const hinted = board.arrows.find((arrow) => arrow.id === this.hintId);
+    if (hinted) {
+      const cells = laneCells(hinted, size);
+      if (cells.length > 0) {
+        const [hx, hy] = headCell(hinted);
+        const [dx, dy] = ARROW_DELTA[hinted.dir];
+        const x = Math.min(hx + dx, hx + dx * cells.length) + 0.1;
+        const y = Math.min(hy + dy, hy + dy * cells.length) + 0.1;
+        const width = dx !== 0 ? cells.length - 0.2 : 0.8;
+        const height = dy !== 0 ? cells.length - 0.2 : 0.8;
+        lane = `<rect class="arrows-hint-lane" x="${x}" y="${y}" width="${width}" height="${height}" rx="0.4" />`;
+      }
+    }
+    const arrows = board.arrows
+      .map((arrow) => this.arrowSvg(board, arrow, interactive))
+      .join('');
     return `<div class="arrows-stage">
-      <div class="arrows-board" role="group" aria-label="Πλέγμα βελών"
-        style="--size:${board.size};grid-template-columns:repeat(${board.size},1fr)">
-        ${cells.join('')}
+      <div class="arrows-board" role="group" aria-label="Πλέγμα βελών">
+        <svg class="arrows-svg" viewBox="-0.55 -0.55 ${size + 1.1} ${size + 1.1}"
+          data-arrows-interactive="${interactive ? '1' : '0'}"
+          aria-hidden="false">
+          ${dots.join('')}
+          ${lane}
+          ${arrows}
+        </svg>
+        ${this.confettiHtml(board)}
       </div>
     </div>`;
   }
@@ -621,9 +685,12 @@ export class ArrowsGame {
 
   private onClick(event: Event): void {
     const target = event.target as HTMLElement;
-    const arrowButton = target.closest<HTMLElement>('[data-arrows-arrow]');
-    if (arrowButton && !(arrowButton as HTMLButtonElement).disabled) {
-      this.onArrowTap(Number(arrowButton.dataset.arrowsArrow));
+    const arrowEl = target.closest<HTMLElement>('[data-arrows-arrow]');
+    if (arrowEl) {
+      const svg = arrowEl.closest<HTMLElement>('[data-arrows-interactive]');
+      if (svg?.dataset.arrowsInteractive === '1') {
+        this.onArrowTap(Number(arrowEl.dataset.arrowsArrow));
+      }
       return;
     }
     const button = target.closest<HTMLElement>('[data-arrows-action]');
@@ -744,14 +811,35 @@ export class ArrowsGame {
     }, 1800);
   }
 
-  private shake(arrowId: number): void {
+  private shake(arrowId: number, blockerIds: number[], heartLostIndex: number): void {
     this.shakeId = arrowId;
+    this.blockerIds = new Set(blockerIds);
+    this.heartLostIndex = heartLostIndex;
     this.render(true);
+    // Perpendicular shake, sized in grid cells (SVG user units).
+    const el = this.root.querySelector<SVGGElement>(
+      `[data-arrows-arrow="${arrowId}"]`,
+    );
+    if (el && !reducedMotion()) {
+      el.animate(
+        [
+          { transform: 'translate(0px, 0px)' },
+          { transform: 'translate(-0.09px, 0px)' },
+          { transform: 'translate(0.09px, 0px)' },
+          { transform: 'translate(-0.06px, 0px)' },
+          { transform: 'translate(0.04px, 0px)' },
+          { transform: 'translate(0px, 0px)' },
+        ],
+        { duration: 420, easing: 'ease-in-out' },
+      );
+    }
     if (this.shakeTimer !== null) window.clearTimeout(this.shakeTimer);
     this.shakeTimer = window.setTimeout(() => {
       this.shakeId = null;
+      this.blockerIds = new Set();
+      this.heartLostIndex = null;
       this.render(true);
-    }, 450);
+    }, 650);
   }
 
   // ----------------------------------------------------------------- solo
@@ -765,6 +853,8 @@ export class ArrowsGame {
     this.exitingId = null;
     this.shakeId = null;
     this.hintId = null;
+    this.blockerIds = new Set();
+    this.heartLostIndex = null;
     this.stopSoloTimer();
     this.render(true);
   }
@@ -835,8 +925,9 @@ export class ArrowsGame {
   }
 
   /**
-   * Shared tap flow: a free arrow first flies out (animation), then the
-   * engine applies the tap; a blocked arrow shakes and loses a heart.
+   * Shared tap flow: a free arrow first slides out with a fading trail
+   * (animation), then the engine applies the tap; a blocked arrow
+   * shakes, its blockers flash red, and a heart breaks.
    */
   private tapBoard(board: ArrowsState, arrowId: number, after: () => void): void {
     if (board.status !== 'playing') return;
@@ -848,20 +939,69 @@ export class ArrowsGame {
       this.exitingId = arrowId;
       this.deps.play('whoosh');
       this.deps.vibrate(20);
-      this.render(true);
+      this.animateExit(board, arrow);
+      const duration = reducedMotion() ? 60 : EXIT_MS;
       window.setTimeout(() => {
         this.exitingId = null;
         tapArrow(board, arrowId);
         after();
         this.render(true);
-      }, EXIT_MS);
+      }, duration);
       return;
     }
+    const blockers = blockingArrows(arrow, board.arrows, board.size).map((a) => a.id);
+    const heartsBefore = board.hearts;
     tapArrow(board, arrowId);
-    this.deps.play('invalid');
-    this.deps.vibrate(40);
+    this.deps.play('thud');
+    this.deps.vibrate(50);
     after();
-    this.shake(arrowId);
+    this.shake(arrowId, blockers, heartsBefore - 1);
+  }
+
+  /**
+   * Slides the arrow group out of the board in its head direction with
+   * two fading ghost copies trailing behind. Distances are in grid
+   * cells: CSS transforms on SVG children use local user units.
+   */
+  private animateExit(board: ArrowsState, arrow: Arrow): void {
+    const el = this.root.querySelector<SVGGElement>(
+      `[data-arrows-arrow="${arrow.id}"]`,
+    );
+    if (!el || reducedMotion()) return;
+    const [dx, dy] = ARROW_DELTA[arrow.dir];
+    const distance = board.size + arrow.cells.length + 1;
+    const end = `translate(${dx * distance}px, ${dy * distance}px)`;
+    const back = `translate(${-dx * 0.14}px, ${-dy * 0.14}px)`;
+    // Ghost trail: clones that follow with a delay and fade out.
+    const parent = el.parentNode;
+    if (parent) {
+      for (const [delay, opacity] of [
+        [70, 0.35],
+        [140, 0.18],
+      ] as Array<[number, number]>) {
+        const ghost = el.cloneNode(true) as SVGGElement;
+        ghost.removeAttribute('data-arrows-arrow');
+        ghost.classList.add('arrows-ghost');
+        ghost.style.opacity = String(opacity);
+        parent.insertBefore(ghost, el);
+        ghost.animate(
+          [
+            { transform: 'translate(0px, 0px)', opacity },
+            { transform: end, opacity: 0 },
+          ],
+          { duration: EXIT_MS, delay, easing: 'cubic-bezier(0.5, 0, 0.75, 0.45)', fill: 'forwards' },
+        );
+      }
+    }
+    el.classList.add('exiting');
+    el.animate(
+      [
+        { transform: 'translate(0px, 0px)', filter: 'brightness(1.3) drop-shadow(0 0 0.12px rgba(245,179,1,0.9))' },
+        { transform: back, filter: 'brightness(1.18)', offset: 0.16 },
+        { transform: end, filter: 'brightness(1.05)' },
+      ],
+      { duration: EXIT_MS, easing: 'cubic-bezier(0.5, 0, 0.75, 0.45)', fill: 'forwards' },
+    );
   }
 
   // --------------------------------------------------------------- battle
@@ -942,6 +1082,8 @@ export class ArrowsGame {
     this.exitingId = null;
     this.shakeId = null;
     this.hintId = null;
+    this.blockerIds = new Set();
+    this.heartLostIndex = null;
     const profile = this.deps.getProfile();
     if (profile) {
       setActiveArrowsRef({
