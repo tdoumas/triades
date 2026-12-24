@@ -16,6 +16,10 @@ import {
 import { THEMES, getTheme, type ThemeId } from './themes';
 import { loadProgress, saveProgress, type Progress } from './storage';
 import { sounds, vibrate, type SoundEffect } from './audio';
+import { setPendingBattleCode } from './cloud/auth';
+import { normalizeCode } from './cloud/helpers';
+import { CloudUi, type BattleBarState, type BattleSnapshot } from './cloud/ui';
+import type { Battle } from './cloud/types';
 import './style.css';
 
 const app = document.getElementById('app') as HTMLDivElement;
@@ -31,6 +35,27 @@ app.innerHTML = `
         <button id="helpBtn" class="icon-btn" type="button" aria-label="Οδηγίες">?</button>
       </div>
     </header>
+
+    <nav class="cloudbar" aria-label="Προφίλ, βαθμολογία και μάχες">
+      <button id="profileBtn" class="cloud-btn" type="button">👤 Προφίλ</button>
+      <button id="leaderboardBtn" class="cloud-btn" type="button">🏆 Βαθμολογία</button>
+      <button id="battleBtn" class="cloud-btn" type="button">⚔️ Μάχη</button>
+    </nav>
+
+    <div id="battleBar" class="battle-bar" hidden aria-live="polite">
+      <div class="battle-bar-row">
+        <span id="battleOpponentLabel">Αντίπαλος</span>
+        <span id="battleStatusLabel"></span>
+      </div>
+      <div class="battle-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+        aria-valuenow="0" aria-label="Πρόοδος αντιπάλου" id="battleOpponentProgress">
+        <span class="battle-progress-fill" id="battleOpponentFill"></span>
+      </div>
+      <div class="battle-bar-row small">
+        <span id="battleOpponentDetail"></span>
+        <span>Βοηθήματα απενεργοποιημένα</span>
+      </div>
+    </div>
 
     <div class="levelbar">
       <button id="prevLevelBtn" class="nav-btn" type="button" aria-label="Προηγούμενο επίπεδο">‹</button>
@@ -92,6 +117,17 @@ let elapsedMs = 0;
 let timerStartedAt: number | null = null;
 let clearTimer: number | null = null;
 
+/** Non-null while a battle board is on screen. Solo progress, boosters and
+ * level controls are locked; the board is the seeded battle board. */
+interface BattleMode {
+  battleId: string;
+  level: number;
+  totalTiles: number;
+  locked: boolean;
+}
+let battleMode: BattleMode | null = null;
+let applyingCloudProgress = false;
+
 function currentTheme() {
   return getTheme(progress.theme);
 }
@@ -106,8 +142,9 @@ function play(effect: SoundEffect): void {
 }
 
 function persist(): void {
-  progress.currentLevel = state.level;
+  if (!battleMode) progress.currentLevel = state.level;
   saveProgress(progress);
+  if (!applyingCloudProgress) cloudUi?.queueProgressSoon();
 }
 
 function formatTime(ms: number): string {
@@ -118,7 +155,22 @@ function formatTime(ms: number): string {
 }
 
 function currentElapsed(): number {
-  return elapsedMs + (timerStartedAt === null ? 0 : Date.now() - timerStartedAt);
+  // In battles the timer starts at the server-provided starts_at, which may
+  // be slightly in the future during the countdown; clamp at zero.
+  return Math.max(
+    0,
+    elapsedMs + (timerStartedAt === null ? 0 : Date.now() - timerStartedAt),
+  );
+}
+
+function battleSnapshot(): BattleSnapshot {
+  const remaining = state.board.length + state.tray.length;
+  return {
+    score: state.score,
+    moves: state.moves,
+    tilesCleared: battleMode ? Math.max(0, battleMode.totalTiles - remaining) : 0,
+    tilesRemaining: remaining,
+  };
 }
 
 function startTimer(): void {
@@ -196,10 +248,12 @@ function renderBoosters(): void {
   undoBtn.innerHTML = `↩️ Αναίρεση <span class="badge">${state.boosters.undo}</span>`;
   shuffleBtn.innerHTML = `🔀 Ανακάτεμα <span class="badge">${state.boosters.shuffle}</span>`;
   hintBtn.innerHTML = `💡 Υπόδειξη <span class="badge">${state.boosters.hint}</span>`;
+  const boostersLocked = battleMode !== null;
   undoBtn.disabled =
+    boostersLocked ||
     state.boosters.undo <= 0 || state.history.length === 0 || state.status === 'clearing' || state.status === 'won';
-  shuffleBtn.disabled = state.boosters.shuffle <= 0 || state.status !== 'playing';
-  hintBtn.disabled = state.boosters.hint <= 0 || state.status !== 'playing';
+  shuffleBtn.disabled = boostersLocked || state.boosters.shuffle <= 0 || state.status !== 'playing';
+  hintBtn.disabled = boostersLocked || state.boosters.hint <= 0 || state.status !== 'playing';
   undoBtn.setAttribute('aria-label', `Αναίρεση, απομένουν ${state.boosters.undo}`);
   shuffleBtn.setAttribute('aria-label', `Ανακάτεμα, απομένουν ${state.boosters.shuffle}`);
   hintBtn.setAttribute('aria-label', `Υπόδειξη, απομένουν ${state.boosters.hint}`);
@@ -212,8 +266,12 @@ function renderLevelBar(): void {
     options.push(`<option value="${level}"${level === state.level ? ' selected' : ''}>${level}</option>`);
   }
   select.innerHTML = options.join('');
-  $<HTMLButtonElement>('prevLevelBtn').disabled = state.level <= 1;
-  $<HTMLButtonElement>('nextLevelBtn').disabled = state.level >= progress.unlockedLevel;
+  const levelLocked = battleMode !== null;
+  select.disabled = levelLocked;
+  $<HTMLButtonElement>('prevLevelBtn').disabled = levelLocked || state.level <= 1;
+  $<HTMLButtonElement>('nextLevelBtn').disabled =
+    levelLocked || state.level >= progress.unlockedLevel;
+  $<HTMLButtonElement>('restartBtn').disabled = levelLocked;
 }
 
 function renderThemeSelector(): void {
@@ -317,6 +375,7 @@ function showToast(message: string, action?: { label: string; onClick: () => voi
 }
 
 function startLevel(level: number): void {
+  if (battleMode) return; // Level controls are locked during a battle.
   if (clearTimer !== null) window.clearTimeout(clearTimer);
   state = createLevel(level);
   hintTileId = null;
@@ -328,16 +387,86 @@ function startLevel(level: number): void {
   render();
 }
 
+function prepareBattle(battle: Battle): void {
+  if (clearTimer !== null) window.clearTimeout(clearTimer);
+  state = createLevel(battle.level, battle.seed);
+  battleMode = {
+    battleId: battle.id,
+    level: battle.level,
+    totalTiles: state.board.length,
+    locked: true,
+  };
+  hintTileId = null;
+  lastPickedId = null;
+  elapsedMs = 0;
+  // Approximate synchronised start: count from the server starts_at using
+  // the local clock. Device clock skew shifts the effective start by the
+  // skew amount; there is no server-time endpoint in the contract.
+  const startsAtMs = battle.startsAt ? Date.parse(battle.startsAt) : NaN;
+  timerStartedAt = Number.isFinite(startsAtMs) ? startsAtMs : null;
+  hideDialog();
+  render();
+}
+
+function exitBattle(): void {
+  if (!battleMode) return;
+  battleMode = null;
+  setBattleBar(null);
+  state = createLevel(progress.currentLevel);
+  hintTileId = null;
+  lastPickedId = null;
+  elapsedMs = 0;
+  timerStartedAt = null;
+  hideDialog();
+  render();
+}
+
+function setBattleBar(barState: BattleBarState | null): void {
+  const bar = $('battleBar');
+  document.body.classList.toggle('in-battle', barState !== null);
+  if (!barState) {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  $('battleOpponentLabel').textContent = barState.opponentLabel;
+  $('battleStatusLabel').textContent = barState.statusText;
+  const percent = Math.round(barState.opponentRatio * 100);
+  $('battleOpponentFill').style.width = `${percent}%`;
+  $('battleOpponentProgress').setAttribute('aria-valuenow', String(percent));
+  $('battleOpponentDetail').textContent =
+    barState.opponentRemaining === null
+      ? ''
+      : `Μένουν ${barState.opponentRemaining} · Σκορ ${barState.opponentScore ?? 0}`;
+}
+
 function onWin(): void {
   stopTimer();
   play('win');
   vibrate([60, 40, 60, 40, 120], progress.vibration);
+  if (battleMode) {
+    // Battle results are reported to the battle RPCs only; they never
+    // touch solo progress or the solo total score.
+    render();
+    cloudUi?.onBattleGameEnd('won', battleSnapshot());
+    return;
+  }
   const key = String(state.level);
   const previousBest = progress.bestScores[key] ?? 0;
   const isRecord = state.score > previousBest;
   if (isRecord) progress.bestScores[key] = state.score;
+  const previousBestTime = progress.bestTimesMs[key];
+  if (previousBestTime === undefined || elapsedMs < previousBestTime) {
+    progress.bestTimesMs[key] = Math.round(elapsedMs);
+  }
   progress.unlockedLevel = Math.max(progress.unlockedLevel, state.level + 1);
   persist();
+  void cloudUi?.handleSoloWin({
+    level: state.level,
+    score: state.score,
+    elapsedMs: Math.round(elapsedMs),
+    moves: state.moves,
+  });
   render();
   showDialog(
     '🎉 Μπράβο!',
@@ -356,6 +485,10 @@ function onLose(): void {
   play('lose');
   vibrate([120, 60, 180], progress.vibration);
   render();
+  if (battleMode) {
+    cloudUi?.onBattleGameEnd('lost', battleSnapshot());
+    return;
+  }
   const actions: DialogAction[] = [
     { label: '↻ Δοκίμασε ξανά', primary: true, onClick: () => startLevel(state.level) },
   ];
@@ -383,6 +516,7 @@ function onLose(): void {
 boardEl.addEventListener('click', (event) => {
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tile-id]');
   if (!target) return;
+  if (battleMode?.locked) return; // Countdown: board visible, input locked.
   const tileId = Number(target.dataset.tileId);
   const result = selectTile(state, tileId);
   if (result.event.type === 'ignored') {
@@ -398,6 +532,7 @@ boardEl.addEventListener('click', (event) => {
   hintTileId = null;
   lastPickedId = tileId;
   startTimer();
+  if (battleMode) cloudUi?.reportBattleProgress(battleSnapshot());
 
   if (result.event.type === 'match') {
     play('match');
@@ -406,6 +541,9 @@ boardEl.addEventListener('click', (event) => {
     clearTimer = window.setTimeout(() => {
       state = resolveClear(state);
       lastPickedId = null;
+      if (battleMode && state.status === 'playing') {
+        cloudUi?.reportBattleProgress(battleSnapshot());
+      }
       if (state.status === 'won') onWin();
       else if (state.status === 'lost') onLose();
       else render();
@@ -420,6 +558,7 @@ boardEl.addEventListener('click', (event) => {
 });
 
 $<HTMLButtonElement>('undoBtn').addEventListener('click', () => {
+  if (battleMode) return; // Boosters are disabled in battles.
   const before = state;
   state = undo(state);
   if (state === before) {
@@ -433,6 +572,7 @@ $<HTMLButtonElement>('undoBtn').addEventListener('click', () => {
 });
 
 $<HTMLButtonElement>('shuffleBtn').addEventListener('click', () => {
+  if (battleMode) return; // Boosters are disabled in battles.
   const before = state;
   state = shuffleBoard(state, Date.now() % 2147483647);
   if (state === before) {
@@ -449,6 +589,7 @@ $<HTMLButtonElement>('shuffleBtn').addEventListener('click', () => {
 });
 
 $<HTMLButtonElement>('hintBtn').addEventListener('click', () => {
+  if (battleMode) return; // Boosters are disabled in battles.
   const result = useHint(state);
   state = result.state;
   hintTileId = result.tileId;
@@ -510,9 +651,10 @@ function showHelp(): void {
        <li>Ο δίσκος χωράει <strong>7 πλακίδια</strong>. Αν γεμίσει χωρίς τριάδα, χάνεις.</li>
        <li>Καθάρισε όλα τα πλακίδια για να περάσεις στο επόμενο επίπεδο.</li>
        <li>Χρησιμοποίησε <strong>Αναίρεση</strong>, <strong>Ανακάτεμα</strong> και <strong>Υπόδειξη</strong> όταν κολλήσεις.</li>
+       <li>Με <strong>προφίλ</strong> η πρόοδος συγχρονίζεται ανάμεσα σε συσκευές, βλέπεις τη βαθμολογία της οικογένειας και παίζεις <strong>μάχες</strong> στην ίδια πίστα με αντίπαλο (χωρίς βοηθήματα).</li>
        <li>Διάλεξε <strong>θέμα</strong> από τα κουμπιά πάνω από τον πίνακα· η αλλαγή γίνεται αμέσως χωρίς να χάσεις την πρόοδο της πίστας.</li>
      </ul>
-     <p>📴 Μετά την πρώτη φόρτωση, το παιχνίδι παίζεται και <strong>offline</strong>. Η πρόοδός σου αποθηκεύεται μόνο σε αυτή τη συσκευή.</p>
+     <p>📴 Μετά την πρώτη φόρτωση, το παιχνίδι παίζεται και <strong>offline</strong>. Ως επισκέπτης η πρόοδος μένει σε αυτή τη συσκευή· με προφίλ συγχρονίζεται όταν υπάρξει σύνδεση.</p>
      ${isIos ? '<p>📱 Για εγκατάσταση σε iPhone/iPad: πάτα <strong>Κοινή χρήση</strong> στο Safari και μετά <strong>«Προσθήκη στην αφετηρία»</strong>.</p>' : ''}`,
     [{ label: 'Κατάλαβα!', primary: true, onClick: hideDialog }],
   );
@@ -593,3 +735,44 @@ window.setInterval(() => {
 
 applyTheme();
 render();
+
+// --- Cloud profiles / leaderboard / battles ------------------------------
+// A ?battle=CODE share link is stored as a pending battle so it survives
+// the sign-in flow, then removed from the address bar.
+const battleParam = new URLSearchParams(window.location.search).get('battle');
+if (battleParam) {
+  setPendingBattleCode(normalizeCode(battleParam));
+  const url = new URL(window.location.href);
+  url.searchParams.delete('battle');
+  window.history.replaceState(null, '', url.toString());
+}
+
+const cloudUi = new CloudUi({
+  getProgress: () => progress,
+  applyProgress: (merged) => {
+    applyingCloudProgress = true;
+    try {
+      const levelChanged = merged.currentLevel !== state.level;
+      progress = merged;
+      saveProgress(progress);
+      applyTheme();
+      render();
+      if (levelChanged && !battleMode) startLevel(progress.currentLevel);
+    } finally {
+      applyingCloudProgress = false;
+    }
+  },
+  toast: (message) => showToast(message),
+  prepareBattle,
+  setBattleLocked: (locked) => {
+    if (battleMode) {
+      battleMode.locked = locked;
+      if (!locked && timerStartedAt === null) timerStartedAt = Date.now();
+    }
+  },
+  setBattleBar,
+  exitBattle,
+  getBattleSnapshot: () => (battleMode ? battleSnapshot() : null),
+});
+void cloudUi.init();
+window.addEventListener('online', () => void cloudUi.handleOnline());

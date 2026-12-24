@@ -2,3 +2,9 @@ node_modules/
 dist/
 *.local
 .DS_Store
+
+# Local environment files may contain project-specific values.
+# Only the placeholder template is committed.
+.env
+.env.*
+!.env.example

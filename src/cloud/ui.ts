@@ -1,0 +1,1549 @@
+import { defaultProgress, type Progress } from '../storage';
+import {
+  activeBattleRef,
+  cachedProfile,
+  createChildProfile,
+  createFamily,
+  currentProfile,
+  fetchFamilyProfiles,
+  forgetFamilyCode,
+  listProfilesForCode,
+  loginWithPin,
+  pendingBattleCode,
+  regenerateFamilyCode,
+  rememberedFamilyCode,
+  resetChildPin,
+  setActiveBattleRef,
+  setPendingBattleCode,
+  signOut,
+} from './auth';
+import {
+  createBattle,
+  failBattle,
+  fetchBattleState,
+  finishBattle,
+  joinBattle,
+  leaveBattle,
+  rematchBattle,
+  setBattleReady,
+  subscribeBattle,
+  updateBattleProgress,
+} from './battle';
+import { friendlyError, isCloudConfigured } from './client';
+import {
+  AVATARS,
+  battleOutcome,
+  battleProgressRatio,
+  battleShareUrl,
+  bestTimeLevels,
+  countdownSeconds,
+  escapeHtml,
+  formatDuration,
+  isValidDisplayName,
+  isValidPin,
+  leaderboardTotals,
+  meOf,
+  normalizeCode,
+  opponentOf,
+  sanitizeDisplayName,
+} from './helpers';
+import { fetchLeaderboard } from './leaderboard';
+import {
+  claimGuestProgress,
+  guestProgressClaimed,
+  loadGuestSnapshot,
+  loadProfileSnapshot,
+  saveGuestSnapshot,
+  saveProfileSnapshot,
+} from './localProgress';
+import {
+  flushSyncQueue,
+  pendingSyncCount,
+  queueProgressSync,
+  recordSoloWin,
+  syncOnLogin,
+  type SoloWinEvent,
+} from './sync';
+import type { Battle, BattlePlayer, BattleState, LeaderboardRow, Profile } from './types';
+
+export interface BattleSnapshot {
+  score: number;
+  moves: number;
+  tilesCleared: number;
+  tilesRemaining: number;
+}
+
+export interface BattleBarState {
+  opponentLabel: string;
+  opponentRatio: number;
+  opponentRemaining: number | null;
+  opponentScore: number | null;
+  statusText: string;
+}
+
+export interface CloudUiDeps {
+  getProgress(): Progress;
+  /** Applies merged cloud progress locally (theme, level, settings). */
+  applyProgress(progress: Progress): void;
+  toast(message: string): void;
+  /** Creates the seeded battle board and locks solo controls/boosters. */
+  prepareBattle(battle: Battle): void;
+  setBattleLocked(locked: boolean): void;
+  setBattleBar(state: BattleBarState | null): void;
+  /** Restores the solo game after leaving/finishing a battle. */
+  exitBattle(): void;
+  getBattleSnapshot(): BattleSnapshot | null;
+}
+
+const ROLE_LABEL: Record<Profile['role'], string> = {
+  parent: 'Προφίλ γονέα',
+  child: 'Προφίλ παιδιού',
+};
+
+const BATTLE_STATUS_LABEL: Record<Battle['status'], string> = {
+  waiting: 'Αναμονή για παίκτες',
+  countdown: 'Ετοιμάσου…',
+  playing: 'Η μάχη παίζεται',
+  finished: 'Η μάχη τελείωσε',
+  cancelled: 'Η μάχη ακυρώθηκε',
+  expired: 'Η μάχη έληξε',
+};
+
+const PLAYER_STATUS_LABEL: Record<BattlePlayer['status'], string> = {
+  joined: 'Μπήκε',
+  ready: 'Έτοιμος/η',
+  playing: 'Παίζει',
+  finished: 'Τελείωσε',
+  failed: 'Δεν τα κατάφερε',
+  left: 'Έφυγε',
+};
+
+interface BattleSession {
+  battleId: string;
+  state: BattleState | null;
+  unsubscribe: () => void;
+  pollTimer: number;
+  reportTimer: number;
+  countdownTimer: number | null;
+  preparedBattleId: string | null;
+  unlocked: boolean;
+  localEnd: { kind: 'won' | 'lost'; snapshot: BattleSnapshot; sent: boolean } | null;
+  opponentFailedNotified: boolean;
+  lastReportAt: number;
+  reportQueued: boolean;
+  resultShown: boolean;
+}
+
+export class CloudUi {
+  private profile: Profile | null = null;
+  private overlay: HTMLDivElement;
+  private titleEl: HTMLHeadingElement;
+  private bodyEl: HTMLDivElement;
+  private lastOpener: HTMLElement | null = null;
+  private guestTab: 'create' | 'join' = 'join';
+  private joinCode = '';
+  private joinProfiles: Profile[] = [];
+  private selectedJoinProfile: Profile | null = null;
+  private createdFamilyCode = '';
+  private familyProfiles: Profile[] = [];
+  private battleSession: BattleSession | null = null;
+  private battlePanelKey = '';
+  private battlePanelSignature = '';
+  private lastCountdownShown = -1;
+  private syncTimer: number | null = null;
+  private initialized = false;
+
+  constructor(private readonly deps: CloudUiDeps) {
+    this.overlay = document.createElement('div');
+    this.overlay.className = 'overlay cloud-overlay';
+    this.overlay.hidden = true;
+    this.overlay.innerHTML = `
+      <div class="dialog cloud-dialog" role="dialog" aria-modal="true" aria-labelledby="cloudDialogTitle">
+        <button type="button" class="cloud-close" id="cloudCloseBtn" aria-label="Κλείσιμο">✕</button>
+        <h2 id="cloudDialogTitle"></h2>
+        <div id="cloudDialogBody"></div>
+      </div>`;
+    document.body.appendChild(this.overlay);
+    this.titleEl = this.overlay.querySelector('#cloudDialogTitle') as HTMLHeadingElement;
+    this.bodyEl = this.overlay.querySelector('#cloudDialogBody') as HTMLDivElement;
+    (this.overlay.querySelector('#cloudCloseBtn') as HTMLButtonElement).addEventListener(
+      'click',
+      () => this.closeModal(),
+    );
+    this.overlay.addEventListener('click', (event) => {
+      if (event.target === this.overlay) this.closeModal();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !this.overlay.hidden) this.closeModal();
+    });
+  }
+
+  get currentProfile(): Profile | null {
+    return this.profile;
+  }
+
+  get inBattle(): boolean {
+    return this.battleSession !== null;
+  }
+
+  async init(): Promise<void> {
+    this.bindTopButtons();
+    this.updateProfileButton();
+    if (!isCloudConfigured()) {
+      this.initialized = true;
+      return;
+    }
+    // Show the cached profile immediately; verify against the session next.
+    this.profile = cachedProfile();
+    this.updateProfileButton();
+    try {
+      this.profile = await currentProfile();
+    } catch {
+      // Keep the cached profile; cloud calls will report errors in Greek.
+    }
+    this.updateProfileButton();
+    this.initialized = true;
+    if (this.profile) {
+      const snapshot = loadProfileSnapshot(this.profile.id);
+      if (snapshot) this.deps.applyProgress(snapshot);
+    }
+
+    const pending = pendingBattleCode();
+    if (this.profile) {
+      void this.backgroundSync();
+      if (pending) {
+        this.openBattle();
+        void this.joinPendingBattle(pending);
+        return;
+      }
+      const active = activeBattleRef();
+      if (active && active.profileId === this.profile.id) {
+        void this.resumeActiveBattle(active.battleId);
+      }
+    } else if (pending) {
+      this.deps.toast('Συνδέσου με το προφίλ σου για να μπεις στη μάχη.');
+      this.openProfile();
+    }
+  }
+
+  /** Called by the game after local progress changes (settings/level). */
+  queueProgressSoon(): void {
+    if (!this.initialized) return;
+    if (!this.profile) {
+      saveGuestSnapshot(this.deps.getProgress());
+      return;
+    }
+    saveProfileSnapshot(this.profile.id, this.deps.getProgress());
+    queueProgressSync(this.profile, this.deps.getProgress());
+    if (this.syncTimer !== null) window.clearTimeout(this.syncTimer);
+    this.syncTimer = window.setTimeout(() => {
+      this.syncTimer = null;
+      void this.flushQueueQuietly();
+    }, 1500);
+  }
+
+  async handleSoloWin(win: SoloWinEvent): Promise<void> {
+    if (!this.profile) {
+      saveGuestSnapshot(this.deps.getProgress());
+      return;
+    }
+    saveProfileSnapshot(this.profile.id, this.deps.getProgress());
+    try {
+      await recordSoloWin(this.profile, this.deps.getProgress(), win);
+    } catch {
+      // recordSoloWin queues before flushing, so the win is not lost.
+    }
+  }
+
+  async handleOnline(): Promise<void> {
+    if (!this.profile) return;
+    const sent = await this.flushQueueQuietly();
+    if (sent > 0) this.deps.toast('☁️ Η πρόοδός σου συγχρονίστηκε.');
+    if (this.battleSession) void this.refreshBattle();
+  }
+
+  // ------------------------------------------------------------------ top
+
+  private bindTopButtons(): void {
+    document
+      .getElementById('profileBtn')
+      ?.addEventListener('click', () => this.openProfile());
+    document
+      .getElementById('leaderboardBtn')
+      ?.addEventListener('click', () => this.openLeaderboard());
+    document
+      .getElementById('battleBtn')
+      ?.addEventListener('click', () => this.openBattle());
+  }
+
+  private updateProfileButton(): void {
+    const button = document.getElementById('profileBtn');
+    if (!button) return;
+    if (this.profile) {
+      button.textContent = `${this.profile.avatar} ${this.profile.displayName}`;
+      button.setAttribute('aria-label', `Προφίλ: ${this.profile.displayName}`);
+    } else {
+      button.textContent = '👤 Προφίλ';
+      button.setAttribute('aria-label', 'Προφίλ');
+    }
+  }
+
+  // ---------------------------------------------------------------- modal
+
+  private openModal(title: string): void {
+    this.lastOpener = document.activeElement as HTMLElement | null;
+    this.titleEl.textContent = title;
+    this.overlay.hidden = false;
+  }
+
+  private closeModal(): void {
+    this.overlay.hidden = true;
+    this.lastOpener?.focus?.();
+  }
+
+  private get modalOpen(): boolean {
+    return !this.overlay.hidden;
+  }
+
+  private q<T extends HTMLElement>(selector: string): T | null {
+    return this.bodyEl.querySelector<T>(selector);
+  }
+
+  private setBody(html: string, focus = true): void {
+    this.bodyEl.innerHTML = html;
+    if (!focus) return;
+    const focusTarget =
+      this.bodyEl.querySelector<HTMLElement>('[data-autofocus]') ??
+      this.bodyEl.querySelector<HTMLElement>('input, select, button');
+    focusTarget?.focus();
+  }
+
+  private errorHtml(): string {
+    return '<p class="cloud-error" role="alert" aria-live="polite" hidden></p>';
+  }
+
+  private showError(message: string): void {
+    const el = this.q<HTMLParagraphElement>('.cloud-error');
+    if (el) {
+      el.textContent = message;
+      el.hidden = false;
+    } else {
+      this.deps.toast(message);
+    }
+  }
+
+  private async withBusy<T>(
+    button: HTMLButtonElement | null,
+    work: () => Promise<T>,
+  ): Promise<T | undefined> {
+    const original = button?.textContent ?? '';
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Περίμενε…';
+    }
+    try {
+      return await work();
+    } catch (error) {
+      this.showError(friendlyError(error));
+      return undefined;
+    } finally {
+      if (button && button.isConnected) {
+        button.disabled = false;
+        button.textContent = original;
+      }
+    }
+  }
+
+  private avatarPickerHtml(selected: string): string {
+    return `
+      <fieldset class="avatar-picker">
+        <legend>Εικονίδιο</legend>
+        <div class="avatar-grid" role="group" aria-label="Επιλογή εικονιδίου">
+          ${AVATARS.map(
+            (avatar) => `<button type="button" class="avatar-btn${avatar === selected ? ' active' : ''}"
+              data-avatar="${escapeHtml(avatar)}" aria-pressed="${avatar === selected}"
+              aria-label="Εικονίδιο ${escapeHtml(avatar)}">${escapeHtml(avatar)}</button>`,
+          ).join('')}
+        </div>
+        <input type="hidden" name="avatar" value="${escapeHtml(selected)}" />
+      </fieldset>`;
+  }
+
+  private bindAvatarPicker(form: HTMLFormElement): void {
+    const hidden = form.querySelector<HTMLInputElement>('input[name="avatar"]');
+    form.querySelectorAll<HTMLButtonElement>('.avatar-btn').forEach((button) => {
+      button.addEventListener('click', () => {
+        form.querySelectorAll('.avatar-btn').forEach((other) => {
+          other.classList.toggle('active', other === button);
+          other.setAttribute('aria-pressed', String(other === button));
+        });
+        if (hidden) hidden.value = button.dataset.avatar ?? '⭐';
+      });
+    });
+  }
+
+  private async copyText(text: string, successMessage: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      this.deps.toast(successMessage);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand('copy');
+        this.deps.toast(successMessage);
+      } catch {
+        this.deps.toast(`Αντίγραψέ το χειροκίνητα: ${text}`);
+      }
+      area.remove();
+    }
+  }
+
+  // -------------------------------------------------------------- profile
+
+  openProfile(): void {
+    this.openModal('👤 Προφίλ');
+    if (!isCloudConfigured()) {
+      this.setBody(`
+        <p>Τα προφίλ δεν είναι διαθέσιμα αυτή τη στιγμή.</p>
+        <p>Μπορείς να παίζεις κανονικά ως επισκέπτης· η πρόοδος μένει σε αυτή τη συσκευή.</p>
+        <div class="dialog-actions"><button type="button" class="dialog-btn primary" data-close>Εντάξει</button></div>`);
+      this.bindCloseButtons();
+      return;
+    }
+    if (this.createdFamilyCode && this.profile) {
+      this.renderCreatedFamily();
+    } else if (this.profile) {
+      this.renderLoggedInProfile();
+    } else {
+      this.renderGuestProfile();
+    }
+  }
+
+  private bindCloseButtons(): void {
+    this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-close]').forEach((button) => {
+      button.addEventListener('click', () => this.closeModal());
+    });
+  }
+
+  private renderGuestProfile(): void {
+    const pending = pendingBattleCode();
+    const remembered = rememberedFamilyCode();
+    if (!this.joinCode && remembered) this.joinCode = remembered;
+    this.setBody(`
+      ${pending ? `<p class="cloud-note">⚔️ Έχεις πρόσκληση για μάχη με κωδικό <strong>${escapeHtml(pending)}</strong>. Συνδέσου πρώτα και θα μπεις αυτόματα.</p>` : ''}
+      <p>Με προφίλ, η πρόοδος και τα ρεκόρ σου ακολουθούν σε κάθε συσκευή και μπορείς να παίζεις μάχες. Ως επισκέπτης παίζεις offline, μόνο σε αυτή τη συσκευή.</p>
+      <div class="cloud-tabs" role="tablist" aria-label="Σύνδεση ή δημιουργία οικογένειας">
+        <button type="button" role="tab" data-tab="join" aria-selected="${this.guestTab === 'join'}"
+          class="cloud-tab${this.guestTab === 'join' ? ' active' : ''}">Έχω κωδικό οικογένειας</button>
+        <button type="button" role="tab" data-tab="create" aria-selected="${this.guestTab === 'create'}"
+          class="cloud-tab${this.guestTab === 'create' ? ' active' : ''}">Νέα οικογένεια</button>
+      </div>
+      <div id="guestTabBody"></div>
+      ${this.errorHtml()}`);
+    this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((button) => {
+      button.addEventListener('click', () => {
+        this.guestTab = button.dataset.tab === 'create' ? 'create' : 'join';
+        this.selectedJoinProfile = null;
+        this.renderGuestProfile();
+      });
+    });
+    if (this.guestTab === 'create') this.renderCreateFamilyForm();
+    else this.renderJoinFamilyForm();
+  }
+
+  private renderCreateFamilyForm(): void {
+    const container = this.q<HTMLDivElement>('#guestTabBody');
+    if (!container) return;
+    container.innerHTML = `
+      <form id="createFamilyForm" class="cloud-form" novalidate>
+        <label>Το όνομά σου
+          <input name="displayName" type="text" maxlength="24" autocomplete="off"
+            placeholder="π.χ. Μαρία" data-autofocus required />
+        </label>
+        ${this.avatarPickerHtml('🦊')}
+        <label>PIN γονέα (6 ψηφία)
+          <input name="pin" type="password" inputmode="numeric" pattern="[0-9]*"
+            maxlength="6" autocomplete="new-password" required />
+        </label>
+        <label>Ξανά το PIN
+          <input name="pinConfirm" type="password" inputmode="numeric" pattern="[0-9]*"
+            maxlength="6" autocomplete="new-password" required />
+        </label>
+        <p class="cloud-hint">Θα πάρεις έναν κωδικό οικογένειας για να συνδέεις άλλες συσκευές. Το PIN γονέα χρειάζεται για διαχείριση προφίλ.</p>
+        <button type="submit" class="dialog-btn primary cloud-submit">Δημιουργία οικογένειας</button>
+      </form>`;
+    const form = container.querySelector<HTMLFormElement>('#createFamilyForm') as HTMLFormElement;
+    this.bindAvatarPicker(form);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const data = new FormData(form);
+      const displayName = sanitizeDisplayName(String(data.get('displayName') ?? ''));
+      const avatar = String(data.get('avatar') ?? '⭐');
+      const pin = String(data.get('pin') ?? '');
+      const pinConfirm = String(data.get('pinConfirm') ?? '');
+      if (!isValidDisplayName(displayName)) {
+        this.showError('Γράψε ένα όνομα 1–24 χαρακτήρων.');
+        return;
+      }
+      if (!isValidPin(pin, 6)) {
+        this.showError('Το PIN γονέα πρέπει να έχει 6 ψηφία.');
+        return;
+      }
+      if (pin !== pinConfirm) {
+        this.showError('Τα δύο PIN δεν ταιριάζουν.');
+        return;
+      }
+      const submit = form.querySelector<HTMLButtonElement>('.cloud-submit');
+      void this.withBusy(submit, async () => {
+        const result = await createFamily({ displayName, avatar, pin });
+        this.createdFamilyCode = result.familyCode;
+        await this.afterAuth(result.profile);
+        this.renderCreatedFamily();
+      });
+    });
+  }
+
+  private renderJoinFamilyForm(): void {
+    const container = this.q<HTMLDivElement>('#guestTabBody');
+    if (!container) return;
+    if (this.selectedJoinProfile) {
+      const profile = this.selectedJoinProfile;
+      const pinLength = profile.role === 'parent' ? 6 : 4;
+      container.innerHTML = `
+        <form id="pinForm" class="cloud-form" novalidate>
+          <p class="cloud-selected-profile"><span aria-hidden="true">${escapeHtml(profile.avatar)}</span>
+            <strong>${escapeHtml(profile.displayName)}</strong>
+            <span class="cloud-chip">${ROLE_LABEL[profile.role]}</span></p>
+          <label>PIN (${pinLength} ψηφία)
+            <input name="pin" type="password" inputmode="numeric" pattern="[0-9]*"
+              maxlength="${pinLength}" autocomplete="current-password" data-autofocus required />
+          </label>
+          <button type="submit" class="dialog-btn primary cloud-submit">Σύνδεση</button>
+          <button type="button" class="dialog-btn" id="backToProfilesBtn">‹ Άλλο προφίλ</button>
+        </form>`;
+      const form = container.querySelector<HTMLFormElement>('#pinForm') as HTMLFormElement;
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const pin = String(new FormData(form).get('pin') ?? '');
+        if (!isValidPin(pin, pinLength)) {
+          this.showError(`Το PIN πρέπει να έχει ${pinLength} ψηφία.`);
+          return;
+        }
+        const submit = form.querySelector<HTMLButtonElement>('.cloud-submit');
+        void this.withBusy(submit, async () => {
+          const loggedIn = await loginWithPin({
+            familyCode: this.joinCode,
+            profileId: profile.id,
+            pin,
+          });
+          this.selectedJoinProfile = null;
+          await this.afterAuth(loggedIn);
+          this.continueAfterLogin();
+        });
+      });
+      container
+        .querySelector<HTMLButtonElement>('#backToProfilesBtn')
+        ?.addEventListener('click', () => {
+          this.selectedJoinProfile = null;
+          this.renderJoinFamilyForm();
+        });
+      return;
+    }
+
+    container.innerHTML = `
+      <form id="joinCodeForm" class="cloud-form" novalidate>
+        <label>Κωδικός οικογένειας
+          <input name="familyCode" type="text" autocomplete="off" autocapitalize="characters"
+            spellcheck="false" placeholder="π.χ. AB12-CD34" value="${escapeHtml(this.joinCode)}"
+            data-autofocus required />
+        </label>
+        <button type="submit" class="dialog-btn primary cloud-submit">Εμφάνιση προφίλ</button>
+      </form>
+      <div id="joinProfileList" aria-live="polite"></div>`;
+    const form = container.querySelector<HTMLFormElement>('#joinCodeForm') as HTMLFormElement;
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const code = normalizeCode(String(new FormData(form).get('familyCode') ?? ''));
+      if (!code) {
+        this.showError('Γράψε τον κωδικό οικογένειας.');
+        return;
+      }
+      this.joinCode = code;
+      const submit = form.querySelector<HTMLButtonElement>('.cloud-submit');
+      void this.withBusy(submit, async () => {
+        const { profiles } = await listProfilesForCode(code);
+        this.joinProfiles = profiles;
+        this.renderJoinProfileList();
+      });
+    });
+    if (this.joinProfiles.length > 0 && this.joinCode) {
+      this.renderJoinProfileList();
+    } else if (this.joinCode) {
+      // A remembered code: load the profile list right away for switching.
+      void listProfilesForCode(this.joinCode)
+        .then(({ profiles }) => {
+          this.joinProfiles = profiles;
+          if (this.modalOpen && !this.profile) this.renderJoinProfileList();
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  private renderJoinProfileList(): void {
+    const list = this.q<HTMLDivElement>('#joinProfileList');
+    if (!list) return;
+    if (this.joinProfiles.length === 0) {
+      list.innerHTML = '<p class="cloud-hint">Δεν βρέθηκαν προφίλ για αυτόν τον κωδικό.</p>';
+      return;
+    }
+    list.innerHTML = `
+      <p class="cloud-hint">Διάλεξε προφίλ:</p>
+      <div class="profile-list">
+        ${this.joinProfiles
+          .map(
+            (profile) => `<button type="button" class="profile-card" data-profile-id="${escapeHtml(profile.id)}">
+              <span class="profile-avatar" aria-hidden="true">${escapeHtml(profile.avatar)}</span>
+              <span class="profile-name">${escapeHtml(profile.displayName)}</span>
+              <span class="cloud-chip">${ROLE_LABEL[profile.role]}</span>
+            </button>`,
+          )
+          .join('')}
+      </div>`;
+    list.querySelectorAll<HTMLButtonElement>('[data-profile-id]').forEach((button) => {
+      button.addEventListener('click', () => {
+        this.selectedJoinProfile =
+          this.joinProfiles.find((profile) => profile.id === button.dataset.profileId) ?? null;
+        this.renderJoinFamilyForm();
+      });
+    });
+  }
+
+  private renderCreatedFamily(): void {
+    const code = this.createdFamilyCode;
+    this.setBody(`
+      <p>🎉 Η οικογένεια δημιουργήθηκε!</p>
+      <p>Ο κωδικός οικογένειας είναι:</p>
+      <p class="family-code" aria-label="Κωδικός οικογένειας">${escapeHtml(code)}</p>
+      <p class="cloud-hint">Χρησιμοποίησέ τον για να συνδέσεις άλλες συσκευές. Κράτησέ τον κάπου ασφαλή — μαζί με το PIN, δίνει πρόσβαση στα προφίλ.</p>
+      <div class="dialog-actions">
+        <button type="button" class="dialog-btn" id="copyFamilyCodeBtn">📋 Αντιγραφή κωδικού</button>
+        <button type="button" class="dialog-btn primary" id="createdContinueBtn">Συνέχεια</button>
+      </div>
+      ${this.errorHtml()}`);
+    this.q<HTMLButtonElement>('#copyFamilyCodeBtn')?.addEventListener('click', () => {
+      void this.copyText(code, '📋 Ο κωδικός αντιγράφηκε.');
+    });
+    this.q<HTMLButtonElement>('#createdContinueBtn')?.addEventListener('click', () => {
+      this.createdFamilyCode = '';
+      this.continueAfterLogin();
+    });
+  }
+
+  private renderLoggedInProfile(): void {
+    const profile = this.profile as Profile;
+    const remembered = rememberedFamilyCode();
+    const pending = pendingSyncCount(profile.id);
+    const isParent = profile.role === 'parent';
+    this.setBody(`
+      <p class="cloud-selected-profile">
+        <span class="profile-avatar big" aria-hidden="true">${escapeHtml(profile.avatar)}</span>
+        <strong>${escapeHtml(profile.displayName)}</strong>
+        <span class="cloud-chip">${ROLE_LABEL[profile.role]}</span>
+      </p>
+      <p class="cloud-hint" id="syncStatus">${pending > 0
+        ? `☁️ ${pending} αλλαγές περιμένουν συγχρονισμό (θα σταλούν όταν υπάρξει σύνδεση).`
+        : '☁️ Η πρόοδός σου είναι συγχρονισμένη.'}</p>
+      <div class="cloud-actions">
+        <button type="button" class="dialog-btn" id="syncNowBtn">☁️ Συγχρονισμός τώρα</button>
+        <button type="button" class="dialog-btn" id="switchProfileBtn">🔄 Αλλαγή προφίλ</button>
+        <button type="button" class="dialog-btn" id="signOutBtn">Αποσύνδεση</button>
+      </div>
+      <section class="cloud-section" aria-label="Κωδικός οικογένειας">
+        <h3>Κωδικός οικογένειας</h3>
+        ${remembered
+          ? `<p class="family-code small">${escapeHtml(remembered)}</p>
+             <div class="cloud-actions">
+               <button type="button" class="dialog-btn" id="copyFamilyCodeBtn">📋 Αντιγραφή</button>
+               <button type="button" class="dialog-btn" id="forgetCodeBtn">Ξέχνα τον σε αυτή τη συσκευή</button>
+             </div>
+             <p class="cloud-hint">Ο κωδικός θυμάται σε αυτή τη συσκευή για γρήγορη αλλαγή προφίλ. Όποιος έχει τη συσκευή βλέπει τα προφίλ, αλλά χρειάζεται το PIN για σύνδεση.</p>`
+          : `<p class="cloud-hint">Ο κωδικός δεν είναι αποθηκευμένος σε αυτή τη συσκευή.${isParent ? ' Μπορείς να εκδώσεις νέο παρακάτω.' : ' Ζήτησέ τον από προφίλ γονέα.'}</p>`}
+      </section>
+      ${isParent ? this.parentSectionHtml() : '<p class="cloud-hint">Η διαχείριση προφίλ γίνεται από προφίλ γονέα.</p>'}
+      ${this.errorHtml()}`);
+
+    this.q<HTMLButtonElement>('#syncNowBtn')?.addEventListener('click', (event) => {
+      void this.withBusy(event.currentTarget as HTMLButtonElement, async () => {
+        await this.backgroundSync(true);
+        this.renderLoggedInProfile();
+      });
+    });
+    this.q<HTMLButtonElement>('#switchProfileBtn')?.addEventListener('click', () => {
+      void this.switchProfile();
+    });
+    this.q<HTMLButtonElement>('#signOutBtn')?.addEventListener('click', () => {
+      void this.doSignOut();
+    });
+    this.q<HTMLButtonElement>('#copyFamilyCodeBtn')?.addEventListener('click', () => {
+      void this.copyText(remembered, '📋 Ο κωδικός αντιγράφηκε.');
+    });
+    this.q<HTMLButtonElement>('#forgetCodeBtn')?.addEventListener('click', () => {
+      forgetFamilyCode();
+      this.joinCode = '';
+      this.joinProfiles = [];
+      this.renderLoggedInProfile();
+    });
+    if (isParent) this.bindParentSection();
+  }
+
+  private parentSectionHtml(): string {
+    return `
+      <section class="cloud-section" aria-label="Διαχείριση προφίλ">
+        <h3>Διαχείριση προφίλ</h3>
+        <div id="familyProfileList" aria-live="polite"><p class="cloud-hint">Φόρτωση προφίλ…</p></div>
+        <form id="addChildForm" class="cloud-form" novalidate>
+          <h4>Νέο προφίλ παιδιού</h4>
+          <label>Όνομα
+            <input name="displayName" type="text" maxlength="24" autocomplete="off" required />
+          </label>
+          ${this.avatarPickerHtml('🐼')}
+          <label>PIN παιδιού (4 ψηφία)
+            <input name="pin" type="password" inputmode="numeric" pattern="[0-9]*"
+              maxlength="4" autocomplete="new-password" required />
+          </label>
+          <button type="submit" class="dialog-btn primary cloud-submit">Προσθήκη προφίλ</button>
+        </form>
+        <form id="resetPinForm" class="cloud-form" novalidate>
+          <h4>Αλλαγή PIN παιδιού</h4>
+          <label>Προφίλ
+            <select name="profileId" id="resetPinSelect" required></select>
+          </label>
+          <label>Νέο PIN (4 ψηφία)
+            <input name="pin" type="password" inputmode="numeric" pattern="[0-9]*"
+              maxlength="4" autocomplete="new-password" required />
+          </label>
+          <button type="submit" class="dialog-btn cloud-submit">Αλλαγή PIN</button>
+        </form>
+        <div class="cloud-actions">
+          <button type="button" class="dialog-btn danger" id="regenCodeBtn">Νέος κωδικός οικογένειας</button>
+        </div>
+        <p class="cloud-hint">Ο νέος κωδικός ακυρώνει τον παλιό· οι άλλες συσκευές θα χρειαστούν τον νέο για αλλαγή προφίλ.</p>
+      </section>`;
+  }
+
+  private bindParentSection(): void {
+    const profile = this.profile as Profile;
+    void fetchFamilyProfiles(profile.familyId)
+      .then((profiles) => {
+        this.familyProfiles = profiles;
+        if (this.modalOpen && this.profile?.id === profile.id) {
+          this.renderFamilyProfileList();
+        }
+      })
+      .catch((error: unknown) => this.showError(friendlyError(error)));
+
+    const addForm = this.q<HTMLFormElement>('#addChildForm');
+    if (addForm) {
+      this.bindAvatarPicker(addForm);
+      addForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const data = new FormData(addForm);
+        const displayName = sanitizeDisplayName(String(data.get('displayName') ?? ''));
+        const avatar = String(data.get('avatar') ?? '⭐');
+        const pin = String(data.get('pin') ?? '');
+        if (!isValidDisplayName(displayName)) {
+          this.showError('Γράψε ένα όνομα 1–24 χαρακτήρων.');
+          return;
+        }
+        if (!isValidPin(pin, 4)) {
+          this.showError('Το PIN παιδιού πρέπει να έχει 4 ψηφία.');
+          return;
+        }
+        const submit = addForm.querySelector<HTMLButtonElement>('.cloud-submit');
+        void this.withBusy(submit, async () => {
+          const child = await createChildProfile({ displayName, avatar, pin });
+          this.familyProfiles = [...this.familyProfiles, child];
+          addForm.reset();
+          this.renderFamilyProfileList();
+          this.deps.toast(`🎉 Το προφίλ «${child.displayName}» δημιουργήθηκε.`);
+        });
+      });
+    }
+
+    const resetForm = this.q<HTMLFormElement>('#resetPinForm');
+    resetForm?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const data = new FormData(resetForm);
+      const profileId = String(data.get('profileId') ?? '');
+      const pin = String(data.get('pin') ?? '');
+      if (!profileId) {
+        this.showError('Διάλεξε προφίλ.');
+        return;
+      }
+      if (!isValidPin(pin, 4)) {
+        this.showError('Το PIN παιδιού πρέπει να έχει 4 ψηφία.');
+        return;
+      }
+      const submit = resetForm.querySelector<HTMLButtonElement>('.cloud-submit');
+      void this.withBusy(submit, async () => {
+        await resetChildPin(profileId, pin);
+        resetForm.reset();
+        this.deps.toast('🔑 Το PIN άλλαξε.');
+      });
+    });
+
+    this.q<HTMLButtonElement>('#regenCodeBtn')?.addEventListener('click', (event) => {
+      if (!window.confirm('Να εκδοθεί νέος κωδικός οικογένειας; Ο παλιός θα πάψει να ισχύει.')) {
+        return;
+      }
+      void this.withBusy(event.currentTarget as HTMLButtonElement, async () => {
+        const code = await regenerateFamilyCode();
+        this.joinCode = code;
+        this.deps.toast(`🔑 Νέος κωδικός οικογένειας: ${code}`);
+        this.renderLoggedInProfile();
+      });
+    });
+  }
+
+  private renderFamilyProfileList(): void {
+    const list = this.q<HTMLDivElement>('#familyProfileList');
+    if (list) {
+      list.innerHTML = `
+        <div class="profile-list">
+          ${this.familyProfiles
+            .map(
+              (profile) => `<div class="profile-card static">
+                <span class="profile-avatar" aria-hidden="true">${escapeHtml(profile.avatar)}</span>
+                <span class="profile-name">${escapeHtml(profile.displayName)}</span>
+                <span class="cloud-chip">${ROLE_LABEL[profile.role]}</span>
+              </div>`,
+            )
+            .join('')}
+        </div>`;
+    }
+    const select = this.q<HTMLSelectElement>('#resetPinSelect');
+    if (select) {
+      const children = this.familyProfiles.filter((profile) => profile.role === 'child');
+      select.innerHTML = children
+        .map(
+          (profile) =>
+            `<option value="${escapeHtml(profile.id)}">${escapeHtml(profile.avatar)} ${escapeHtml(profile.displayName)}</option>`,
+        )
+        .join('');
+      select.disabled = children.length === 0;
+    }
+  }
+
+  private async switchProfile(): Promise<void> {
+    this.cleanupBattleSession(true);
+    if (this.profile) saveProfileSnapshot(this.profile.id, this.deps.getProgress());
+    await signOut();
+    this.deps.applyProgress(loadGuestSnapshot());
+    this.profile = null;
+    this.familyProfiles = [];
+    this.selectedJoinProfile = null;
+    this.guestTab = 'join';
+    this.joinCode = rememberedFamilyCode();
+    this.joinProfiles = [];
+    this.updateProfileButton();
+    this.renderGuestProfile();
+  }
+
+  private async doSignOut(): Promise<void> {
+    this.cleanupBattleSession(true);
+    if (this.profile) saveProfileSnapshot(this.profile.id, this.deps.getProgress());
+    await signOut();
+    this.deps.applyProgress(loadGuestSnapshot());
+    this.profile = null;
+    this.familyProfiles = [];
+    this.updateProfileButton();
+    this.deps.toast('Αποσυνδέθηκες. Παίζεις ως επισκέπτης.');
+    this.renderGuestProfile();
+  }
+
+  private async afterAuth(profile: Profile): Promise<void> {
+    this.profile = profile;
+    this.updateProfileButton();
+    // Baseline is this profile's own device snapshot. Guest progress is
+    // merged only into the first profile that signs in on this device;
+    // later profiles must not inherit another profile's local progress.
+    const snapshot = loadProfileSnapshot(profile.id);
+    const claimGuest = !snapshot && !guestProgressClaimed();
+    const baseline = snapshot ?? (claimGuest ? this.deps.getProgress() : defaultProgress());
+    try {
+      const result = await syncOnLogin(profile, baseline);
+      this.deps.applyProgress(result.progress);
+      saveProfileSnapshot(profile.id, result.progress);
+      if (claimGuest) claimGuestProgress();
+      if (result.pending > 0) {
+        this.deps.toast('☁️ Μερικές αλλαγές θα συγχρονιστούν όταν υπάρξει σύνδεση.');
+      }
+    } catch (error) {
+      this.deps.applyProgress(baseline);
+      saveProfileSnapshot(profile.id, baseline);
+      this.deps.toast(friendlyError(error));
+    }
+  }
+
+  private continueAfterLogin(): void {
+    const pending = pendingBattleCode();
+    if (pending && this.profile) {
+      this.openBattle();
+      void this.joinPendingBattle(pending);
+      return;
+    }
+    if (this.profile) {
+      this.deps.toast(`👋 Γεια σου, ${this.profile.displayName}!`);
+      this.renderLoggedInProfile();
+    }
+  }
+
+  private async backgroundSync(manual = false): Promise<void> {
+    if (!this.profile) return;
+    try {
+      const baseline =
+        loadProfileSnapshot(this.profile.id) ?? this.deps.getProgress();
+      const result = await syncOnLogin(this.profile, baseline);
+      this.deps.applyProgress(result.progress);
+      saveProfileSnapshot(this.profile.id, result.progress);
+      if (manual) this.deps.toast('☁️ Συγχρονίστηκε!');
+    } catch (error) {
+      if (manual) throw error;
+    }
+  }
+
+  private async flushQueueQuietly(): Promise<number> {
+    if (!this.profile) return 0;
+    try {
+      const { sent } = await flushSyncQueue(this.profile);
+      return sent;
+    } catch {
+      return 0;
+    }
+  }
+
+  // ---------------------------------------------------------- leaderboard
+
+  openLeaderboard(): void {
+    this.openModal('🏆 Βαθμολογία οικογένειας');
+    if (!this.profile) {
+      this.setBody(`
+        <p>Η βαθμολογία είναι ιδιωτική για την οικογένειά σου.</p>
+        <p>Συνδέσου με προφίλ για να δεις συνολικό σκορ, ρεκόρ χρόνου και αποτελέσματα μαχών.</p>
+        <div class="dialog-actions">
+          <button type="button" class="dialog-btn primary" id="leaderboardLoginBtn">👤 Προφίλ</button>
+          <button type="button" class="dialog-btn" data-close>Κλείσιμο</button>
+        </div>`);
+      this.bindCloseButtons();
+      this.q<HTMLButtonElement>('#leaderboardLoginBtn')?.addEventListener('click', () => {
+        this.openProfile();
+      });
+      return;
+    }
+    this.setBody('<p class="cloud-hint" aria-live="polite">Φόρτωση βαθμολογίας…</p>');
+    void fetchLeaderboard()
+      .then((rows) => {
+        if (this.modalOpen) this.renderLeaderboard(rows);
+      })
+      .catch((error: unknown) => {
+        if (!this.modalOpen) return;
+        this.setBody(`
+          <p>${escapeHtml(friendlyError(error))}</p>
+          <div class="dialog-actions">
+            <button type="button" class="dialog-btn primary" id="leaderboardRetryBtn">Δοκίμασε ξανά</button>
+            <button type="button" class="dialog-btn" data-close>Κλείσιμο</button>
+          </div>`);
+        this.bindCloseButtons();
+        this.q<HTMLButtonElement>('#leaderboardRetryBtn')?.addEventListener('click', () => {
+          this.openLeaderboard();
+        });
+      });
+  }
+
+  private renderLeaderboard(rows: LeaderboardRow[]): void {
+    const totals = leaderboardTotals(rows);
+    const medals = ['🥇', '🥈', '🥉'];
+    this.setBody(`
+      <p class="cloud-hint">${totals.profiles} προφίλ · συνολικό σκορ οικογένειας ${totals.totalScore}</p>
+      ${rows.length === 0 ? '<p>Δεν υπάρχουν ακόμα αποτελέσματα. Παίξε ένα επίπεδο για να ξεκινήσεις!</p>' : ''}
+      <ol class="leaderboard-list">
+        ${rows
+          .map((row, index) => {
+            const levels = bestTimeLevels(row);
+            const isMe = this.profile?.id === row.profileId;
+            return `<li class="leaderboard-row${isMe ? ' me' : ''}">
+              <span class="leaderboard-rank" aria-label="Θέση ${index + 1}">${medals[index] ?? index + 1}</span>
+              <span class="profile-avatar" aria-hidden="true">${escapeHtml(row.avatar)}</span>
+              <span class="leaderboard-main">
+                <strong>${escapeHtml(row.displayName)}${isMe ? ' (εσύ)' : ''}</strong>
+                <span class="cloud-hint">Επίπεδο ${row.unlockedLevel} · ⚔️ ${row.battleWins}Ν/${row.battleLosses}Η/${row.battleDraws}Ι</span>
+                ${levels.length > 0
+                  ? `<details class="best-times"><summary>⏱️ Καλύτεροι χρόνοι</summary>
+                       <ul>${levels
+                         .map(
+                           (level) =>
+                             `<li>Επίπεδο ${level}: <strong>${formatDuration(row.bestTimesMs[String(level)])}</strong></li>`,
+                         )
+                         .join('')}</ul>
+                     </details>`
+                  : '<span class="cloud-hint">⏱️ Χωρίς χρόνους ακόμα</span>'}
+              </span>
+              <span class="leaderboard-score">${row.totalScore}</span>
+            </li>`;
+          })
+          .join('')}
+      </ol>
+      <p class="cloud-hint">Το συνολικό σκορ μετρά μόνο solo παιχνίδια· οι μάχες μετρούν χωριστά σε νίκες/ήττες/ισοπαλίες.</p>
+      <div class="dialog-actions">
+        <button type="button" class="dialog-btn" id="leaderboardRefreshBtn">↻ Ανανέωση</button>
+        <button type="button" class="dialog-btn primary" data-close>Κλείσιμο</button>
+      </div>
+      ${this.errorHtml()}`);
+    this.bindCloseButtons();
+    this.q<HTMLButtonElement>('#leaderboardRefreshBtn')?.addEventListener('click', () => {
+      this.openLeaderboard();
+    });
+  }
+
+  // ---------------------------------------------------------------- battle
+
+  openBattle(): void {
+    this.openModal('⚔️ Μάχη');
+    if (!this.profile) {
+      const pending = pendingBattleCode();
+      this.setBody(`
+        <p>Οι μάχες παίζονται με προφίλ, ανάμεσα σε μέλη της ίδιας οικογένειας, στο ίδιο επίπεδο και με την ίδια πίστα.</p>
+        ${pending ? `<p class="cloud-note">Ο κωδικός μάχης <strong>${escapeHtml(pending)}</strong> κρατήθηκε· θα μπεις μόλις συνδεθείς.</p>` : ''}
+        <div class="dialog-actions">
+          <button type="button" class="dialog-btn primary" id="battleLoginBtn">👤 Προφίλ</button>
+          <button type="button" class="dialog-btn" data-close>Κλείσιμο</button>
+        </div>`);
+      this.bindCloseButtons();
+      this.q<HTMLButtonElement>('#battleLoginBtn')?.addEventListener('click', () => {
+        this.openProfile();
+      });
+      return;
+    }
+    if (this.battleSession) {
+      this.battlePanelSignature = '';
+      if (this.battleSession.state) this.renderBattlePanel();
+      else this.setBody('<p class="cloud-hint" aria-live="polite">Φόρτωση μάχης…</p>');
+      return;
+    }
+    this.renderBattleMenu();
+  }
+
+  private renderBattleMenu(): void {
+    const currentLevel = Math.min(30, Math.max(1, this.deps.getProgress().currentLevel));
+    const pending = pendingBattleCode();
+    const active = activeBattleRef();
+    const levelOptions = Array.from({ length: 30 }, (_, i) => i + 1)
+      .map(
+        (level) =>
+          `<option value="${level}"${level === currentLevel ? ' selected' : ''}>Επίπεδο ${level}</option>`,
+      )
+      .join('');
+    this.setBody(`
+      <p>Δύο παίκτες, ίδια πίστα, ποιος θα τελειώσει πρώτος! Στις μάχες τα βοηθήματα είναι απενεργοποιημένα και το σκορ δεν προστίθεται στο solo σύνολο.</p>
+      ${active && this.profile && active.profileId === this.profile.id
+        ? `<div class="cloud-actions"><button type="button" class="dialog-btn primary" id="resumeBattleBtn">↩️ Συνέχεια μάχης ${escapeHtml(active.code)}</button></div>`
+        : ''}
+      <form id="createBattleForm" class="cloud-form" novalidate>
+        <h3>Νέα μάχη</h3>
+        <label>Επίπεδο
+          <select name="level">${levelOptions}</select>
+        </label>
+        <button type="submit" class="dialog-btn primary cloud-submit">⚔️ Δημιουργία μάχης</button>
+      </form>
+      <form id="joinBattleForm" class="cloud-form" novalidate>
+        <h3>Μπες σε μάχη</h3>
+        <label>Κωδικός μάχης
+          <input name="code" type="text" autocomplete="off" autocapitalize="characters"
+            spellcheck="false" placeholder="π.χ. K7X2" value="${escapeHtml(pending)}" required />
+        </label>
+        <button type="submit" class="dialog-btn cloud-submit">Μπες στη μάχη</button>
+      </form>
+      ${this.errorHtml()}`);
+
+    this.q<HTMLButtonElement>('#resumeBattleBtn')?.addEventListener('click', (event) => {
+      if (active) {
+        void this.withBusy(event.currentTarget as HTMLButtonElement, async () => {
+          await this.resumeActiveBattle(active.battleId, true);
+        });
+      }
+    });
+
+    const createForm = this.q<HTMLFormElement>('#createBattleForm') as HTMLFormElement;
+    createForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const level = Number(new FormData(createForm).get('level') ?? currentLevel);
+      const submit = createForm.querySelector<HTMLButtonElement>('.cloud-submit');
+      void this.withBusy(submit, async () => {
+        const battle = await createBattle(level);
+        await this.enterBattle(battle.id);
+      });
+    });
+
+    const joinForm = this.q<HTMLFormElement>('#joinBattleForm') as HTMLFormElement;
+    joinForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const code = normalizeCode(String(new FormData(joinForm).get('code') ?? ''));
+      if (!code) {
+        this.showError('Γράψε τον κωδικό μάχης.');
+        return;
+      }
+      const submit = joinForm.querySelector<HTMLButtonElement>('.cloud-submit');
+      void this.withBusy(submit, async () => {
+        await this.joinBattleByCode(code);
+      });
+    });
+  }
+
+  private async joinPendingBattle(code: string): Promise<void> {
+    try {
+      await this.joinBattleByCode(code);
+    } catch (error) {
+      this.showError(friendlyError(error));
+    }
+  }
+
+  private async joinBattleByCode(code: string): Promise<void> {
+    const battle = await joinBattle(code);
+    setPendingBattleCode(null);
+    await this.enterBattle(battle.id);
+  }
+
+  private async resumeActiveBattle(battleId: string, explicit = false): Promise<void> {
+    try {
+      const state = await fetchBattleState(battleId, this.profile?.familyId);
+      if (!state || ['finished', 'cancelled', 'expired'].includes(state.battle.status)) {
+        setActiveBattleRef(null);
+        if (explicit && this.modalOpen) this.renderBattleMenu();
+        return;
+      }
+      this.openModal('⚔️ Μάχη');
+      await this.enterBattle(battleId);
+      this.deps.toast('↩️ Συνεχίζεις τη μάχη σου.');
+    } catch {
+      if (explicit) this.showError('Δεν ήταν δυνατή η επανασύνδεση στη μάχη.');
+    }
+  }
+
+  private async enterBattle(battleId: string): Promise<void> {
+    this.cleanupBattleSession(false);
+    const session: BattleSession = {
+      battleId,
+      state: null,
+      unsubscribe: subscribeBattle(battleId, () => void this.refreshBattle()),
+      pollTimer: window.setInterval(() => void this.refreshBattle(), 2500),
+      reportTimer: window.setInterval(() => {
+        const snapshot = this.deps.getBattleSnapshot();
+        if (snapshot) this.reportBattleProgress(snapshot);
+      }, 5000),
+      countdownTimer: null,
+      preparedBattleId: null,
+      unlocked: false,
+      localEnd: null,
+      opponentFailedNotified: false,
+      lastReportAt: 0,
+      reportQueued: false,
+      resultShown: false,
+    };
+    this.battleSession = session;
+    if (this.profile) {
+      setActiveBattleRef({ battleId, code: '', profileId: this.profile.id });
+    }
+    this.setBody('<p class="cloud-hint" aria-live="polite">Φόρτωση μάχης…</p>');
+    await this.refreshBattle();
+  }
+
+  private cleanupBattleSession(exitToSolo: boolean): void {
+    const session = this.battleSession;
+    if (!session) return;
+    session.unsubscribe();
+    window.clearInterval(session.pollTimer);
+    window.clearInterval(session.reportTimer);
+    if (session.countdownTimer !== null) window.clearInterval(session.countdownTimer);
+    this.battleSession = null;
+    this.deps.setBattleBar(null);
+    if (exitToSolo) this.deps.exitBattle();
+  }
+
+  private async refreshBattle(): Promise<void> {
+    const session = this.battleSession;
+    if (!session || !this.profile) return;
+    let state: BattleState | null;
+    try {
+      state = await fetchBattleState(session.battleId, this.profile.familyId);
+    } catch {
+      return; // Polling/realtime will retry; keep the last known state.
+    }
+    if (this.battleSession !== session) return;
+    if (!state) {
+      setActiveBattleRef(null);
+      this.cleanupBattleSession(true);
+      this.deps.toast('Η μάχη δεν βρέθηκε.');
+      if (this.modalOpen) this.renderBattleMenu();
+      return;
+    }
+    session.state = state;
+    setActiveBattleRef({
+      battleId: state.battle.id,
+      code: state.battle.code,
+      profileId: this.profile.id,
+    });
+    this.handleBattleState(state);
+  }
+
+  private handleBattleState(state: BattleState): void {
+    const session = this.battleSession;
+    const profile = this.profile;
+    if (!session || !profile) return;
+    const { battle, players } = state;
+    const me = meOf(players, profile.id);
+    const opponent = opponentOf(players, profile.id);
+
+    if (battle.status === 'cancelled' || battle.status === 'expired') {
+      setActiveBattleRef(null);
+      this.cleanupBattleSession(true);
+      this.deps.toast(
+        battle.status === 'expired' ? 'Η μάχη έληξε.' : 'Η μάχη ακυρώθηκε.',
+      );
+      if (this.modalOpen) this.renderBattleMenu();
+      return;
+    }
+
+    // Prepare the seeded board as soon as the countdown/playing begins so
+    // both players see the identical board.
+    if (
+      (battle.status === 'countdown' || battle.status === 'playing') &&
+      session.preparedBattleId !== battle.id
+    ) {
+      session.preparedBattleId = battle.id;
+      this.deps.prepareBattle(battle);
+    }
+
+    if (battle.status === 'countdown') {
+      this.deps.setBattleLocked(true);
+      this.startCountdownTicker();
+    } else if (battle.status === 'playing' && !session.unlocked && !session.localEnd) {
+      const remaining = countdownSeconds(battle.startsAt, Date.now());
+      if (remaining === null || remaining <= 0) {
+        session.unlocked = true;
+        this.deps.setBattleLocked(false);
+        if (this.modalOpen) this.closeModal();
+        this.deps.toast('⚔️ Ξεκίνα!');
+      } else {
+        this.deps.setBattleLocked(true);
+        this.startCountdownTicker();
+      }
+    }
+
+    if (
+      opponent?.status === 'failed' &&
+      me?.status !== 'finished' &&
+      me?.status !== 'failed' &&
+      !session.opponentFailedNotified &&
+      battle.status === 'playing'
+    ) {
+      session.opponentFailedNotified = true;
+      this.deps.toast('💪 Ο αντίπαλος δεν τα κατάφερε — συνέχισε μέχρι να τελειώσεις!');
+    }
+
+    // Retry sending our finish/fail if the first attempt hit a network error.
+    if (session.localEnd && !session.localEnd.sent) {
+      void this.sendLocalEnd();
+    }
+
+    this.updateBattleBar(state);
+
+    if (battle.status === 'finished') {
+      if (session.localEnd) session.localEnd.sent = true;
+      setActiveBattleRef(null);
+      if (!session.resultShown) {
+        session.resultShown = true;
+        this.openModal('⚔️ Αποτέλεσμα μάχης');
+      }
+      if (this.modalOpen) this.renderBattlePanel();
+      return;
+    }
+
+    if (this.modalOpen) this.renderBattlePanel();
+  }
+
+  private startCountdownTicker(): void {
+    const session = this.battleSession;
+    if (!session || session.countdownTimer !== null) return;
+    const tick = () => {
+      const current = this.battleSession;
+      if (!current?.state) return;
+      const remaining = countdownSeconds(current.state.battle.startsAt, Date.now());
+      if (remaining !== null && remaining <= 0) {
+        if (current.countdownTimer !== null) {
+          window.clearInterval(current.countdownTimer);
+          current.countdownTimer = null;
+        }
+        void this.refreshBattle();
+        // Unlock locally right away; the server state catches up on poll.
+        if (!current.unlocked && !current.localEnd) {
+          current.unlocked = true;
+          this.deps.setBattleLocked(false);
+          if (this.modalOpen) this.closeModal();
+          this.deps.toast('⚔️ Ξεκίνα!');
+        }
+        return;
+      }
+      const shown = remaining !== null ? Math.ceil(remaining) : -1;
+      if (shown !== this.lastCountdownShown) {
+        this.lastCountdownShown = shown;
+        if (this.modalOpen) this.renderBattlePanel();
+      }
+      if (current.state) this.updateBattleBar(current.state);
+    };
+    session.countdownTimer = window.setInterval(tick, 250);
+    tick();
+  }
+
+  private updateBattleBar(state: BattleState): void {
+    const profile = this.profile;
+    if (!profile) return;
+    const opponent = opponentOf(state.players, profile.id);
+    const remaining = countdownSeconds(state.battle.startsAt, Date.now());
+    let statusText = BATTLE_STATUS_LABEL[state.battle.status];
+    if (state.battle.status === 'countdown' && remaining !== null && remaining > 0) {
+      statusText = `Ξεκινά σε ${Math.ceil(remaining)}…`;
+    } else if (opponent?.status === 'failed') {
+      statusText = 'Ο αντίπαλος δεν τα κατάφερε — συνέχισε!';
+    } else if (opponent?.status === 'finished') {
+      statusText = 'Ο αντίπαλος τελείωσε!';
+    }
+    this.deps.setBattleBar({
+      opponentLabel: opponent
+        ? `${opponent.avatar ?? '⭐'} ${opponent.displayName ?? 'Αντίπαλος'}`
+        : 'Αναμονή αντιπάλου…',
+      opponentRatio: battleProgressRatio(opponent),
+      opponentRemaining: opponent ? opponent.tilesRemaining : null,
+      opponentScore: opponent ? opponent.score : null,
+      statusText,
+    });
+  }
+
+  /** Called by the game after every move/clear; throttled with trailing send. */
+  reportBattleProgress(snapshot: BattleSnapshot): void {
+    const session = this.battleSession;
+    if (!session?.state || session.state.battle.status !== 'playing' || session.localEnd) {
+      return;
+    }
+    const now = Date.now();
+    const send = () => {
+      session.lastReportAt = Date.now();
+      session.reportQueued = false;
+      void updateBattleProgress(session.battleId, snapshot).catch(() => undefined);
+    };
+    if (now - session.lastReportAt >= 1200) {
+      send();
+    } else if (!session.reportQueued) {
+      session.reportQueued = true;
+      window.setTimeout(() => {
+        if (this.battleSession === session && !session.localEnd) {
+          const latest = this.deps.getBattleSnapshot() ?? snapshot;
+          session.lastReportAt = Date.now();
+          session.reportQueued = false;
+          void updateBattleProgress(session.battleId, latest).catch(() => undefined);
+        }
+      }, 1200 - (now - session.lastReportAt));
+    }
+  }
+
+  /** Called by the game when the local board is won or lost. */
+  onBattleGameEnd(kind: 'won' | 'lost', snapshot: BattleSnapshot): void {
+    const session = this.battleSession;
+    if (!session || session.localEnd) return;
+    session.localEnd = { kind, snapshot, sent: false };
+    this.deps.setBattleLocked(true);
+    void this.sendLocalEnd().then(() => this.refreshBattle());
+    this.openModal('⚔️ Μάχη');
+    if (session.state) this.renderBattlePanel();
+  }
+
+  private async sendLocalEnd(): Promise<void> {
+    const session = this.battleSession;
+    if (!session?.localEnd || session.localEnd.sent) return;
+    const { kind, snapshot } = session.localEnd;
+    try {
+      if (kind === 'won') {
+        await finishBattle(session.battleId, snapshot);
+      } else {
+        await failBattle(session.battleId, snapshot);
+      }
+      session.localEnd.sent = true;
+    } catch {
+      // Retried on the next poll via handleBattleState.
+    }
+  }
+
+  private playerRowHtml(player: BattlePlayer, isMe: boolean): string {
+    const ratio = Math.round(battleProgressRatio(player) * 100);
+    return `<li class="battle-player${isMe ? ' me' : ''}">
+      <span class="profile-avatar" aria-hidden="true">${escapeHtml(player.avatar ?? '⭐')}</span>
+      <span class="battle-player-main">
+        <strong>${escapeHtml(player.displayName ?? 'Προφίλ')}${isMe ? ' (εσύ)' : ''}</strong>
+        <span class="cloud-hint">${PLAYER_STATUS_LABEL[player.status]}${player.ready && player.status === 'joined' ? ' · Έτοιμος/η' : ''}</span>
+        <span class="battle-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+          aria-valuenow="${ratio}" aria-label="Πρόοδος ${escapeHtml(player.displayName ?? 'παίκτη')}">
+          <span class="battle-progress-fill" style="width:${ratio}%"></span>
+        </span>
+        <span class="cloud-hint">Μένουν ${player.tilesRemaining} · Σκορ ${player.score} · Κινήσεις ${player.moves}${player.elapsedMs !== null ? ` · Χρόνος ${formatDuration(player.elapsedMs)}` : ''}</span>
+      </span>
+    </li>`;
+  }
+
+  private renderBattlePanel(): void {
+    const session = this.battleSession;
+    const profile = this.profile;
+    if (!session?.state || !profile) return;
+    const { battle, players } = session.state;
+    const me = meOf(players, profile.id);
+    const opponent = opponentOf(players, profile.id);
+    const remaining = countdownSeconds(battle.startsAt, Date.now());
+    // Skip re-rendering identical panels on every poll so focus and button
+    // states are not disturbed; only meaningful changes redraw.
+    const signature = JSON.stringify([
+      battle.id,
+      battle.status,
+      battle.winnerProfileId,
+      session.localEnd?.kind ?? '',
+      battle.status === 'countdown' && remaining !== null ? Math.ceil(remaining) : 0,
+      players.map((player) => [
+        player.profileId,
+        player.ready,
+        player.status,
+        player.tilesCleared,
+        player.tilesRemaining,
+        player.score,
+        player.moves,
+        player.elapsedMs,
+      ]),
+    ]);
+    if (signature === this.battlePanelSignature) return;
+    this.battlePanelSignature = signature;
+    const shareUrl = battleShareUrl(window.location.href, battle.code);
+
+    let headline = '';
+    let actions = '';
+    if (battle.status === 'waiting') {
+      headline = opponent
+        ? '<p>Πατήστε και οι δύο <strong>Έτοιμος</strong> για να ξεκινήσει η αντίστροφη μέτρηση.</p>'
+        : '<p>Περιμένουμε δεύτερο παίκτη. Μοιράσου τον κωδικό ή τον σύνδεσμο:</p>';
+      actions = `
+        <p class="family-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
+        <div class="cloud-actions">
+          <button type="button" class="dialog-btn" id="copyBattleCodeBtn">📋 Κωδικός</button>
+          <button type="button" class="dialog-btn" id="shareBattleBtn">🔗 Σύνδεσμος πρόσκλησης</button>
+        </div>
+        <div class="dialog-actions">
+          <button type="button" class="dialog-btn primary" id="readyBtn" ${!opponent ? 'disabled' : ''}>
+            ${me?.ready ? '⏳ Περιμένω τον αντίπαλο…' : '✅ Έτοιμος!'}
+          </button>
+          <button type="button" class="dialog-btn" id="leaveBattleBtn">Ακύρωση μάχης</button>
+        </div>`;
+    } else if (battle.status === 'countdown' || (battle.status === 'playing' && remaining !== null && remaining > 0 && !session.unlocked)) {
+      headline = `<p class="battle-countdown" aria-live="assertive">${remaining !== null && remaining > 0 ? Math.ceil(remaining) : '…'}</p>
+        <p>Ίδια πίστα και για τους δύο. Καλή τύχη!</p>`;
+      actions = `<div class="dialog-actions">
+          <button type="button" class="dialog-btn" id="leaveBattleBtn">Αποχώρηση</button>
+        </div>`;
+    } else if (battle.status === 'playing') {
+      if (session.localEnd?.kind === 'won') {
+        headline = '<p>🎉 Τελείωσες! Περιμένουμε να τελειώσει και ο αντίπαλος για το τελικό αποτέλεσμα.</p>';
+      } else if (session.localEnd?.kind === 'lost') {
+        headline = '<p>😢 Ο δίσκος γέμισε. Περιμένουμε τον αντίπαλο — αν δεν τα καταφέρει ούτε αυτός, είναι ισοπαλία.</p>';
+      } else if (opponent?.status === 'failed') {
+        headline = '<p>💪 Ο αντίπαλος δεν τα κατάφερε. Τελείωσε την πίστα για να κερδίσεις!</p>';
+      } else {
+        headline = '<p>Η μάχη παίζεται!</p>';
+      }
+      actions = `<div class="dialog-actions">
+          ${session.localEnd ? '' : '<button type="button" class="dialog-btn primary" data-close>Συνέχεια παιχνιδιού</button>'}
+          <button type="button" class="dialog-btn" id="leaveBattleBtn">Παραίτηση</button>
+        </div>`;
+    } else if (battle.status === 'finished') {
+      const outcome = battleOutcome(battle, players, profile.id);
+      headline =
+        outcome === 'win'
+          ? '<p class="battle-result">🏆 Κέρδισες!</p>'
+          : outcome === 'loss'
+            ? '<p class="battle-result">😢 Έχασες αυτή τη φορά.</p>'
+            : '<p class="battle-result">🤝 Ισοπαλία!</p>';
+      actions = `<div class="dialog-actions">
+          <button type="button" class="dialog-btn primary" id="rematchBtn">🔁 Ρεβάνς</button>
+          <button type="button" class="dialog-btn" id="closeBattleBtn">Κλείσιμο</button>
+        </div>`;
+    }
+
+    const panelKey = `${battle.id}:${battle.status}:${session.localEnd?.kind ?? ''}`;
+    const focusPanel = panelKey !== this.battlePanelKey;
+    this.battlePanelKey = panelKey;
+    this.setBody(`
+      <p class="cloud-hint">Επίπεδο ${battle.level} · Κωδικός ${escapeHtml(battle.code)} · ${BATTLE_STATUS_LABEL[battle.status]}</p>
+      ${headline}
+      <ul class="battle-players">
+        ${players.map((player) => this.playerRowHtml(player, player.profileId === profile.id)).join('')}
+        ${players.length < 2 ? '<li class="battle-player empty"><span class="profile-avatar" aria-hidden="true">❓</span><span class="battle-player-main"><strong>Αναμονή παίκτη…</strong></span></li>' : ''}
+      </ul>
+      <p class="cloud-hint">Το σκορ της μάχης δεν προστίθεται στο solo σύνολο· μετρά μόνο σε νίκες/ήττες/ισοπαλίες.</p>
+      ${actions}
+      ${this.errorHtml()}`, focusPanel);
+    this.bindCloseButtons();
+
+    this.q<HTMLButtonElement>('#copyBattleCodeBtn')?.addEventListener('click', () => {
+      void this.copyText(battle.code, '📋 Ο κωδικός μάχης αντιγράφηκε.');
+    });
+    this.q<HTMLButtonElement>('#shareBattleBtn')?.addEventListener('click', () => {
+      const shareData = {
+        title: 'Τριάδες — Μάχη',
+        text: `Μπες στη μάχη μου στις Τριάδες! Κωδικός: ${battle.code}`,
+        url: shareUrl,
+      };
+      if (navigator.share) {
+        void navigator.share(shareData).catch(() => undefined);
+      } else {
+        void this.copyText(shareUrl, '🔗 Ο σύνδεσμος αντιγράφηκε.');
+      }
+    });
+    this.q<HTMLButtonElement>('#readyBtn')?.addEventListener('click', (event) => {
+      void this.withBusy(event.currentTarget as HTMLButtonElement, async () => {
+        await setBattleReady(battle.id, !(me?.ready ?? false));
+        await this.refreshBattle();
+      });
+    });
+    this.q<HTMLButtonElement>('#leaveBattleBtn')?.addEventListener('click', (event) => {
+      void this.withBusy(event.currentTarget as HTMLButtonElement, async () => {
+        try {
+          await leaveBattle(battle.id);
+        } catch {
+          // Leaving locally regardless; the server expires stale battles.
+        }
+        setActiveBattleRef(null);
+        this.cleanupBattleSession(true);
+        this.renderBattleMenu();
+      });
+    });
+    this.q<HTMLButtonElement>('#rematchBtn')?.addEventListener('click', (event) => {
+      void this.withBusy(event.currentTarget as HTMLButtonElement, async () => {
+        const next = await rematchBattle(battle.id);
+        this.cleanupBattleSession(true);
+        await this.enterBattle(next.id);
+      });
+    });
+    this.q<HTMLButtonElement>('#closeBattleBtn')?.addEventListener('click', () => {
+      this.cleanupBattleSession(true);
+      this.closeModal();
+    });
+  }
+}

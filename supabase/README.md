@@ -1,0 +1,166 @@
+# Supabase backend
+
+Backend for family profiles, cross-device progress, the family
+leaderboard and two-player battles. The frontend talks to Postgres
+through PostgREST/Realtime with the publishable key and a profile
+session, and to the `family-auth` Edge Function for sign-in flows.
+No secret keys belong in this repository or in the frontend.
+
+## Layout
+
+- `migrations/20261224170000_triades_backend.sql` — schema, RLS,
+  battle/leaderboard/health RPCs, Realtime publication.
+- `functions/family-auth/index.ts` — Edge Function, no external
+  imports (REST + WebCrypto only).
+- `config.toml` — sets `verify_jwt = false` for `family-auth`.
+
+## Deployment notes
+
+- Apply the migration to a fresh project. It seeds a random internal
+  pepper (`internal_secrets`, service-role only) and is safe to re-run:
+  the pepper and existing data are preserved.
+- Deploy `family-auth` with **JWT verification disabled**
+  (`verify_jwt = false`): `create_family`, `list_profiles` and `login`
+  run before a session exists. The function does its own checks;
+  parent-only actions validate the Bearer token and the profile role.
+- The function reads `SUPABASE_URL` and either the new
+  `SUPABASE_PUBLISHABLE_KEYS` / `SUPABASE_SECRET_KEYS` dictionaries or
+  the legacy `SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` from the
+  platform environment. Publishable/secret keys are sent only in the
+  `apikey` header; legacy JWT keys also go in `Authorization`.
+- No `progress` row is created at profile creation. The client creates
+  it on first sign-in, so it can tell a brand-new profile (upload local
+  guest progress/settings) from one with existing cloud progress.
+- Keep-alive: call the `health_check` RPC with the publishable key
+  (for example from a scheduled job). It performs a real database
+  write, throttled to at most one update per hour, and returns
+  `{ ok, checked_at, check_count, throttled }`.
+
+## Auth model
+
+- A family has a human-readable code `XXXX-XXXX-XXXX` (unambiguous
+  alphabet, no `0/1/I/L/O`). Only an HMAC hash is stored; the plain
+  code is returned once at creation/regeneration. Input is normalized
+  (uppercase, spaces/hyphens removed).
+- Each profile has a synthetic auth user
+  `<profile-uuid>@triades.example.com`. Its password is derived via
+  HMAC-SHA256 from the pepper, family id, profile id and PIN
+  (parent PIN: 6 digits, child PIN: 4 digits). PINs are never stored.
+- Avatars are restricted to a fixed emoji allowlist (enforced in both
+  the Edge Function and a database check constraint):
+  🙂 😀 🦊 🐼 🦁 🐸 🦉 🐢 🚀 ⭐ 🌈 ⚽ 🎨 🎵 🍀 🔥
+- `list_profiles`/`login`/`create_family` are rate-limited via hashed
+  identifiers in `login_attempts`. Login failures return one generic
+  error so profile existence is not revealed beyond family-code
+  possession.
+
+### Edge Function contract
+
+`POST /functions/v1/family-auth` with JSON `{ action, ... }`.
+Responses: `{ ok: true, data }` or
+`{ ok: false, error: { code, message } }` (Greek messages).
+CORS allows `https://tdoumas.github.io` and
+`http://localhost` / `http://127.0.0.1` on any port.
+
+| action | auth | request | data |
+| --- | --- | --- | --- |
+| `create_family` | — | `display_name`, `avatar?`, `pin` (6) | `family_code`, `family{id}`, `profile`, `session` |
+| `list_profiles` | — | `family_code` | `family{id}`, `profiles[]` |
+| `login` | — | `family_code`, `profile_id`, `pin` | `family{id}`, `profile`, `session` |
+| `create_profile` | parent | `display_name`, `avatar?`, `pin`, `role?` (`child` default, `parent` allowed) | `profile` |
+| `reset_pin` | parent | `profile_id`, `pin` (length by target role) | `profile_id`, `reset` |
+| `regenerate_family_code` | parent | — | `family{id}`, `family_code` |
+
+`profile` is `{ id, family_id, role, display_name, avatar, created_at,
+updated_at }`. `session` is `{ access_token, refresh_token, expires_in,
+expires_at, token_type }`, ready for `supabase.auth.setSession(...)`.
+Display names are 1–24 characters. A family may have up to 12 profiles.
+Resetting a PIN or regenerating the family code does not revoke
+already-issued sessions.
+
+## Tables and client access (RLS)
+
+Reads are restricted to the caller's family. `families` exposes only
+`id, created_at, updated_at` to clients (select explicit columns, not
+`*`); `family_code_hash` is never client-readable. Internal tables
+(`internal_secrets`, `login_attempts`, `health_check`) have no client
+grants or policies.
+
+- `profiles(id, family_id, auth_user_id, role, display_name, avatar,
+  created_at, updated_at)` — family read; own `display_name`/`avatar`
+  update only (column grant + guard trigger locking
+  role/family/auth link).
+- `progress(profile_id, family_id, current_level, unlocked_level,
+  best_scores, best_times_ms, theme, sound, vibration, version,
+  created_at, updated_at)` — family read; own insert/update.
+  `best_scores`/`best_times_ms` are JSON objects keyed by level as
+  text. `theme` is `classic`/`wizard`/`forest`. `version` and
+  `updated_at` are maintained by trigger; `family_id` may be omitted
+  on insert (derived from the profile).
+- `score_events(id, profile_id, family_id, level, score, elapsed_ms,
+  moves, client_event_id, created_at)` — family read; own insert;
+  `(profile_id, client_event_id)` is unique for idempotent retries.
+- `battles(id, family_id, code, level, seed, status, created_by,
+  starts_at, finished_at, winner_profile_id, rematch_of, created_at,
+  updated_at, expires_at)` — family read only; writes via RPC.
+  `seed` is a non-negative 31-bit integer, usable directly as a
+  JavaScript number. `code` is unique among active battles.
+- `battle_players(battle_id, profile_id, family_id, slot, is_host,
+  ready, status, tiles_cleared, tiles_remaining, score, moves,
+  elapsed_ms, finished_at, created_at, updated_at)` — family read
+  only; writes via RPC.
+
+Realtime publishes `profiles`, `progress`, `score_events`, `battles`,
+`battle_players` (RLS applies to subscribers).
+
+## RPCs (authenticated unless noted)
+
+All battle RPCs return `{ battle: {...}, players: [{...}, ...] }`
+(players ordered by slot). Errors have a Greek message and a stable
+hint code (for example `battle_not_found`, `already_in_battle`,
+`battle_full`, `battle_not_started`).
+
+- `create_battle(p_level)` — level 1–30 for any profile; server picks
+  code and seed; caller is host (slot 1), status `waiting`, expires
+  in 15 minutes. Fails if the caller is already in an active battle.
+- `join_battle(p_code)` — same-family active battle by code (input
+  normalized); caller takes slot 2. Idempotent for existing players.
+- `set_battle_ready(p_battle_id, p_ready)` — when both players are
+  ready, status becomes `countdown` with `starts_at = now() + 5s`.
+  Un-readying before `starts_at` cancels the countdown. Battle status
+  is `ready` while at least one of two players is ready, else
+  `waiting`.
+- `update_battle_progress(p_battle_id, p_tiles_cleared,
+  p_tiles_remaining, p_score, p_moves)` — during play; values are
+  stored monotonically; a no-op returning current state after the
+  battle ends.
+- `finish_battle(p_battle_id, p_score, p_moves, p_tiles_cleared,
+  p_tiles_remaining = 0)` — first solver wins immediately;
+  `elapsed_ms` is measured server-side from `starts_at`. A second
+  solve within 60 seconds after the end is recorded on that player's
+  row without changing the winner.
+- `fail_battle(p_battle_id, p_score, p_moves, p_tiles_cleared,
+  p_tiles_remaining)` — the failed player waits; opponent solving
+  wins, both failing is a draw (`winner_profile_id` null).
+- `leave_battle(p_battle_id)` — before the start, a guest's row is
+  removed and the host's readiness resets; the host leaving cancels.
+  During play it is a forfeit (opponent wins, even if already failed).
+- `cancel_battle(p_battle_id)` — host only, before the start.
+- `rematch_battle(p_battle_id)` — finished battles only. Creates a new
+  `waiting` battle at the same level with fresh seed/code; the
+  requester is host and the opponent is pre-joined in slot 2, neither
+  ready. Returns the existing live rematch if one already exists.
+- `expire_battle(p_battle_id)` — forces lazy expiry and returns state.
+  Battles also expire lazily inside every battle RPC: waiting/ready
+  battles after 15 minutes without progress, started battles 30
+  minutes after `starts_at`.
+- `get_family_leaderboard()` — rows `{ profile_id, display_name,
+  avatar, role, total_score, current_level, unlocked_level,
+  best_scores, best_times_ms, battle_wins, battle_losses,
+  battle_draws }`, ordered by `total_score` (sum of solo best scores)
+  descending. Only finished battles count; a forfeit is a loss.
+- `health_check()` — also callable by `anon`; see keep-alive above.
+
+Identity helpers `current_profile_id()`, `current_family_id()` and
+`is_parent()` are executable by `authenticated` (RLS policies use
+them). All other internal functions are revoked from clients.

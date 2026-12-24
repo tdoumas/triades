@@ -4,6 +4,9 @@ export interface Progress {
   currentLevel: number;
   unlockedLevel: number;
   bestScores: Record<string, number>;
+  /** Best completion time per level in milliseconds. Added later; older
+   * stored progress simply has no times yet. */
+  bestTimesMs: Record<string, number>;
   sound: boolean;
   vibration: boolean;
   theme: ThemeId;
@@ -11,14 +14,17 @@ export interface Progress {
 
 const KEY = 'tile-trio-progress-v1';
 
-const DEFAULTS: Progress = {
-  currentLevel: 1,
-  unlockedLevel: 1,
-  bestScores: {},
-  sound: true,
-  vibration: true,
-  theme: DEFAULT_THEME,
-};
+export function defaultProgress(): Progress {
+  return {
+    currentLevel: 1,
+    unlockedLevel: 1,
+    bestScores: {},
+    bestTimesMs: {},
+    sound: true,
+    vibration: true,
+    theme: DEFAULT_THEME,
+  };
+}
 
 function positiveInteger(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value)
@@ -30,41 +36,50 @@ function booleanOr(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
-function normalizeBestScores(value: unknown): Record<string, number> {
+function normalizeRecord(value: unknown, positiveOnly: boolean): Record<string, number> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  const scores: Record<string, number> = {};
-  for (const [level, score] of Object.entries(value)) {
-    if (typeof score === 'number' && Number.isFinite(score)) scores[level] = score;
+  const out: Record<string, number> = {};
+  for (const [level, entry] of Object.entries(value)) {
+    if (typeof entry !== 'number' || !Number.isFinite(entry)) continue;
+    if (positiveOnly && entry <= 0) continue;
+    out[level] = Math.round(entry);
   }
-  return scores;
+  return out;
 }
 
 /**
  * Normalizes stored progress. Progress saved before themes existed has no
- * theme field and therefore migrates to the classic theme; an invalid theme
- * also falls back safely without discarding the rest of the progress.
+ * theme field and therefore migrates to the classic theme; progress saved
+ * before best-times tracking has no bestTimesMs and starts with none. An
+ * invalid theme also falls back safely without discarding the rest.
  */
 export function normalizeProgress(value: unknown): Progress {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return { ...DEFAULTS };
+  const defaults = defaultProgress();
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return defaults;
   const parsed = value as Partial<Progress>;
+  const unlockedLevel = positiveInteger(parsed.unlockedLevel, defaults.unlockedLevel);
   return {
-    currentLevel: positiveInteger(parsed.currentLevel, DEFAULTS.currentLevel),
-    unlockedLevel: positiveInteger(parsed.unlockedLevel, DEFAULTS.unlockedLevel),
-    bestScores: normalizeBestScores(parsed.bestScores),
-    sound: booleanOr(parsed.sound, DEFAULTS.sound),
-    vibration: booleanOr(parsed.vibration, DEFAULTS.vibration),
+    currentLevel: Math.min(
+      positiveInteger(parsed.currentLevel, defaults.currentLevel),
+      unlockedLevel,
+    ),
+    unlockedLevel,
+    bestScores: normalizeRecord(parsed.bestScores, false),
+    bestTimesMs: normalizeRecord(parsed.bestTimesMs, true),
+    sound: booleanOr(parsed.sound, defaults.sound),
+    vibration: booleanOr(parsed.vibration, defaults.vibration),
     theme: normalizeThemeId(parsed.theme),
   };
 }
 
-/** Per-device progress in localStorage; no accounts, no network. */
+/** Per-device progress in localStorage; the guest/offline source of truth. */
 export function loadProgress(): Progress {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return { ...DEFAULTS };
+    if (!raw) return defaultProgress();
     return normalizeProgress(JSON.parse(raw) as unknown);
   } catch {
-    return { ...DEFAULTS };
+    return defaultProgress();
   }
 }
 

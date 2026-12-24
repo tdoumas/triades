@@ -1,0 +1,4 @@
+project_id = "triades"
+
+[functions.family-auth]
+verify_jwt = false

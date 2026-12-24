@@ -1,0 +1,194 @@
+import type { Progress } from '../storage';
+import { getSupabase } from './client';
+import {
+  cloudRowToProgress,
+  makeClientEventId,
+  mergeProgress,
+  progressToCloudRow,
+} from './helpers';
+import { flushQueue, SyncQueueStore, type QueuedItem } from './queue';
+import type { Profile, ScoreEventInput } from './types';
+
+let queueStore: SyncQueueStore | null = null;
+
+export function syncQueue(): SyncQueueStore {
+  if (!queueStore) {
+    queueStore = new SyncQueueStore({
+      getItem: (key) => {
+        try {
+          return localStorage.getItem(key);
+        } catch {
+          return null;
+        }
+      },
+      setItem: (key, value) => {
+        try {
+          localStorage.setItem(key, value);
+        } catch {
+          // In-memory only for this session.
+        }
+      },
+    });
+  }
+  return queueStore;
+}
+
+export function pendingSyncCount(profileId: string): number {
+  return syncQueue().list(profileId).length;
+}
+
+export async function fetchCloudProgress(profile: Profile): Promise<Progress | null> {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('progress')
+    .select(
+      'profile_id,family_id,current_level,unlocked_level,best_scores,best_times_ms,theme,sound,vibration,updated_at',
+    )
+    .eq('profile_id', profile.id)
+    .maybeSingle();
+  if (error) throw error;
+  return cloudRowToProgress(data);
+}
+
+/**
+ * Writes progress to the cloud, first merging with whatever is already
+ * there so another device's further progress is never overwritten:
+ * levels/scores take the maximum, best times the minimum, and the
+ * settings of the device performing the sync win.
+ */
+export async function upsertCloudProgress(
+  profile: Profile,
+  progress: Progress,
+): Promise<Progress> {
+  const supabase = getSupabase();
+  if (!supabase) return progress;
+  const existing = await fetchCloudProgress(profile);
+  const merged = mergeProgress(progress, existing, 'local');
+  const { error } = await supabase
+    .from('progress')
+    .upsert(progressToCloudRow(profile.id, profile.familyId, merged), {
+      onConflict: 'profile_id',
+    });
+  if (error) throw error;
+  return merged;
+}
+
+export async function insertScoreEvent(
+  profile: Profile,
+  event: ScoreEventInput,
+): Promise<void> {
+  const supabase = getSupabase();
+  if (!supabase) return;
+  const { error } = await supabase.from('score_events').insert({
+    profile_id: profile.id,
+    family_id: profile.familyId,
+    level: event.level,
+    score: event.score,
+    elapsed_ms: event.elapsedMs,
+    moves: event.moves,
+    client_event_id: event.clientEventId,
+  });
+  // 23505 = unique violation: this client_event_id was already recorded,
+  // which is exactly the idempotency we want on retries.
+  if (error && error.code !== '23505') throw error;
+}
+
+async function handleQueuedItem(profile: Profile, item: QueuedItem): Promise<void> {
+  if (item.kind === 'progress') {
+    await upsertCloudProgress(profile, item.progress);
+  } else {
+    await insertScoreEvent(profile, item.event);
+  }
+}
+
+export async function flushSyncQueue(
+  profile: Profile,
+): Promise<{ sent: number; remaining: number }> {
+  return flushQueue(syncQueue(), profile.id, (item) => handleQueuedItem(profile, item));
+}
+
+export function queueProgressSync(profile: Profile, progress: Progress): void {
+  syncQueue().enqueue({
+    kind: 'progress',
+    profileId: profile.id,
+    familyId: profile.familyId,
+    progress: JSON.parse(JSON.stringify(progress)) as Progress,
+    queuedAt: Date.now(),
+  });
+}
+
+export interface SoloWinEvent {
+  level: number;
+  score: number;
+  elapsedMs: number;
+  moves: number;
+}
+
+/**
+ * Records a solo win: queues the score event (idempotent) and the new
+ * progress snapshot, then tries to flush immediately. Offline, both stay
+ * queued and flush on the next login/online event. Battle results never
+ * go through here, so they never add to the solo total.
+ */
+export async function recordSoloWin(
+  profile: Profile,
+  progress: Progress,
+  win: SoloWinEvent,
+): Promise<{ remaining: number }> {
+  syncQueue().enqueue({
+    kind: 'score',
+    profileId: profile.id,
+    familyId: profile.familyId,
+    queuedAt: Date.now(),
+    event: { ...win, clientEventId: makeClientEventId() },
+  });
+  queueProgressSync(profile, progress);
+  const { remaining } = await flushSyncQueue(profile);
+  return { remaining };
+}
+
+export interface LoginSyncResult {
+  progress: Progress;
+  cloudExisted: boolean;
+  pending: number;
+}
+
+/**
+ * First sync after sign-in: merges guest/device progress with the cloud
+ * copy (cloud settings win when a cloud copy already existed, otherwise
+ * the local progress is uploaded as-is), writes the merge back, and
+ * flushes anything queued offline for this profile.
+ */
+export async function syncOnLogin(
+  profile: Profile,
+  localProgress: Progress,
+): Promise<LoginSyncResult> {
+  const cloud = await fetchCloudProgress(profile);
+  const merged = mergeProgress(localProgress, cloud, 'cloud');
+  const written = await upsertCloudProgress(profile, merged);
+  // upsertCloudProgress merges again with device settings winning; on
+  // first login the cloud settings must win, so re-apply them here.
+  const progress: Progress =
+    cloud === null
+      ? written
+      : {
+          ...written,
+          theme: cloud.theme,
+          sound: cloud.sound,
+          vibration: cloud.vibration,
+        };
+  if (cloud !== null) {
+    // Persist the settings-corrected merge so cloud and device agree.
+    const supabase = getSupabase();
+    if (supabase) {
+      await supabase
+        .from('progress')
+        .upsert(progressToCloudRow(profile.id, profile.familyId, progress), {
+          onConflict: 'profile_id',
+        });
+    }
+  }
+  const { remaining } = await flushSyncQueue(profile);
+  return { progress, cloudExisted: cloud !== null, pending: remaining };
+}
