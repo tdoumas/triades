@@ -152,3 +152,85 @@ export interface SpotBattleState {
   players: SpotPlayer[];
   claims: SpotClaim[];
 }
+
+// --- «Σκίτσο-Μάντεψε» (draw-and-guess) battles --------------------------
+
+export type DrawBattleStatus =
+  | 'waiting'
+  | 'countdown'
+  | 'playing'
+  | 'finished'
+  | 'cancelled'
+  | 'expired';
+
+export type DrawPlayerStatus = 'joined' | 'ready' | 'playing' | 'finished' | 'left';
+
+export interface DrawBattle {
+  id: string;
+  familyId: string;
+  code: string;
+  status: DrawBattleStatus;
+  /** Rounds = players at start; 0 until the battle starts. */
+  roundsTotal: number;
+  currentRound: number;
+  createdBy: string;
+  startsAt: string | null;
+  finishedAt: string | null;
+  winnerProfileId: string | null;
+  expiresAt: string | null;
+  createdAt: string | null;
+}
+
+export interface DrawPlayer {
+  battleId: string;
+  profileId: string;
+  slot: number;
+  isHost: boolean;
+  ready: boolean;
+  status: DrawPlayerStatus;
+  score: number;
+  rank: number | null;
+  displayName?: string;
+  avatar?: string;
+}
+
+export interface DrawRoundInfo {
+  round: number;
+  drawerProfileId: string;
+  status: 'playing' | 'finished';
+  startsAt: string | null;
+  endsAt: string | null;
+  /** 4 card ids per category, same for every guesser. */
+  options: Record<'who' | 'where' | 'what', string[]>;
+  /** Secret combo: only present for the drawer, or after the round ends. */
+  combo: Record<'who' | 'where' | 'what', string> | null;
+  /** Caller's own picks so far. */
+  myGuesses: Partial<Record<'who' | 'where' | 'what', string>>;
+}
+
+export interface DrawReveal {
+  round: number;
+  drawerProfileId: string;
+  combo: Record<'who' | 'where' | 'what', string>;
+  /** profileId -> category -> card id, for every guesser who picked. */
+  guesses: Record<string, Partial<Record<'who' | 'where' | 'what', string>>>;
+}
+
+export interface DrawBattleState {
+  battle: DrawBattle;
+  players: DrawPlayer[];
+  round: DrawRoundInfo | null;
+  reveal: DrawReveal | null;
+}
+
+/** One persisted/broadcast drawing event. Coordinates are 0-1000. */
+export type DrawStrokeEvent =
+  | {
+      t: 'stroke';
+      id: string;
+      color: string;
+      width: number;
+      points: Array<[number, number]>;
+    }
+  | { t: 'undo' }
+  | { t: 'clear' };

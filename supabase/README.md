@@ -18,6 +18,10 @@ No secret keys belong in this repository or in the frontend.
   battles: `spot_battles`/`spot_players`/`spot_claims`, 3 rounds x 5
   differences, atomic first-tap claims, ranking by total claims. Apply
   after the multiplayer migration.
+- `migrations/20261224210000_draw_game.sql` — «Σκίτσο-Μάντεψε»
+  draw-and-guess battles: `draw_battles`/`draw_players`/`draw_rounds`/
+  `draw_guesses`/`draw_strokes`, server-held secret Ποιος/Πού/Τι combo,
+  everyone draws once. Apply after the spot migration.
 - `functions/family-auth/index.ts` — Edge Function, no external
   imports (REST + WebCrypto only).
 - `config.toml` — sets `verify_jwt = false` for `family-auth`.
@@ -211,6 +215,48 @@ publishes all three tables. RPCs return
 - `expire_spot_battle(p_battle_id)` — forces lazy expiry/finalization.
   Battles expire after 30 minutes; a started battle with claims is
   finalized by score instead of expiring.
+
+### Draw-and-guess battles («Σκίτσο-Μάντεψε»)
+
+Tables `draw_battles` (code, `rounds_total` = players at start,
+`current_round`), `draw_players` (slot, ready, status, `score`, `rank`),
+`draw_rounds` (drawer, secret seed + combo card ids, shuffled 4-option
+lists per category, `starts_at`/`ends_at`), `draw_guesses` (one pick
+per player/category/round) and `draw_strokes` (append-only persisted
+stroke batches, coordinates 0-1000). Card ids are `who_NN`/`where_NN`/
+`what_NN`; counts in `draw_card_count()` must mirror `src/draw/cards.ts`.
+
+Anti-leak: `draw_rounds`/`draw_guesses`/`draw_strokes` have RLS with no
+select policy/grant and are not in the Realtime publication (only
+`draw_battles`/`draw_players` are). The only read path is
+`get_draw_battle_state(p_battle_id)`, which returns
+`{ battle, players, round, reveal }` filtered for the caller: the combo
+is included only for the drawer or after the round finished, the seed
+is never sent, and other players' guesses appear only in the reveal.
+Guessers do receive the 4 options per category (the answer is one of
+them, by design). Live strokes travel over a public Broadcast channel
+named `draw-battle-<battle uuid>` (unguessable UUID; family trust
+model — anyone who learns the UUID could listen to strokes, but the
+combo never travels there) and are persisted via
+`append_draw_strokes()` for reconnect reconstruction
+(`get_draw_strokes()`).
+
+RPCs: `create_draw_battle()` / `join_draw_battle(p_code)` (2-4, lobby;
+blocked while in another active battle of any of the three games),
+`set_draw_ready(p_battle_id, p_ready)` (all ready → countdown, round 1
+created, drawer = lowest slot), `submit_draw_guess(p_battle_id, p_round,
+p_category, p_card_id)` (guessers only, pick must be in options,
+changeable until `ends_at` + 2s grace), `finish_draw_round(p_battle_id,
+p_round)` (drawer early, or anyone after the timer; scoring guesser
++10/correct element, drawer +5/element guessed by anyone; next round
+starts 6s later, rounds whose drawer left are skipped),
+`leave_draw_battle(p_battle_id)` (lobby: delete + host transfer;
+playing: `left`, drawer leaving finalizes the round, <2 active
+finalizes the battle), `rematch_draw_battle(p_battle_id)` (idempotent),
+`expire_draw_battle(p_battle_id)`. Battles expire after 45 minutes; a
+started battle with progress is finalized by score instead.
+`get_draw_battle_state` also lazily finalizes an overdue round so an
+idle drawer cannot stall the match.
 
 Identity helpers `current_profile_id()`, `current_family_id()` and
 `is_parent()` are executable by `authenticated` (RLS policies use

@@ -22,6 +22,8 @@ import { CloudUi, type BattleBarState, type BattleSnapshot } from './cloud/ui';
 import type { Battle } from './cloud/types';
 import { activeSpotRef, pendingSpotCode, setPendingSpotCode } from './cloud/spotBattle';
 import { SpotGame, bindSpotJoinForm } from './spot/spotGame';
+import { activeDrawRef, pendingDrawCode, setPendingDrawCode } from './cloud/drawBattle';
+import { DrawGame, bindDrawJoinForm } from './draw/drawGame';
 import './style.css';
 
 const app = document.getElementById('app') as HTMLDivElement;
@@ -50,6 +52,11 @@ app.innerHTML = `
         <span class="home-card-art" aria-hidden="true">🔍🌻🦋</span>
         <span class="home-card-name">Βρες τη Διαφορά</span>
         <span class="home-card-sub" aria-hidden="true">🐢 ⭐ 🐢</span>
+      </button>
+      <button id="homeDrawBtn" class="home-card home-card-draw" type="button">
+        <span class="home-card-art" aria-hidden="true">🎨🦁🏖️</span>
+        <span class="home-card-name">Σκίτσο-Μάντεψε</span>
+        <span class="home-card-sub" aria-hidden="true">👀 📍 🎬</span>
       </button>
     </section>
 
@@ -96,6 +103,8 @@ app.innerHTML = `
     </div>
 
     <section id="spotGame" class="spot-game" hidden aria-label="Βρες τη Διαφορά"></section>
+
+    <section id="drawGame" class="draw-game" hidden aria-label="Σκίτσο-Μάντεψε"></section>
   </div>
 
   <div id="overlay" class="overlay" hidden>
@@ -134,9 +143,10 @@ interface BattleMode {
 let battleMode: BattleMode | null = null;
 
 /** Which top-level screen is visible: home picker or one of the games. */
-type Screen = 'home' | 'tiles' | 'spot';
+type Screen = 'home' | 'tiles' | 'spot' | 'draw';
 let activeScreen: Screen = 'home';
 let spotGame: SpotGame | null = null;
+let drawGame: DrawGame | null = null;
 let applyingCloudProgress = false;
 
 function currentTheme() {
@@ -844,10 +854,15 @@ const SCREEN_TITLES: Record<Screen, string> = {
   home: '<span aria-hidden="true">🎮</span> Παιχνίδια',
   tiles: '<span aria-hidden="true">🧩</span> Τριάδες',
   spot: '<span aria-hidden="true">🔍</span> Διαφορά',
+  draw: '<span aria-hidden="true">🎨</span> Σκίτσο',
 };
 
 function battleLocked(): boolean {
-  return battleMode !== null || (spotGame?.battleActive ?? false);
+  return (
+    battleMode !== null ||
+    (spotGame?.battleActive ?? false) ||
+    (drawGame?.battleActive ?? false)
+  );
 }
 
 function updateNav(): void {
@@ -878,14 +893,18 @@ function showScreen(screen: Screen, force = false): void {
   document.body.classList.toggle('screen-tiles', screen === 'tiles');
   document.body.classList.toggle('screen-spot', screen === 'spot');
   document.body.classList.toggle('spot-mode', screen === 'spot');
+  document.body.classList.toggle('screen-draw', screen === 'draw');
   $('homeScreen').hidden = screen !== 'home';
   $('tileGame').hidden = screen !== 'tiles';
   $('spotGame').hidden = screen !== 'spot';
+  $('drawGame').hidden = screen !== 'draw';
   if (screen !== 'tiles') $('battleBar').hidden = true;
   else if (battleMode) $('battleBar').hidden = false;
   document.querySelector('.logo')!.innerHTML = SCREEN_TITLES[screen];
   if (screen === 'spot') spotGame?.show();
   else spotGame?.hide();
+  if (screen === 'draw') drawGame?.show();
+  else drawGame?.hide();
   updateNav();
 }
 
@@ -900,6 +919,10 @@ $<HTMLButtonElement>('homeTilesBtn').addEventListener('click', () => {
 $<HTMLButtonElement>('homeSpotBtn').addEventListener('click', () => {
   play('button');
   showScreen('spot');
+});
+$<HTMLButtonElement>('homeDrawBtn').addEventListener('click', () => {
+  play('button');
+  showScreen('draw');
 });
 
 // --- Cloud profiles / leaderboard / battles ------------------------------
@@ -918,6 +941,14 @@ if (spotParam) {
   setPendingSpotCode(normalizeCode(spotParam));
   const url = new URL(window.location.href);
   url.searchParams.delete('spot');
+  window.history.replaceState(null, '', url.toString());
+}
+
+const drawParam = new URLSearchParams(window.location.search).get('draw');
+if (drawParam) {
+  setPendingDrawCode(normalizeCode(drawParam));
+  const url = new URL(window.location.href);
+  url.searchParams.delete('draw');
   window.history.replaceState(null, '', url.toString());
 }
 
@@ -961,6 +992,16 @@ spotGame = new SpotGame($('spotGame'), {
 });
 bindSpotJoinForm($('spotGame'), spotGame);
 
+drawGame = new DrawGame($('drawGame'), {
+  getProfile: () => cloudUi.currentProfile,
+  openProfile: () => cloudUi.openProfile(),
+  toast: (message) => showToast(message),
+  play,
+  vibrate: (pattern) => vibrate(pattern, progress.vibration),
+  onBattleActiveChange: () => updateNav(),
+});
+bindDrawJoinForm($('drawGame'), drawGame);
+
 // Landing screen: an invite link, a pending code or an active battle goes
 // straight to its game (cloud init resumes/joins it); otherwise home.
 const initialScreen: Screen =
@@ -968,6 +1009,9 @@ const initialScreen: Screen =
     ? 'tiles'
     : spotParam || pendingSpotCode() || activeSpotRef()
       ? 'spot'
-      : 'home';
+      : drawParam || pendingDrawCode() || activeDrawRef()
+        ? 'draw'
+        : 'home';
 showScreen(initialScreen, true);
 if (spotParam) spotGame.handlePendingCode(normalizeCode(spotParam));
+if (drawParam) drawGame.handlePendingCode(normalizeCode(drawParam));
