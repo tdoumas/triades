@@ -711,6 +711,122 @@ select:focus-visible {
   transform: translateY(2px);
 }
 
+/* --- Solo end-of-game card (shared by all solo games) ----------------- */
+.endcard-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(24, 32, 24, 0.42);
+}
+
+.endcard {
+  width: min(100%, 380px);
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  background: #fff8e7;
+  color: #3d2c17;
+  border: 2px solid rgba(160, 125, 75, 0.4);
+  border-radius: 26px;
+  padding: 26px 22px 22px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4);
+  text-align: center;
+  animation: endcard-in 0.32s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+
+@keyframes endcard-in {
+  from { transform: translateY(30px) scale(0.9); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.endcard-title {
+  margin: 0 0 6px;
+  font-size: clamp(28px, 8vw, 36px);
+  font-weight: 900;
+  line-height: 1.15;
+}
+
+.endcard-stars {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 8px 0 4px;
+  font-size: 44px;
+  line-height: 1;
+}
+
+.endcard-star {
+  display: inline-block;
+  animation: endcard-star-pop 0.45s cubic-bezier(0.2, 1.8, 0.4, 1) both;
+}
+
+.endcard-star:nth-child(2) { animation-delay: 0.14s; }
+.endcard-star:nth-child(3) { animation-delay: 0.28s; }
+
+.endcard-star.empty {
+  color: #c9b48c;
+  animation: none;
+}
+
+@keyframes endcard-star-pop {
+  from { transform: scale(0) rotate(-40deg); opacity: 0; }
+  to { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+.endcard-stat {
+  margin: 6px 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.endcard-record {
+  margin: 10px 0 0;
+  font-size: 20px;
+  font-weight: 900;
+  color: #b8860b;
+}
+
+.endcard-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.endcard-btn {
+  min-height: 56px;
+  padding: 10px 20px;
+  border: 2px solid rgba(160, 125, 75, 0.55);
+  border-radius: 18px;
+  background: #fffdf4;
+  color: #3d2c17;
+  font-weight: 900;
+  font-size: 19px;
+  cursor: pointer;
+}
+
+.endcard-btn.primary {
+  background: linear-gradient(180deg, #3cb57c, #227a54);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 5px 0 #185c3e;
+  font-size: 21px;
+}
+
+.endcard-btn:active {
+  transform: translateY(2px) scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .endcard,
+  .endcard-star {
+    animation: none;
+  }
+}
+
 .toast {
   position: fixed;
   left: 50%;

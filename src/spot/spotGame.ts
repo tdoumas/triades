@@ -1,4 +1,5 @@
 import type { SoundEffect } from '../audio';
+import { endCardHtml, spotStars } from '../endCard';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import {
@@ -35,6 +36,8 @@ export interface SpotGameDeps {
   vibrate(pattern: number | number[]): void;
   /** Lets the shell lock the game picker during a live spot battle. */
   onBattleActiveChange(active: boolean): void;
+  /** Back to the home game picker (end-of-game card). */
+  goHome(): void;
 }
 
 type SpotMode = 'solo' | 'menu' | 'battle';
@@ -81,6 +84,13 @@ export class SpotGame {
   private soloHintTimer: number | null = null;
   private shakePanel: 'A' | 'B' | null = null;
   private shakeTimer: number | null = null;
+  private soloMistakes = 0;
+  private soloHintsUsed = 0;
+  private soloStartedAt = Date.now();
+  private soloElapsedMs = 0;
+  /** End card appears after a beat so the last circle shows. */
+  private soloCardVisible = false;
+  private soloCardTimer: number | null = null;
 
   private session: SpotSession | null = null;
   private menuError = '';
@@ -269,12 +279,26 @@ export class SpotGame {
       </div>
       <div class="spot-stage">
         ${this.panelsHtml(this.soloScene, found, this.soloHintIndex)}
-        ${
-          complete
-            ? `<div class="spot-celebrate" role="status">🎉 Μπράβο! ⭐⭐⭐⭐⭐</div>`
-            : ''
-        }
-      </div>`;
+      </div>
+      ${complete && this.soloCardVisible ? this.soloEndCardHtml() : ''}`;
+  }
+
+  private soloEndCardHtml(): string {
+    const totalSeconds = Math.floor(this.soloElapsedMs / 1000);
+    const time = `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+    return endCardHtml({
+      title: '🎉 Μπράβο!',
+      stars: spotStars(this.soloMistakes, this.soloHintsUsed),
+      stats: [
+        `Βρήκες και τις <strong>${SPOT_DIFFERENCES}</strong> διαφορές!`,
+        `⏱️ Χρόνος <strong>${time}</strong> · ❌ Λάθη <strong>${this.soloMistakes}</strong>${this.soloHintsUsed > 0 ? ` · 💡 Βοήθειες <strong>${this.soloHintsUsed}</strong>` : ''}`,
+        `🏆 Σκορ <strong>${this.soloScore}</strong>`,
+      ],
+      buttons: [
+        { label: '▶️ Νέα εικόνα', actionAttr: 'data-spot-action="solo-next"', primary: true },
+        { label: '🏠 Αρχική', actionAttr: 'data-spot-action="solo-home"' },
+      ],
+    });
   }
 
   private menuHtml(profile: Profile | null): string {
@@ -481,6 +505,9 @@ export class SpotGame {
       case 'solo-next':
         this.newSoloRound(this.soloRound + 1);
         break;
+      case 'solo-home':
+        this.deps.goHome();
+        break;
       case 'create':
         void this.createBattle();
         break;
@@ -547,6 +574,15 @@ export class SpotGame {
     this.soloFound = new Set();
     this.soloHintIndex = null;
     this.shakePanel = null;
+    this.soloMistakes = 0;
+    this.soloHintsUsed = 0;
+    this.soloStartedAt = Date.now();
+    this.soloElapsedMs = 0;
+    this.soloCardVisible = false;
+    if (this.soloCardTimer !== null) {
+      window.clearTimeout(this.soloCardTimer);
+      this.soloCardTimer = null;
+    }
     this.render();
   }
 
@@ -555,6 +591,7 @@ export class SpotGame {
       (difference) => !this.soloFound.has(difference.index),
     );
     if (!missing) return;
+    this.soloHintsUsed += 1;
     this.deps.play('hint');
     this.soloHintIndex = missing.index;
     this.render();
@@ -593,6 +630,7 @@ export class SpotGame {
       // Tapping an already-found difference is not a mistake.
       const already = hitDifference(this.soloScene, panel, x, y, new Set());
       if (already !== null && this.soloFound.has(already)) return;
+      this.soloMistakes += 1;
       this.soloLockUntil = Date.now() + WRONG_LOCK_SOLO_MS;
       this.deps.play('invalid');
       this.deps.vibrate(25);
@@ -606,8 +644,15 @@ export class SpotGame {
     this.deps.vibrate(45);
     if (this.soloFound.size >= SPOT_DIFFERENCES) {
       this.soloScore += 50;
+      this.soloElapsedMs = Date.now() - this.soloStartedAt;
       this.deps.play('win');
       this.deps.vibrate([60, 40, 60, 40, 120]);
+      if (this.soloCardTimer !== null) window.clearTimeout(this.soloCardTimer);
+      this.soloCardTimer = window.setTimeout(() => {
+        this.soloCardTimer = null;
+        this.soloCardVisible = true;
+        if (this.mode === 'solo') this.render();
+      }, 700);
     }
     this.render();
   }

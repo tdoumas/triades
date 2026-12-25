@@ -1,4 +1,5 @@
 import type { SoundEffect } from '../audio';
+import { arrowsStars, endCardHtml } from '../endCard';
 import {
   activeArrowsRef,
   arrowsShareUrl,
@@ -56,6 +57,8 @@ export interface ArrowsGameDeps {
   vibrate(pattern: number | number[]): void;
   /** Lets the shell lock navigation during a live arrows battle. */
   onBattleActiveChange(active: boolean): void;
+  /** Back to the home game picker (end-of-game card). */
+  goHome(): void;
 }
 
 type ArrowsMode = 'solo' | 'menu' | 'battle';
@@ -180,6 +183,10 @@ export class ArrowsGame {
   private soloStartedAt: number | null = null;
   private soloElapsedMs = 0;
   private soloTimer: number | null = null;
+  /** End-of-game card appears after a beat so the last snake/confetti shows. */
+  private soloCardVisible = false;
+  private soloCardTimer: number | null = null;
+  private soloNewRecord = false;
 
   // Shared board feedback. Exiting arrows are already removed from the
   // logical board (they no longer block lanes) and only their snake
@@ -316,7 +323,7 @@ export class ArrowsGame {
     const base = `${this.mode}|${profile?.id ?? ''}|${this.busy}|${this.menuError}|${[...this.exiting.keys()].join('.')}|${this.shakeId}|${this.hintId}|${[...this.blockerIds].join('.')}|${this.heartLostIndex}`;
     if (this.mode === 'solo') {
       const s = this.solo;
-      return `${base}|${s.level}|${s.seed}|${s.arrows.map((a) => a.id).join(',')}|${s.hearts}|${s.status}|${this.soloProgress.unlockedLevel}`;
+      return `${base}|${s.level}|${s.seed}|${s.arrows.map((a) => a.id).join(',')}|${s.hearts}|${s.status}|${this.soloProgress.unlockedLevel}|${this.soloCardVisible}|${this.soloNewRecord}`;
     }
     if (this.mode === 'menu') {
       return `${base}|${pendingArrowsCode()}|${activeArrowsRef()?.battleId ?? ''}|${this.battleLevel}`;
@@ -444,25 +451,52 @@ export class ArrowsGame {
     </div>`;
   }
 
+  private soloEndCardHtml(): string {
+    const s = this.solo;
+    if (!this.soloCardVisible || s.status === 'playing') return '';
+    if (s.status === 'failed') {
+      return endCardHtml({
+        title: '💪 Κόντεψες!',
+        stats: [
+          `Έμειναν <strong>${s.arrows.length}</strong> ${s.arrows.length === 1 ? 'βέλος' : 'βέλη'} στο επίπεδο ${s.level}.`,
+        ],
+        buttons: [
+          { label: '↻ Ξανά', actionAttr: 'data-arrows-action="solo-retry"', primary: true },
+          { label: '🏠 Αρχική', actionAttr: 'data-arrows-action="solo-home"' },
+        ],
+      });
+    }
+    const best = this.soloProgress.bestTimesMs[String(s.level)];
+    const finalLevel = s.level >= ARROWS_MAX_LEVEL;
+    return endCardHtml({
+      title: finalLevel ? '🏆 Τερμάτισες όλα τα επίπεδα!' : '🎉 Μπράβο!',
+      stars: arrowsStars(s.hearts),
+      stats: [
+        `Επίπεδο ${s.level}${s.shape ? ` ${s.shape.emoji} ${s.shape.name}` : ''}`,
+        `⏱️ Χρόνος <strong>${formatTime(this.soloElapsedMs)}</strong>${best ? ` · Καλύτερος <strong>${formatTime(best)}</strong>` : ''}`,
+        `💧 Σταγόνες που έμειναν: <strong>${s.hearts}</strong>`,
+      ],
+      record: this.soloNewRecord ? '🏆 Νέο ρεκόρ χρόνου!' : undefined,
+      buttons: finalLevel
+        ? [
+            { label: '🎲 Τυχαία πίστα', actionAttr: 'data-arrows-action="solo-random"', primary: true },
+            { label: '↻ Ξανά', actionAttr: 'data-arrows-action="solo-retry"' },
+            { label: '🏠 Αρχική', actionAttr: 'data-arrows-action="solo-home"' },
+          ]
+        : [
+            {
+              label: `▶️ Επίπεδο ${s.level + 1}`,
+              actionAttr: 'data-arrows-action="solo-next"',
+              primary: true,
+            },
+            { label: '↻ Ξανά', actionAttr: 'data-arrows-action="solo-retry"' },
+            { label: '🏠 Αρχική', actionAttr: 'data-arrows-action="solo-home"' },
+          ],
+    });
+  }
+
   private soloHtml(): string {
     const s = this.solo;
-    const best = this.soloProgress.bestTimesMs[String(s.level)];
-    const banner =
-      s.status === 'won'
-        ? `<div class="arrows-banner" role="status">
-             <span>🎉 Μπράβο! ${formatTime(this.soloElapsedMs)}${best ? ` · ⭐ ${formatTime(best)}` : ''}</span>
-             ${
-               s.level < ARROWS_MAX_LEVEL
-                 ? `<button type="button" class="arrows-big-btn primary" data-arrows-action="solo-next">▶️ Επίπεδο ${s.level + 1}</button>`
-                 : ''
-             }
-           </div>`
-        : s.status === 'failed'
-          ? `<div class="arrows-banner" role="status">
-               <span>💪 Κόντεψες! Δοκίμασε ξανά.</span>
-               <button type="button" class="arrows-big-btn primary" data-arrows-action="solo-retry">↻ Ξανά</button>
-             </div>`
-          : '';
     return `
       <div class="arrows-toolbar">
         <button type="button" class="arrows-icon-btn" data-arrows-action="solo-prev"
@@ -485,7 +519,7 @@ export class ArrowsGame {
         <button type="button" class="arrows-round-btn" data-arrows-action="solo-hint"
           aria-label="Βοήθεια" title="Βοήθεια">💡</button>
       </div>
-      ${banner}`;
+      ${this.soloEndCardHtml()}`;
   }
 
   private menuHtml(profile: Profile | null): string {
@@ -813,6 +847,17 @@ export class ArrowsGame {
       case 'solo-retry':
         this.startSoloLevel(this.solo.level, this.solo.seed);
         break;
+      case 'solo-random':
+        // Random max-difficulty board: difficulty caps at level 30 and
+        // shapes cycle, so a late level gives a fresh silhouette.
+        this.startSoloLevel(
+          ARROWS_MAX_LEVEL - Math.floor(Math.random() * 17),
+          randomSeed(),
+        );
+        break;
+      case 'solo-home':
+        this.deps.goHome();
+        break;
       case 'solo-restart':
         this.startSoloLevel(this.solo.level, randomSeed());
         break;
@@ -966,6 +1011,12 @@ export class ArrowsGame {
     saveSoloProgress(this.deps.getProfile()?.id ?? null, this.soloProgress);
     this.soloStartedAt = null;
     this.soloElapsedMs = 0;
+    this.soloCardVisible = false;
+    this.soloNewRecord = false;
+    if (this.soloCardTimer !== null) {
+      window.clearTimeout(this.soloCardTimer);
+      this.soloCardTimer = null;
+    }
     this.clearExiting();
     this.shakeId = null;
     this.hintId = null;
@@ -1006,6 +1057,7 @@ export class ArrowsGame {
       );
       const key = String(level);
       const best = this.soloProgress.bestTimesMs[key];
+      this.soloNewRecord = best !== undefined && this.soloElapsedMs < best;
       if (!best || this.soloElapsedMs < best) {
         this.soloProgress.bestTimesMs[key] = this.soloElapsedMs;
       }
@@ -1016,6 +1068,15 @@ export class ArrowsGame {
       this.deps.play('lose');
       this.deps.vibrate(80);
     }
+    if (this.soloCardTimer !== null) window.clearTimeout(this.soloCardTimer);
+    this.soloCardTimer = window.setTimeout(
+      () => {
+        this.soloCardTimer = null;
+        this.soloCardVisible = true;
+        if (this.mode === 'solo') this.render(true);
+      },
+      this.solo.status === 'won' ? 800 : 550,
+    );
   }
 
   // ------------------------------------------------------------ arrow tap

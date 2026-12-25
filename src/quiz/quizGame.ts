@@ -1,4 +1,5 @@
 import type { SoundEffect } from '../audio';
+import { endCardHtml, quizStars } from '../endCard';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import {
@@ -46,6 +47,8 @@ export interface QuizGameDeps {
   vibrate(pattern: number | number[]): void;
   /** Lets the shell lock navigation during a live quiz battle. */
   onBattleActiveChange(active: boolean): void;
+  /** Back to the home game picker (end-of-game card). */
+  goHome(): void;
 }
 
 type QuizMode = 'solo' | 'menu' | 'battle';
@@ -129,6 +132,8 @@ export class QuizGame {
   private soloRevealTimer: number | null = null;
   private soloLastTickSecond = -1;
   private soloNewBest = false;
+  private soloBestStreak = 0;
+  private soloBestScore = 0;
 
   // Battle setup choices
   private battleCategory: QuizCategoryChoice = 'all';
@@ -397,20 +402,27 @@ export class QuizGame {
         this.soloCorrect === total
           ? '🏆 Τέλειο σκορ!'
           : this.soloCorrect >= total * 0.7
-            ? '🎉 Πολύ καλά!'
+            ? '🎉 Μπράβο!'
             : this.soloCorrect >= total * 0.4
               ? '👏 Καλή προσπάθεια!'
               : '💪 Την επόμενη φορά καλύτερα!';
       return `
         <div class="quiz-toolbar">${this.modeChipsHtml()}</div>
-        <p class="quiz-result">${praise}</p>
-        <p class="quiz-prompt">✅ ${this.soloCorrect}/${total} σωστές · ⭐ <strong>${this.soloScore}</strong> πόντοι
-          ${this.soloNewBest ? '· 🏆 Νέο ρεκόρ!' : ''}</p>
         <p class="quiz-note">${categoryLabel(this.soloCategory)} · ${difficultyLabel(this.soloDifficulty)}</p>
-        <div class="quiz-controls">
-          <button type="button" class="quiz-big-btn primary" data-quiz-action="solo-start">🔁 Ξανά</button>
-          <button type="button" class="quiz-big-btn" data-quiz-action="solo-setup">🎲 Αλλαγή</button>
-        </div>`;
+        ${endCardHtml({
+          title: praise,
+          stars: quizStars(this.soloCorrect, total),
+          stats: [
+            `✅ Σωστές <strong>${this.soloCorrect}/${total}</strong> · ⭐ <strong>${this.soloScore}</strong> πόντοι`,
+            `🔥 Καλύτερο σερί <strong>${this.soloBestStreak}</strong>${this.soloBestScore > 0 ? ` · Ρεκόρ <strong>${this.soloBestScore}</strong>` : ''}`,
+          ],
+          record: this.soloNewBest ? '🏆 Νέο ρεκόρ!' : undefined,
+          buttons: [
+            { label: '↻ Ξανά', actionAttr: 'data-quiz-action="solo-start"', primary: true },
+            { label: '🎲 Αλλαγή', actionAttr: 'data-quiz-action="solo-setup"' },
+            { label: '🏠 Αρχική', actionAttr: 'data-quiz-action="solo-home"' },
+          ],
+        })}`;
     }
 
     const pick = this.soloPicks[this.soloIndex] as QuizPick;
@@ -464,6 +476,8 @@ export class QuizGame {
     this.soloStreak = 0;
     this.soloCorrect = 0;
     this.soloNewBest = false;
+    this.soloBestStreak = 0;
+    this.soloBestScore = 0;
     this.beginSoloQuestion();
   }
 
@@ -542,6 +556,7 @@ export class QuizGame {
     this.soloPhase = 'reveal';
     if (displayIndex !== null && displayIndex === pick.correctDisplayIndex) {
       this.soloStreak += 1;
+      this.soloBestStreak = Math.max(this.soloBestStreak, this.soloStreak);
       this.soloCorrect += 1;
       this.soloLastPoints =
         quizPoints(true, remainingMs, totalMs) +
@@ -568,11 +583,13 @@ export class QuizGame {
       const profileId = this.deps.getProfile()?.id ?? null;
       const best = loadBest(profileId);
       const key = `${this.soloCategory}-${this.soloDifficulty}`;
-      if (this.soloScore > (best[key] ?? 0)) {
+      const previousBest = best[key] ?? 0;
+      if (this.soloScore > previousBest) {
         best[key] = this.soloScore;
         saveBest(profileId, best);
-        this.soloNewBest = true;
+        this.soloNewBest = previousBest > 0;
       }
+      this.soloBestScore = best[key] ?? 0;
       this.deps.play('fanfare');
       this.deps.vibrate([60, 40, 60, 40, 120]);
       this.render(true);
@@ -867,6 +884,10 @@ export class QuizGame {
         this.stopSoloTimer();
         this.soloPhase = 'setup';
         this.render(true);
+        break;
+      case 'solo-home':
+        this.stopSoloTimer();
+        this.deps.goHome();
         break;
       case 'solo-next':
         this.nextSolo();

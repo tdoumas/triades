@@ -5,6 +5,7 @@ import {
   TRAY_CAPACITY,
   createLevel,
   freeTiles,
+  levelConfig,
   resolveClear,
   selectTile,
   shuffleBoard,
@@ -28,6 +29,7 @@ import { activeArrowsRef, pendingArrowsCode, setPendingArrowsCode } from './clou
 import { ArrowsGame, bindArrowsJoinForm } from './arrows/arrowsGame';
 import { activeQuizRef, pendingQuizCode, setPendingQuizCode } from './cloud/quizBattle';
 import { QuizGame, bindQuizJoinForm } from './quiz/quizGame';
+import { endCardHtml, tilesStars, type EndCardOptions } from './endCard';
 import './style.css';
 
 const app = document.getElementById('app') as HTMLDivElement;
@@ -133,6 +135,8 @@ app.innerHTML = `
       <div id="dialogActions" class="dialog-actions"></div>
     </div>
   </div>
+
+  <div id="endCard" hidden></div>
 
   <div id="toast" class="toast" hidden></div>
 `;
@@ -401,6 +405,38 @@ function hideDialog(): void {
   overlayEl.hidden = true;
 }
 
+/** Solo end-of-game card (shared design with the other games). */
+function showEndCard(
+  options: Omit<EndCardOptions, 'buttons'>,
+  actions: DialogAction[],
+): void {
+  const container = $('endCard');
+  container.innerHTML = endCardHtml({
+    ...options,
+    buttons: actions.map((action, i) => ({
+      label: action.label,
+      actionAttr: `data-endcard-btn="${i}"`,
+      primary: action.primary,
+    })),
+  });
+  container.hidden = false;
+  container.querySelectorAll<HTMLButtonElement>('[data-endcard-btn]').forEach((button) => {
+    button.addEventListener('click', () => {
+      play('button');
+      const action = actions[Number(button.dataset.endcardBtn)];
+      hideEndCard();
+      action?.onClick();
+    });
+  });
+  container.querySelector<HTMLButtonElement>('.endcard-btn.primary')?.focus();
+}
+
+function hideEndCard(): void {
+  const container = $('endCard');
+  container.hidden = true;
+  container.innerHTML = '';
+}
+
 let toastTimer: number | null = null;
 function showToast(message: string, action?: { label: string; onClick: () => void }): void {
   toastEl.innerHTML = '';
@@ -434,6 +470,7 @@ function startLevel(level: number): void {
   elapsedMs = 0;
   timerStartedAt = null;
   hideDialog();
+  hideEndCard();
   persist();
   render();
 }
@@ -552,14 +589,30 @@ function onWin(): void {
     moves: state.moves,
   });
   render();
-  showDialog(
-    '🎉 Μπράβο!',
-    `<p>Ολοκλήρωσες το επίπεδο ${state.level}!</p>
-     <p class="dialog-stats">Σκορ <strong>${state.score}</strong> · Χρόνος <strong>${formatTime(elapsedMs)}</strong> · Κινήσεις <strong>${state.moves}</strong></p>
-     ${isRecord ? '<p>🏆 Νέο ρεκόρ για αυτό το επίπεδο!</p>' : `<p>Ρεκόρ επιπέδου: <strong>${previousBest}</strong></p>`}`,
+  const initialBoosters = levelConfig(state.level).boosters;
+  const boostersTotal =
+    initialBoosters.undo + initialBoosters.shuffle + initialBoosters.hint;
+  const boostersLeft =
+    state.boosters.undo + state.boosters.shuffle + state.boosters.hint;
+  showEndCard(
+    {
+      title: '🎉 Μπράβο!',
+      stars: tilesStars(boostersTotal - boostersLeft, boostersTotal),
+      stats: [
+        `Ολοκλήρωσες το επίπεδο <strong>${state.level}</strong>!`,
+        `Σκορ <strong>${state.score}</strong> · ⏱️ <strong>${formatTime(elapsedMs)}</strong> · Κινήσεις <strong>${state.moves}</strong>`,
+        ...(isRecord ? [] : [`Ρεκόρ επιπέδου: <strong>${previousBest}</strong>`]),
+      ],
+      record: isRecord && previousBest > 0 ? '🏆 Νέο ρεκόρ!' : undefined,
+    },
     [
-      { label: `Επίπεδο ${state.level + 1} ›`, primary: true, onClick: () => startLevel(state.level + 1) },
+      {
+        label: `▶️ Επίπεδο ${state.level + 1}`,
+        primary: true,
+        onClick: () => startLevel(state.level + 1),
+      },
       { label: '↻ Ξανά', onClick: () => startLevel(state.level) },
+      { label: '🏠 Αρχική', onClick: () => showScreen('home') },
     ],
   );
 }
@@ -588,11 +641,16 @@ function onLose(): void {
       },
     });
   }
-  showDialog(
-    '😢 Ο δίσκος γέμισε!',
-    `<p>Δεν χώρεσαν άλλα πλακίδια στο επίπεδο ${state.level}.</p>
-     <p class="dialog-stats">Σκορ <strong>${state.score}</strong> · Κινήσεις <strong>${state.moves}</strong></p>
-     <p>Συμβουλή: προτίμησε πλακίδια που συμπληρώνουν ζευγάρια στον δίσκο.</p>`,
+  actions.push({ label: '🏠 Αρχική', onClick: () => showScreen('home') });
+  showEndCard(
+    {
+      title: '💪 Κόντεψες!',
+      stats: [
+        `Ο δίσκος γέμισε στο επίπεδο <strong>${state.level}</strong>.`,
+        `Σκορ <strong>${state.score}</strong> · Κινήσεις <strong>${state.moves}</strong>`,
+        'Συμβουλή: προτίμησε πλακίδια που συμπληρώνουν ζευγάρια στον δίσκο.',
+      ],
+    },
     actions,
   );
 }
@@ -1049,6 +1107,7 @@ spotGame = new SpotGame($('spotGame'), {
   play,
   vibrate: (pattern) => vibrate(pattern, progress.vibration),
   onBattleActiveChange: () => updateNav(),
+  goHome: () => showScreen('home'),
 });
 bindSpotJoinForm($('spotGame'), spotGame);
 
@@ -1069,6 +1128,7 @@ arrowsGame = new ArrowsGame($('arrowsGame'), {
   play,
   vibrate: (pattern) => vibrate(pattern, progress.vibration),
   onBattleActiveChange: () => updateNav(),
+  goHome: () => showScreen('home'),
 });
 bindArrowsJoinForm($('arrowsGame'), arrowsGame);
 
@@ -1079,6 +1139,7 @@ quizGame = new QuizGame($('quizGame'), {
   play,
   vibrate: (pattern) => vibrate(pattern, progress.vibration),
   onBattleActiveChange: () => updateNav(),
+  goHome: () => showScreen('home'),
 });
 bindQuizJoinForm($('quizGame'), quizGame);
 
