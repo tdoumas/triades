@@ -122,6 +122,55 @@ describe('tray matching, win and lose', () => {
     expect(state.status).toBe('lost');
   });
 
+  it('clears a triple completed while other tiles sit in the tray', () => {
+    const board: Tile[] = [
+      { id: 10, symbol: 0, x: 0, y: 0, layer: 0 },
+      { id: 11, symbol: 3, x: 4, y: 0, layer: 0 },
+    ];
+    const tray: Tile[] = [
+      { id: 1, symbol: 0, x: 0, y: 4, layer: 0 },
+      { id: 2, symbol: 0, x: 4, y: 4, layer: 0 },
+      { id: 3, symbol: 1, x: 8, y: 4, layer: 0 },
+      { id: 4, symbol: 2, x: 12, y: 4, layer: 0 },
+    ];
+    const result = selectTile({ ...tinyState(), board, tray }, 10);
+    expect(result.event.type).toBe('match');
+    expect(result.state.clearingIds).toHaveLength(3);
+    const resolved = resolveClear(result.state);
+    expect(resolved.tray.map((tile) => tile.symbol)).toEqual([1, 2]);
+    expect(resolved.status).toBe('playing');
+  });
+
+  it('never lets a fourth identical tile sit in the tray', () => {
+    // Rapid successive picks of the same symbol: the third pick must
+    // trigger clearing (blocking further picks until resolved), so the
+    // tray can never display 4 of a kind.
+    const board: Tile[] = Array.from({ length: 6 }, (_, i) => ({
+      id: i + 1,
+      symbol: 0,
+      x: i * 4,
+      y: 0,
+      layer: 0,
+    }));
+    let state: GameState = { ...tinyState(), board };
+    state = selectTile(state, 1).state;
+    state = selectTile(state, 2).state;
+    const third = selectTile(state, 3);
+    expect(third.event.type).toBe('match');
+    expect(third.state.tray.filter((tile) => tile.symbol === 0)).toHaveLength(3);
+    // A pick attempted during the clearing animation is ignored, not queued.
+    const duringClearing = selectTile(third.state, 4);
+    expect(duringClearing.event.type).toBe('ignored');
+    state = resolveClear(third.state);
+    expect(state.tray).toHaveLength(0);
+    // The next three picks form a fresh triple and clear again.
+    state = selectTile(state, 4).state;
+    state = selectTile(state, 5).state;
+    const sixth = selectTile(state, 6);
+    expect(sixth.event.type).toBe('match');
+    expect(resolveClear(sixth.state).status).toBe('won');
+  });
+
   it('ignores covered tiles', () => {
     const state = tinyState();
     state.board.push({ id: 4, symbol: 1, x: 1, y: 1, layer: 1 });

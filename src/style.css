@@ -4749,3 +4749,105 @@ body.spot-mode .cloudbar {
 .home-card-sub {
   font-size: clamp(13px, 4vw, 19px);
 }
+
+/* --- Τριάδες battle on phones: one slim opponent bar, board sized to
+   the height actually left -------------------------------------------
+   The old board formula subtracted a fixed 244px of chrome, but the
+   topbar + battle bar (up to 3 opponent rows) + stats + tray +
+   boosters really take ~233–269px, so with browser chrome showing
+   (shorter dvh) the tray/boosters were clipped off the bottom.
+   Now the battle bar is a single header row (status + leave) over the
+   opponent rows, stats collapse to one line, and the board is sized
+   from its flex container (cqw/cqh) so it always fits exactly. */
+.battle-bar-row {
+  align-items: center;
+}
+
+.battle-status {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.battle-note {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+@media (max-width: 620px) {
+  body.in-battle .battle-note {
+    display: none;
+  }
+
+  body.in-battle .battle-bar {
+    padding: 4px 8px 5px;
+    gap: 3px;
+    border-radius: 12px;
+  }
+
+  body.in-battle .battle-bar-row {
+    font-size: 13px;
+    gap: 8px;
+  }
+
+  body.in-battle .battle-leave-btn {
+    flex: none;
+    min-height: 26px;
+    padding: 2px 9px;
+    font-size: 12.5px;
+  }
+
+  body.in-battle .battle-opponents {
+    gap: 2px;
+  }
+
+  body.in-battle .battle-opponent-row {
+    grid-template-columns: minmax(54px, 0.75fr) minmax(36px, 0.9fr) minmax(128px, 1.5fr);
+    gap: 6px;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+
+  body.in-battle .battle-progress {
+    height: 6px;
+  }
+
+  body.in-battle #tileGame {
+    gap: 4px;
+  }
+
+  /* Level/score/time/moves/remaining as one compact line. */
+  body.in-battle .stats {
+    gap: 4px;
+  }
+
+  body.in-battle .stat {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 4px;
+    padding: 3px 2px;
+    border-radius: 9px;
+  }
+
+  body.in-battle .stat-label {
+    font-size: 9px;
+  }
+
+  body.in-battle .stat strong {
+    font-size: 14px;
+    line-height: 1.2;
+  }
+
+  /* Board fills whatever height the chrome leaves: never clipped,
+     tray and boosters always fully visible, no scroll. */
+  body.in-battle .board-wrap {
+    container-type: size;
+  }
+
+  body.in-battle .board {
+    width: min(100%, 500px, calc((100dvh - 280px) * 0.7778));
+    width: min(100cqw, calc(100cqh * 0.7778));
+  }
+}

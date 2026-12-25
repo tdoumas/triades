@@ -185,7 +185,7 @@ export const THEMES: ThemeDefinition[] = [
       { emoji: '🏠', name: 'χριστουγεννιάτικο σπιτάκι', hue: 24 },
       { emoji: '🧣', name: 'κασκόλ', hue: 358 },
       { emoji: '🧤', name: 'γάντια χιονιού', hue: 210 },
-      { emoji: '☃️', name: 'χιονάνθρωπος με χιόνι', hue: 205 },
+      { emoji: '⛸️', name: 'παγοπέδιλα', hue: 205 },
       { emoji: '🍊', name: 'μανταρίνι', hue: 28 },
       { emoji: '🌰', name: 'κάστανο', hue: 26 },
       { emoji: '🕊️', name: 'περιστέρι', hue: 190 },

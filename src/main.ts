@@ -85,14 +85,10 @@ app.innerHTML = `
 
     <div id="battleBar" class="battle-bar" hidden aria-live="polite">
       <div class="battle-bar-row">
-        <span>⚔️ Αντίπαλοι</span>
-        <span id="battleStatusLabel"></span>
-      </div>
-      <div id="battleOpponents" class="battle-opponents"></div>
-      <div class="battle-bar-row small">
-        <span>Βοηθήματα απενεργοποιημένα</span>
+        <span class="battle-status">⚔️ <span id="battleStatusLabel"></span><span class="battle-note"> · Βοηθήματα απενεργοποιημένα</span></span>
         <button id="leaveBattleBarBtn" class="battle-leave-btn" type="button">🚪 Αποχώρηση</button>
       </div>
+      <div id="battleOpponents" class="battle-opponents"></div>
     </div>
 
     <div id="tileGame" hidden>

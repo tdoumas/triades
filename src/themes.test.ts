@@ -23,6 +23,29 @@ describe('themes', () => {
     }
   });
 
+  it('has no visually identical symbols within a theme', () => {
+    // Regression: Christmas once had both ⛄ (U+26C4) and ☃️ (U+2603+FE0F),
+    // which render as the same snowman glyph but are different symbol ids,
+    // so four "identical" tiles sat in the tray without clearing.
+    const stripVariationSelectors = (emoji: string) => emoji.replace(/\uFE0F/g, '');
+    // Distinct codepoints that render as (near-)identical glyphs.
+    const lookalikeGroups: string[][] = [
+      ['⛄', '☃'], // snowman without snow / snowman
+      ['❄', '🌨'], // snowflake / cloud with snow (both read as a snowflake)
+    ];
+
+    for (const theme of THEMES) {
+      const stripped = theme.symbols.map((symbol) => stripVariationSelectors(symbol.emoji));
+      // Unique after stripping variation selectors: no ❄ vs ❄️ style pairs,
+      // and no two symbols share the same base codepoint sequence.
+      expect(new Set(stripped).size, theme.id).toBe(stripped.length);
+      for (const group of lookalikeGroups) {
+        const present = group.filter((emoji) => stripped.includes(emoji));
+        expect(present.length, `${theme.id}: ${group.join('/')}`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
   it('validates and normalizes theme ids', () => {
     expect(isThemeId('wizard')).toBe(true);
     expect(isThemeId('forest')).toBe(true);
