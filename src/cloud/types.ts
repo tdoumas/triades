@@ -416,6 +416,8 @@ export interface LingoPlayer {
   status: LingoPlayerStatus;
   /** Guesses made so far — the only progress others can see. */
   attemptsUsed: number;
+  /** 💡 hints used (kids battles; visible to everyone). */
+  hintsUsed: number;
   solved: boolean;
   /** When the player solved or ran out of attempts (server time). */
   finishedAt: string | null;
@@ -443,6 +445,8 @@ export interface LingoBattleState {
    * in classic.
    */
   firstLetter: string | null;
+  /** Caller's own 💡 hint reveals (kids battles), position + letter. */
+  myHints: { position: number; letter: string }[];
   /** The secret word, only once the battle is finished. */
   word: string | null;
 }

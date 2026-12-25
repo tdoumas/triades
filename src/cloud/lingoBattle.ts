@@ -120,6 +120,7 @@ export function normalizeLingoPlayer(value: unknown): LingoPlayer {
       ? status
       : 'joined') as LingoPlayer['status'],
     attemptsUsed: Math.max(0, Math.round(num(r, 'attempts_used', 'attemptsUsed'))),
+    hintsUsed: Math.max(0, Math.round(num(r, 'hints_used', 'hintsUsed'))),
     solved: r.solved === true,
     finishedAt: nullableStr(r, 'finished_at', 'finishedAt'),
     rank: normalizeRank(r.rank),
@@ -164,6 +165,17 @@ export function normalizeLingoState(value: unknown): LingoBattleState {
       const letter = nullableStr(r, 'first_letter', 'firstLetter');
       return letter !== null && /^[Α-Ω]$/.test(letter) ? letter : null;
     })(),
+    myHints: (Array.isArray(r.my_hints ?? r.myHints)
+      ? ((r.my_hints ?? r.myHints) as unknown[])
+      : []
+    ).flatMap((row) => {
+      const hint = asRecord(row);
+      const position = Math.round(num(hint, 'position'));
+      const letter = str(hint, 'letter');
+      return /^[Α-Ω]$/.test(letter) && position >= 0 && position < battle.wordLength
+        ? [{ position, letter }]
+        : [];
+    }),
     // Anti-leak: only trust a revealed word once the battle finished,
     // even if a buggy/old payload sent one earlier.
     word:
@@ -376,4 +388,9 @@ export function activeLingoRef(): ActiveLingoRef | null {
 
 export function setActiveLingoRef(ref: ActiveLingoRef | null): void {
   storageSet(ACTIVE_LINGO_KEY, ref ? JSON.stringify(ref) : null);
+}
+
+/** 💡 Kids battle hint: server reveals one letter position. */
+export function useLingoHint(battleId: string): Promise<LingoBattleState> {
+  return rpcLingoState('use_lingo_hint', { p_battle_id: battleId });
 }

@@ -1,5 +1,5 @@
 import type { SoundEffect } from '../audio';
-import { endCardHtml, lingoStars } from '../endCard';
+import { endCardHtml } from '../endCard';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import {
@@ -17,6 +17,7 @@ import {
   setLingoReady,
   setPendingLingoCode,
   submitLingoGuess,
+  useLingoHint,
   subscribeLingoBattle,
 } from '../cloud/lingoBattle';
 import type { LingoBattleState, Profile } from '../cloud/types';
@@ -42,7 +43,10 @@ import {
   keyboardStates,
   lingoVariantInfo,
   lingoVariantLabel,
+  LINGO_MAX_HINTS,
+  lingoStarsWithHints,
   migrateLingoStatsEntry,
+  nextHintPosition,
   normalizeGreek,
   patternFromString,
   recordLingoResult,
@@ -208,6 +212,7 @@ export class LingoGame {
   private soloInput = '';
   private soloSolved = false;
   private soloTimedOut = false;
+  private soloHints: { position: number; letter: string }[] = [];
   private soloDeadlineMs: number | null = null;
   private soloTimer: number | null = null;
   /** Playing today's daily word (classic rules, one play per day). */
@@ -337,6 +342,7 @@ export class LingoGame {
         this.soloInput,
         this.soloSolved,
         this.soloTimedOut,
+        this.soloHints.map((hint) => hint.position).join(','),
       ].join('|');
     }
     if (this.mode === 'menu') {
@@ -356,6 +362,7 @@ export class LingoGame {
       this.battleInput,
       this.submittingGuess,
       state.myGuesses.map((row) => row.guess).join(','),
+      state.myHints.map((hint) => hint.position).join(','),
       state.word ?? '',
       state.players
         .map(
@@ -504,6 +511,27 @@ export class LingoGame {
     return `<div class="lingo-keyboard" role="group" aria-label="Πληκτρολόγιο">${rows}</div>`;
   }
 
+  /** 💡 Revealed hint letters as a strip above the board. */
+  private hintStripHtml(
+    hints: { position: number; letter: string }[],
+    wordLength: number,
+  ): string {
+    if (hints.length === 0) return '';
+    const tiles = Array.from({ length: wordLength }, (_, index) => {
+      const hint = hints.find((entry) => entry.position === index);
+      return `<span class="lingo-tile hint-tile${hint ? ' given' : ''}" aria-hidden="true">${hint ? escapeHtml(hint.letter) : '·'}</span>`;
+    }).join('');
+    return `<div class="lingo-hint-strip" role="img" aria-label="Βοήθειες: ${hints
+      .map((hint) => `θέση ${hint.position + 1} το ${hint.letter}`)
+      .join(', ')}">💡 ${tiles}</div>`;
+  }
+
+  private hintButtonHtml(action: string, hintsUsed: number, disabled: boolean): string {
+    return `<button type="button" class="lingo-icon-btn" data-lingo-action="${action}"
+      ${disabled || hintsUsed >= LINGO_MAX_HINTS ? 'disabled' : ''}
+      aria-label="Βοήθεια: δείξε μου ένα γράμμα" title="Βοήθεια 💡 (${LINGO_MAX_HINTS - hintsUsed} ακόμη)">💡</button>`;
+  }
+
   private messageHtml(): string {
     return `<p class="lingo-message" role="status" aria-live="polite">${escapeHtml(this.message) || '&nbsp;'}</p>`;
   }
@@ -621,9 +649,11 @@ export class LingoGame {
           <span class="lingo-progress">${headerLabel}${category ? ` · ${category}` : ''}</span>
           ${this.soloDeadlineMs !== null ? this.timerHtml(this.soloDeadlineMs) : ''}
           <span class="lingo-progress">${this.soloGuesses.length}/${info.maxAttempts}</span>
+          ${this.soloDifficulty === 'kids' && !this.soloDaily ? this.hintButtonHtml('solo-hint', this.soloHints.length, this.flippingRow >= 0) : ''}
           ${this.modeChipsHtml()}
         </div>
         ${this.messageHtml()}
+        ${this.hintStripHtml(this.soloHints, info.wordLength)}
         ${board}
         ${keyboard}`;
     }
@@ -651,7 +681,7 @@ export class LingoGame {
         ${board}
         ${endCardHtml({
           title,
-          stars: lingoStars(this.soloGuesses.length, info.maxAttempts, this.soloSolved),
+          stars: lingoStarsWithHints(this.soloGuesses.length, info.maxAttempts, this.soloSolved, this.soloHints.length),
           stats: [
             `Η λέξη ήταν <strong>${escapeHtml(this.soloAnswer)}</strong>${category ? ` ${category}` : ''}`,
             this.soloDaily
@@ -662,7 +692,7 @@ export class LingoGame {
             ...(this.soloDaily
               ? []
               : [
-                  `${lingoDifficultyLabel(this.soloDifficulty)} · ${lingoVariantLabel(this.soloVariant)}${this.soloHardMode ? ' · 🔥 Σκληρός κανόνας' : ''}`,
+                  `${lingoDifficultyLabel(this.soloDifficulty)} · ${lingoVariantLabel(this.soloVariant)}${this.soloHardMode ? ' · 🔥 Σκληρός κανόνας' : ''}${this.soloHints.length > 0 ? ` · 💡 ${this.soloHints.length} βοήθει${this.soloHints.length === 1 ? 'α' : 'ες'}` : ''}`,
                 ]),
           ],
           buttons: this.soloDaily
@@ -700,6 +730,7 @@ export class LingoGame {
     this.soloInput = this.soloFirstLetter() ?? '';
     this.soloSolved = false;
     this.soloTimedOut = false;
+    this.soloHints = [];
     this.soloPhase = 'playing';
     this.message = '';
     this.shakeRow = false;
@@ -723,6 +754,7 @@ export class LingoGame {
     this.soloInput = '';
     this.soloSolved = entry?.solved ?? false;
     this.soloTimedOut = false;
+    this.soloHints = [];
     this.soloDeadlineMs = null;
     this.soloPhase = entry?.done ? 'done' : 'playing';
     this.message = '';
@@ -800,6 +832,36 @@ export class LingoGame {
     this.deps.play(solved ? 'fanfare' : 'lose');
     this.deps.vibrate(solved ? [60, 40, 60, 40, 120] : 80);
     if (this.soloDifficulty === 'kids') speakLingoWord(this.soloAnswer);
+    this.render(true);
+  }
+
+  /** 💡 Kids solo hint: reveal one letter, costs a star. */
+  private useSoloHint(): void {
+    if (
+      this.soloPhase !== 'playing' ||
+      this.soloDifficulty !== 'kids' ||
+      this.soloDaily ||
+      this.soloHints.length >= LINGO_MAX_HINTS ||
+      this.flippingRow >= 0
+    ) {
+      return;
+    }
+    const info = lingoDifficultyInfo(this.soloDifficulty);
+    const position = nextHintPosition(
+      info.wordLength,
+      this.soloGuesses,
+      this.soloHints.map((hint) => hint.position),
+      this.soloFirstLetter() !== null,
+    );
+    if (position === null) {
+      this.message = '💡 Τα ξέρεις ήδη όλα!';
+      this.render(true);
+      return;
+    }
+    const letter = this.soloAnswer[position] as string;
+    this.soloHints = [...this.soloHints, { position, letter }];
+    this.message = `💡 Στη θέση ${position + 1} είναι το ${letter}!`;
+    this.deps.play('hint');
     this.render(true);
   }
 
@@ -1080,12 +1142,14 @@ export class LingoGame {
         <span class="lingo-progress">🔤 ${lingoDifficultyLabel(battle.difficulty)} · ${lingoVariantLabel(battle.variant)}${battle.hardMode ? ' · 🔥' : ''}${session.state.categoryEmoji ? ` · ${session.state.categoryEmoji}` : ''}</span>
         ${deadlineMs !== null && !countingDown ? this.timerHtml(deadlineMs) : ''}
         <span class="lingo-progress">${me?.attemptsUsed ?? 0}/${battle.maxAttempts}</span>
+        ${battle.difficulty === 'kids' && !iAmDone ? this.hintButtonHtml('battle-hint', session.state.myHints.length, !canType || this.busy) : ''}
         ${this.modeChipsHtml()}
         <button type="button" class="lingo-icon-btn" data-lingo-action="leave"
           aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
       </div>
       ${this.scoreboardHtml(session.state, profile)}
       <p class="lingo-message" role="status" aria-live="polite">${escapeHtml(statusMessage) || '&nbsp;'}</p>
+      ${this.hintStripHtml(session.state.myHints, battle.wordLength)}
       <div class="lingo-board-wrap">
         ${this.boardHtml(myGuesses, this.battleInput, battle.wordLength, battle.maxAttempts, canType, session.state.firstLetter)}
         ${
@@ -1165,6 +1229,12 @@ export class LingoGame {
         break;
       case 'solo-start':
         this.startSolo();
+        break;
+      case 'solo-hint':
+        this.useSoloHint();
+        break;
+      case 'battle-hint':
+        void this.useBattleHint();
         break;
       case 'daily-start':
       case 'daily-view':
@@ -1306,6 +1376,29 @@ export class LingoGame {
       this.battleInput += key;
       this.message = '';
       this.deps.play('pick');
+      this.render(true);
+    }
+  }
+
+  /** 💡 Kids battle hint: the server reveals one letter position. */
+  private async useBattleHint(): Promise<void> {
+    const session = this.session;
+    if (!session || this.busy) return;
+    this.busy = true;
+    try {
+      const next = await useLingoHint(session.battleId);
+      if (this.session !== session) return;
+      const hint = next.myHints[next.myHints.length - 1];
+      if (hint) {
+        this.message = `💡 Στη θέση ${hint.position + 1} είναι το ${hint.letter}!`;
+      }
+      this.mergeKnownPlayers(next);
+      this.handleState(next);
+    } catch (error) {
+      if (this.session !== session) return;
+      this.menuError = friendlyError(error);
+    } finally {
+      this.busy = false;
       this.render(true);
     }
   }

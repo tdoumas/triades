@@ -4580,6 +4580,22 @@ body.spot-mode .cloudbar {
   border-style: dashed;
 }
 
+.lingo-hint-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 2px 0 6px;
+  font-size: 18px;
+}
+
+.lingo-hint-strip .hint-tile {
+  width: 34px;
+  height: 34px;
+  font-size: 18px;
+  border-radius: 8px;
+}
+
 .lingo-tile.flip {
   animation: lingo-flip 0.55s ease both;
   animation-delay: var(--flip-delay, 0ms);

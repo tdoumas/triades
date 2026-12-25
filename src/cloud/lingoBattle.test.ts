@@ -158,6 +158,7 @@ function player(partial: Partial<LingoPlayer>): LingoPlayer {
     ready: true,
     status: 'finished',
     attemptsUsed: 6,
+    hintsUsed: 0,
     solved: false,
     finishedAt: null,
     rank: null,

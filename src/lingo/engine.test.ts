@@ -11,7 +11,9 @@ import {
   keyboardStates,
   lingoStars,
   lingoVariantInfo,
+  lingoStarsWithHints,
   migrateLingoStatsEntry,
+  nextHintPosition,
   normalizeGreek,
   patternFromString,
   patternToString,
@@ -262,5 +264,37 @@ describe('migrateLingoStatsEntry', () => {
     expect(migrateLingoStatsEntry(null, 6)).toEqual({});
     expect(migrateLingoStatsEntry('nope', 6)).toEqual({});
     expect(migrateLingoStatsEntry({}, 6)).toEqual({});
+  });
+});
+
+describe('kids hint', () => {
+  it('reveals the leftmost unknown position', () => {
+    expect(nextHintPosition(4, [], [], false)).toBe(0);
+    expect(nextHintPosition(4, [], [0], false)).toBe(1);
+    expect(nextHintPosition(4, [], [], true)).toBe(1);
+    expect(
+      nextHintPosition(
+        4,
+        [{ guess: 'ΓΑΤΑ', pattern: ['green', 'gray', 'green', 'gray'] }],
+        [],
+        false,
+      ),
+    ).toBe(1);
+    expect(
+      nextHintPosition(
+        4,
+        [{ guess: 'ΓΑΤΑ', pattern: ['green', 'green', 'green', 'green'] }],
+        [],
+        false,
+      ),
+    ).toBeNull();
+  });
+
+  it('each hint costs a star, minimum one', () => {
+    expect(lingoStarsWithHints(2, 10, true, 0)).toBe(3);
+    expect(lingoStarsWithHints(2, 10, true, 1)).toBe(2);
+    expect(lingoStarsWithHints(2, 10, true, 2)).toBe(1);
+    expect(lingoStarsWithHints(9, 10, true, 2)).toBe(1);
+    expect(lingoStarsWithHints(10, 10, false, 1)).toBe(0);
   });
 });

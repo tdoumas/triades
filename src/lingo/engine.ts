@@ -5,6 +5,8 @@
  * mirrors evaluateGuess() in SQL (lingo_pattern) for battles.
  */
 
+import { lingoStars } from '../endCard';
+
 export type LetterState = 'green' | 'yellow' | 'gray';
 
 /** The 24 Greek letters, in keyboard rows. */
@@ -115,7 +117,7 @@ export function keyboardStates(
   return states;
 }
 
-export { lingoStars } from '../endCard';
+export { lingoStars };
 
 // --- Variants -----------------------------------------------------------
 
@@ -361,4 +363,46 @@ export function speakLingoWord(word: string): void {
   } catch {
     // Speech is a nicety; never break the game over it.
   }
+}
+
+// --- Kids hint (💡) ------------------------------------------------------
+
+/** Max hints per kids game (solo and battle). */
+export const LINGO_MAX_HINTS = 2;
+
+/**
+ * Next position a hint should reveal: the leftmost letter that is
+ * not already known green, not the given first letter and not
+ * already hinted. Returns null when nothing is left to reveal.
+ * The server mirrors this in use_lingo_hint() for battles.
+ */
+export function nextHintPosition(
+  wordLength: number,
+  guesses: readonly { guess: string; pattern: readonly LetterState[] }[],
+  hintedPositions: readonly number[],
+  firstLetterGiven: boolean,
+): number | null {
+  const known = new Set<number>(hintedPositions);
+  if (firstLetterGiven) known.add(0);
+  for (const row of guesses) {
+    row.pattern.forEach((state, index) => {
+      if (state === 'green') known.add(index);
+    });
+  }
+  for (let index = 0; index < wordLength; index += 1) {
+    if (!known.has(index)) return index;
+  }
+  return null;
+}
+
+/** Stars with the hint penalty: -1 star per hint, minimum 1. */
+export function lingoStarsWithHints(
+  attemptsUsed: number,
+  maxAttempts: number,
+  solved: boolean,
+  hintsUsed: number,
+): number {
+  const stars = lingoStars(attemptsUsed, maxAttempts, solved);
+  if (stars === 0) return 0;
+  return Math.max(1, stars - hintsUsed);
 }
