@@ -293,3 +293,79 @@ export interface ArrowsBattleState {
   battle: ArrowsBattle;
   players: ArrowsPlayer[];
 }
+
+// --- «Κουίζ» (quiz) battles ---------------------------------------------
+
+export type QuizBattleStatus =
+  | 'waiting'
+  | 'countdown'
+  | 'playing'
+  | 'finished'
+  | 'cancelled'
+  | 'expired';
+
+export type QuizPlayerStatus = 'joined' | 'ready' | 'playing' | 'finished' | 'left';
+
+export interface QuizBattle {
+  id: string;
+  familyId: string;
+  code: string;
+  category: string;
+  difficulty: 'kids' | 'family' | 'hard';
+  status: QuizBattleStatus;
+  currentQuestion: number;
+  questionsTotal: number;
+  createdBy: string;
+  startsAt: string | null;
+  finishedAt: string | null;
+  winnerProfileId: string | null;
+  expiresAt: string | null;
+  createdAt: string | null;
+}
+
+export interface QuizPlayer {
+  battleId: string;
+  profileId: string;
+  slot: number;
+  isHost: boolean;
+  ready: boolean;
+  status: QuizPlayerStatus;
+  score: number;
+  correctCount: number;
+  rank: number | null;
+  displayName?: string;
+  avatar?: string;
+}
+
+export interface QuizAnswerInfo {
+  profileId: string;
+  /** Display index the player picked; null = no answer. */
+  displayIndex: number | null;
+  correct: boolean;
+  points: number;
+}
+
+export interface QuizQuestionInfo {
+  questionNo: number;
+  questionId: string;
+  /** Display order: indices into the bank question's options. */
+  optionOrder: number[];
+  phase: 'answering' | 'reveal';
+  startsAt: string | null;
+  endsAt: string | null;
+  revealUntil: string | null;
+  /** Caller's own pick (display index), if already answered. */
+  myAnswer: number | null;
+  /** How many active players have answered so far. */
+  answeredCount: number;
+  /** Only present during reveal; never sent before it. */
+  correctDisplayIndex: number | null;
+  /** Per-player results, only present during reveal. */
+  answers: QuizAnswerInfo[];
+}
+
+export interface QuizBattleState {
+  battle: QuizBattle;
+  players: QuizPlayer[];
+  question: QuizQuestionInfo | null;
+}

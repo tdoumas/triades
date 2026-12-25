@@ -15,7 +15,11 @@ export type SoundEffect =
   | 'button'
   | 'themeChange'
   | 'whoosh'
-  | 'thud';
+  | 'thud'
+  | 'correct'
+  | 'wrong'
+  | 'tick'
+  | 'fanfare';
 
 export interface SoundProfile {
   /** Multiplies every note frequency for the theme's overall register. */
@@ -156,6 +160,27 @@ const EFFECT_NOTES: Record<SoundEffect, Note[]> = {
     { freq: 880, offset: 0.08, duration: 0.15, gain: 0.065 },
     { freq: 1175, offset: 0.16, duration: 0.22, gain: 0.06 },
   ],
+  // Quiz: bright two-note ding for a correct answer.
+  correct: [
+    { freq: 1046, offset: 0, duration: 0.16, gain: 0.09 },
+    { freq: 1568, offset: 0.09, duration: 0.28, gain: 0.09 },
+  ],
+  // Quiz: low square buzz for a wrong answer.
+  wrong: [
+    { freq: 196, offset: 0, duration: 0.22, gain: 0.06, wave: 'square' },
+    { freq: 185, offset: 0.05, duration: 0.22, gain: 0.05, wave: 'square' },
+  ],
+  // Quiz: short countdown tick for the last seconds.
+  tick: [{ freq: 1175, offset: 0, duration: 0.06, gain: 0.055 }],
+  // Quiz: little trumpet-ish fanfare for the final result.
+  fanfare: [
+    { freq: 523, offset: 0, duration: 0.16, gain: 0.085, wave: 'triangle' },
+    { freq: 523, offset: 0.16, duration: 0.16, gain: 0.085, wave: 'triangle' },
+    { freq: 523, offset: 0.32, duration: 0.16, gain: 0.085, wave: 'triangle' },
+    { freq: 659, offset: 0.48, duration: 0.42, gain: 0.09, wave: 'triangle' },
+    { freq: 784, offset: 0.62, duration: 0.42, gain: 0.07, wave: 'triangle' },
+    { freq: 1046, offset: 0.76, duration: 0.5, gain: 0.07, wave: 'triangle' },
+  ],
 };
 
 export function getSoundProfile(theme: ThemeId): SoundProfile {
@@ -281,6 +306,18 @@ export const sounds = {
   },
   thud(theme?: ThemeId): void {
     playSound('thud', theme);
+  },
+  correct(theme?: ThemeId): void {
+    playSound('correct', theme);
+  },
+  wrong(theme?: ThemeId): void {
+    playSound('wrong', theme);
+  },
+  tick(theme?: ThemeId): void {
+    playSound('tick', theme);
+  },
+  fanfare(theme?: ThemeId): void {
+    playSound('fanfare', theme);
   },
 };
 

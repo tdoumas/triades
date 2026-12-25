@@ -26,6 +26,8 @@ import { activeDrawRef, pendingDrawCode, setPendingDrawCode } from './cloud/draw
 import { DrawGame, bindDrawJoinForm } from './draw/drawGame';
 import { activeArrowsRef, pendingArrowsCode, setPendingArrowsCode } from './cloud/arrowsBattle';
 import { ArrowsGame, bindArrowsJoinForm } from './arrows/arrowsGame';
+import { activeQuizRef, pendingQuizCode, setPendingQuizCode } from './cloud/quizBattle';
+import { QuizGame, bindQuizJoinForm } from './quiz/quizGame';
 import './style.css';
 
 const app = document.getElementById('app') as HTMLDivElement;
@@ -64,6 +66,11 @@ app.innerHTML = `
         <span class="home-card-art" aria-hidden="true">🏹⬆️➡️</span>
         <span class="home-card-name">Βέλη</span>
         <span class="home-card-sub" aria-hidden="true">⬅️ ❤️ ⬇️</span>
+      </button>
+      <button id="homeQuizBtn" class="home-card home-card-quiz" type="button">
+        <span class="home-card-art" aria-hidden="true">❓🦁🌍</span>
+        <span class="home-card-name">Κουίζ</span>
+        <span class="home-card-sub" aria-hidden="true">⭐ ⚽ 🔬</span>
       </button>
     </section>
 
@@ -114,6 +121,8 @@ app.innerHTML = `
     <section id="drawGame" class="draw-game" hidden aria-label="Σκίτσο-Μάντεψε"></section>
 
     <section id="arrowsGame" class="arrows-game" hidden aria-label="Βέλη"></section>
+
+    <section id="quizGame" class="quiz-game" hidden aria-label="Κουίζ"></section>
   </div>
 
   <div id="overlay" class="overlay" hidden>
@@ -152,11 +161,12 @@ interface BattleMode {
 let battleMode: BattleMode | null = null;
 
 /** Which top-level screen is visible: home picker or one of the games. */
-type Screen = 'home' | 'tiles' | 'spot' | 'draw' | 'arrows';
+type Screen = 'home' | 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz';
 let activeScreen: Screen = 'home';
 let spotGame: SpotGame | null = null;
 let drawGame: DrawGame | null = null;
 let arrowsGame: ArrowsGame | null = null;
+let quizGame: QuizGame | null = null;
 let applyingCloudProgress = false;
 
 function currentTheme() {
@@ -866,6 +876,7 @@ const SCREEN_TITLES: Record<Screen, string> = {
   spot: '<span aria-hidden="true">🔍</span> Διαφορά',
   draw: '<span aria-hidden="true">🎨</span> Σκίτσο',
   arrows: '<span aria-hidden="true">🏹</span> Βέλη',
+  quiz: '<span aria-hidden="true">❓</span> Κουίζ',
 };
 
 function battleLocked(): boolean {
@@ -873,7 +884,8 @@ function battleLocked(): boolean {
     battleMode !== null ||
     (spotGame?.battleActive ?? false) ||
     (drawGame?.battleActive ?? false) ||
-    (arrowsGame?.battleActive ?? false)
+    (arrowsGame?.battleActive ?? false) ||
+    (quizGame?.battleActive ?? false)
   );
 }
 
@@ -907,11 +919,13 @@ function showScreen(screen: Screen, force = false): void {
   document.body.classList.toggle('spot-mode', screen === 'spot');
   document.body.classList.toggle('screen-draw', screen === 'draw');
   document.body.classList.toggle('screen-arrows', screen === 'arrows');
+  document.body.classList.toggle('screen-quiz', screen === 'quiz');
   $('homeScreen').hidden = screen !== 'home';
   $('tileGame').hidden = screen !== 'tiles';
   $('spotGame').hidden = screen !== 'spot';
   $('drawGame').hidden = screen !== 'draw';
   $('arrowsGame').hidden = screen !== 'arrows';
+  $('quizGame').hidden = screen !== 'quiz';
   if (screen !== 'tiles') $('battleBar').hidden = true;
   else if (battleMode) $('battleBar').hidden = false;
   document.querySelector('.logo')!.innerHTML = SCREEN_TITLES[screen];
@@ -921,6 +935,8 @@ function showScreen(screen: Screen, force = false): void {
   else drawGame?.hide();
   if (screen === 'arrows') arrowsGame?.show();
   else arrowsGame?.hide();
+  if (screen === 'quiz') quizGame?.show();
+  else quizGame?.hide();
   updateNav();
 }
 
@@ -943,6 +959,10 @@ $<HTMLButtonElement>('homeDrawBtn').addEventListener('click', () => {
 $<HTMLButtonElement>('homeArrowsBtn').addEventListener('click', () => {
   play('button');
   showScreen('arrows');
+});
+$<HTMLButtonElement>('homeQuizBtn').addEventListener('click', () => {
+  play('button');
+  showScreen('quiz');
 });
 
 // --- Cloud profiles / leaderboard / battles ------------------------------
@@ -977,6 +997,14 @@ if (arrowsParam) {
   setPendingArrowsCode(normalizeCode(arrowsParam));
   const url = new URL(window.location.href);
   url.searchParams.delete('arrows');
+  window.history.replaceState(null, '', url.toString());
+}
+
+const quizParam = new URLSearchParams(window.location.search).get('quiz');
+if (quizParam) {
+  setPendingQuizCode(normalizeCode(quizParam));
+  const url = new URL(window.location.href);
+  url.searchParams.delete('quiz');
   window.history.replaceState(null, '', url.toString());
 }
 
@@ -1040,6 +1068,16 @@ arrowsGame = new ArrowsGame($('arrowsGame'), {
 });
 bindArrowsJoinForm($('arrowsGame'), arrowsGame);
 
+quizGame = new QuizGame($('quizGame'), {
+  getProfile: () => cloudUi.currentProfile,
+  openProfile: () => cloudUi.openProfile(),
+  toast: (message) => showToast(message),
+  play,
+  vibrate: (pattern) => vibrate(pattern, progress.vibration),
+  onBattleActiveChange: () => updateNav(),
+});
+bindQuizJoinForm($('quizGame'), quizGame);
+
 // Landing screen: an invite link, a pending code or an active battle goes
 // straight to its game (cloud init resumes/joins it); otherwise home.
 const initialScreen: Screen =
@@ -1051,8 +1089,11 @@ const initialScreen: Screen =
         ? 'draw'
         : arrowsParam || pendingArrowsCode() || activeArrowsRef()
           ? 'arrows'
-          : 'home';
+          : quizParam || pendingQuizCode() || activeQuizRef()
+            ? 'quiz'
+            : 'home';
 showScreen(initialScreen, true);
 if (spotParam) spotGame.handlePendingCode(normalizeCode(spotParam));
 if (drawParam) drawGame.handlePendingCode(normalizeCode(drawParam));
 if (arrowsParam) arrowsGame.handlePendingCode(normalizeCode(arrowsParam));
+if (quizParam) quizGame.handlePendingCode(normalizeCode(quizParam));

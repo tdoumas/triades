@@ -134,7 +134,8 @@ grants or policies.
 
 Realtime publishes `profiles`, `progress`, `score_events`, `battles`,
 `battle_players`, `spot_battles`, `spot_players`, `spot_claims`,
-`draw_battles`, `draw_players`, `arrows_battles`, `arrows_players`
+`draw_battles`, `draw_players`, `arrows_battles`, `arrows_players`,
+`quiz_battles`, `quiz_players`
 (RLS applies to subscribers).
 
 ## RPCs (authenticated unless noted)
@@ -307,6 +308,69 @@ server timestamps decide finish order. RPCs return
 - `expire_arrows_battle(p_battle_id)` — forces lazy
   expiry/finalization. Battles expire after 30 minutes; a started
   battle with progress is finalized with the current ranking instead.
+
+### Quiz battles («Κουίζ»)
+
+Tables `quiz_battles` (code, `category` incl. `all`, `difficulty`
+`kids`/`family`/`hard`, status, `current_question`, `questions_total`,
+`starts_at`, winner — deliberately **no seed column**) and
+`quiz_players` (slot, ready, status, `score`, `correct_count`,
+`rank`). The 10 questions of a match live in secret `quiz_questions`
+(question id, shuffled `option_order`, `correct_display_index`,
+server `starts_at`/`ends_at`/`reveal_until`/`scored_at`) and answers
+in secret `quiz_answers`; both have RLS enabled with **no client
+select policy/grant** and are not in the Realtime publication.
+Realtime publishes only `quiz_battles`/`quiz_players`.
+
+The server secretly picks question ids from the bank pools mirrored
+in SQL (`quiz_question_count`) and validates/scoring uses the
+mirrored correct indices (`quiz_correct_index`). Those two functions
+are generated from `src/quiz/questions.ts` — if the question bank
+changes (add/remove/reorder), regenerate them in a new migration;
+appending at the end of a category/difficulty group is the safe way
+to grow the bank. The bank itself ships in the client, so this is a
+family-trust model, but payloads never contain the correct index or
+other players' answers before the reveal: `get_quiz_battle_state`
+returns the current question (id + option order + own answer +
+answered count) only once its server window has started, and adds
+`correct_display_index` + all answers only in the reveal phase.
+
+Timing is server-arbitrated: all-ready starts a 5s countdown and
+creates the secret questions; each question runs 20s (`kids`) or 15s,
+then a 4s reveal. `advance_quiz_battle` lazily scores a question when
+its window ends or every active player has answered, opens the
+reveal, activates the next question and finalizes after the last
+reveal (rank by score, then correct count; ties share a rank; sole
+top scorer with score > 0 wins). Correct answers score
+`100 + round(100 * remaining/total)`; wrong/no answer scores 0.
+RPCs return `{ battle, players, question }` unless noted:
+
+- `create_quiz_battle(p_category, p_difficulty)` /
+  `join_quiz_battle(p_code)` — 2-4 players, same family, lobby
+  (`waiting`). Creating/joining is blocked while the caller is in
+  another active battle of any of the five games (the tile/spot/draw/
+  arrows assert functions were redefined in this migration to check
+  quiz too, and vice versa).
+- `set_quiz_ready(p_battle_id, p_ready)` — all ready (≥2) starts the
+  countdown and creates the secret questions; un-readying before
+  `starts_at` cancels back to `waiting` and deletes them.
+- `get_quiz_battle_state(p_battle_id)` — filtered state read (the only
+  question read path); also lazily advances/finalizes overdue phases.
+- `submit_quiz_answer(p_battle_id, p_question_no, p_display_index)` —
+  first answer per player/question inside the server window; returns
+  the filtered state (which may already be the reveal if everyone has
+  answered), never correctness before reveal.
+- `leave_quiz_battle(p_battle_id)` — lobby leave deletes the row and
+  passes host; leaving during countdown/play marks `left` (score
+  stands); if nobody remains, the current question is scored and the
+  battle finalized.
+- `rematch_quiz_battle(p_battle_id)` — finished battles only, same
+  category/difficulty, fresh code and questions, previous non-left
+  participants pre-joined, nobody ready; idempotent while a live
+  rematch exists.
+- `expire_quiz_battle(p_battle_id)` — forces lazy expiry/finalization.
+  Battles expire after 30 minutes; a started battle with answers is
+  finalized with the current ranking instead.
 
 Identity helpers `current_profile_id()`, `current_family_id()` and
 `is_parent()` are executable by `authenticated` (RLS policies use
