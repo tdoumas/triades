@@ -117,6 +117,134 @@ export function keyboardStates(
 
 export { lingoStars } from '../endCard';
 
+// --- Variants -----------------------------------------------------------
+
+/**
+ * How a game is played, on top of the difficulty:
+ * - classic: no help, no clock (the original game);
+ * - first-timed: the first letter is given/locked, 2:00 total clock;
+ * - first: the first letter is given/locked, no clock (relaxed/kids).
+ */
+export type LingoVariant = 'classic' | 'first-timed' | 'first';
+
+export interface LingoVariantInfo {
+  id: LingoVariant;
+  icon: string;
+  label: string;
+  /** Short explanation shown under the picker. */
+  hint: string;
+  firstLetter: boolean;
+  /** Total countdown in seconds, or null for no clock. */
+  timeLimitSeconds: number | null;
+}
+
+export const LINGO_TIME_LIMIT_SECONDS = 120;
+
+export const LINGO_VARIANTS: readonly LingoVariantInfo[] = [
+  {
+    id: 'classic',
+    icon: '🔤',
+    label: 'Κλασικό',
+    hint: 'Χωρίς βοήθεια, χωρίς χρόνο',
+    firstLetter: false,
+    timeLimitSeconds: null,
+  },
+  {
+    id: 'first-timed',
+    icon: '⏱️',
+    label: 'Πρώτο γράμμα + χρόνος',
+    hint: 'Το πρώτο γράμμα δίνεται, έχεις 2:00 συνολικά',
+    firstLetter: true,
+    timeLimitSeconds: LINGO_TIME_LIMIT_SECONDS,
+  },
+  {
+    id: 'first',
+    icon: '🔠',
+    label: 'Πρώτο γράμμα',
+    hint: 'Το πρώτο γράμμα δίνεται, χωρίς χρόνο',
+    firstLetter: true,
+    timeLimitSeconds: null,
+  },
+];
+
+export function isLingoVariant(value: unknown): value is LingoVariant {
+  return value === 'classic' || value === 'first-timed' || value === 'first';
+}
+
+export function lingoVariantInfo(variant: LingoVariant): LingoVariantInfo {
+  return (
+    LINGO_VARIANTS.find((entry) => entry.id === variant) ??
+    (LINGO_VARIANTS[0] as LingoVariantInfo)
+  );
+}
+
+export function lingoVariantLabel(variant: LingoVariant): string {
+  const info = lingoVariantInfo(variant);
+  return `${info.icon} ${info.label}`;
+}
+
+/** Whole seconds left until a deadline (never negative). */
+export function remainingSeconds(deadlineMs: number, nowMs: number): number {
+  return Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000));
+}
+
+export function isTimeUp(deadlineMs: number, nowMs: number): boolean {
+  return nowMs >= deadlineMs;
+}
+
+/** 120 -> "2:00", 65 -> "1:05", 9 -> "0:09". */
+export function formatCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, Math.round(totalSeconds));
+  const minutes = Math.floor(safe / 60);
+  const seconds = safe % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+// --- Hard mode (🔥 σκληρός κανόνας) -------------------------------------
+
+/**
+ * With hard mode on, every guess must use the hints already
+ * revealed: green letters stay in their position and yellow (or
+ * green) letters must appear at least as many times as the most
+ * copies revealed in a single earlier guess. Returns a Greek
+ * rejection message, or null when the guess is legal. The server
+ * mirrors this in SQL (lingo_hard_mode_violation) for battles.
+ */
+export function hardModeViolation(
+  guess: string,
+  history: readonly { guess: string; pattern: readonly LetterState[] }[],
+): string | null {
+  for (const row of history) {
+    for (let i = 0; i < row.guess.length; i += 1) {
+      if (row.pattern[i] === 'green' && guess[i] !== row.guess[i]) {
+        return `Πρέπει να χρησιμοποιήσεις το γράμμα ${row.guess[i]} στη θέση ${i + 1}`;
+      }
+    }
+  }
+  const required = new Map<string, number>();
+  for (const row of history) {
+    const revealed = new Map<string, number>();
+    for (let i = 0; i < row.guess.length; i += 1) {
+      if (row.pattern[i] === 'green' || row.pattern[i] === 'yellow') {
+        const letter = row.guess[i] as string;
+        revealed.set(letter, (revealed.get(letter) ?? 0) + 1);
+      }
+    }
+    for (const [letter, count] of revealed) {
+      required.set(letter, Math.max(required.get(letter) ?? 0, count));
+    }
+  }
+  for (const [letter, count] of required) {
+    const have = [...guess].filter((candidate) => candidate === letter).length;
+    if (have < count) {
+      return count > 1
+        ? `Πρέπει να χρησιμοποιήσεις το γράμμα ${letter} ${count} φορές`
+        : `Πρέπει να χρησιμοποιήσεις το γράμμα ${letter}`;
+    }
+  }
+  return null;
+}
+
 // --- Solo statistics (local, per profile and difficulty) ---------------
 
 export interface LingoStats {
@@ -190,6 +318,30 @@ export function sanitizeLingoStats(
     bestStreak: num('bestStreak'),
     distribution,
   };
+}
+
+/**
+ * Stats are stored per difficulty AND variant. Older saves hold one
+ * flat LingoStats per difficulty (played before variants existed);
+ * those count as classic. Accepts either shape and returns the
+ * nested per-variant record, sanitized.
+ */
+export function migrateLingoStatsEntry(
+  value: unknown,
+  maxAttempts: number,
+): Partial<Record<LingoVariant, LingoStats>> {
+  if (!value || typeof value !== 'object') return {};
+  const record = value as Record<string, unknown>;
+  if (typeof record.played === 'number') {
+    return { classic: sanitizeLingoStats(record, maxAttempts) };
+  }
+  const out: Partial<Record<LingoVariant, LingoStats>> = {};
+  for (const variant of LINGO_VARIANTS) {
+    if (record[variant.id] !== undefined) {
+      out[variant.id] = sanitizeLingoStats(record[variant.id], maxAttempts);
+    }
+  }
+  return out;
 }
 
 /** Speak a word aloud in Greek (kids end-of-game 🔊). */

@@ -9,6 +9,11 @@ import type {
   Profile,
 } from './types';
 import {
+  isLingoVariant,
+  lingoVariantInfo,
+  type LingoVariant,
+} from '../lingo/engine';
+import {
   isLingoDifficulty,
   lingoDifficultyInfo,
   type LingoDifficulty,
@@ -66,11 +71,28 @@ export function normalizeLingoBattle(value: unknown): LingoBattle {
   const info = lingoDifficultyInfo(
     isLingoDifficulty(difficulty) ? difficulty : 'family',
   );
+  const variantRaw = str(r, 'variant');
+  const variant: LingoVariant = isLingoVariant(variantRaw)
+    ? variantRaw
+    : 'classic';
+  const timeLimit = Math.round(
+    num(r, 'time_limit_seconds', 'timeLimitSeconds'),
+  );
   return {
     id: str(r, 'id', 'battle_id', 'battleId'),
     familyId: str(r, 'family_id', 'familyId'),
     code: normalizeCode(str(r, 'code')),
     difficulty: info.id,
+    variant,
+    hardMode: r.hard_mode === true || r.hardMode === true,
+    // The clock only exists in the timed variant; fall back to the
+    // variant's own limit if an old payload omits the column.
+    timeLimitSeconds:
+      variant === 'first-timed'
+        ? timeLimit > 0
+          ? timeLimit
+          : lingoVariantInfo(variant).timeLimitSeconds
+        : null,
     status: (LINGO_STATUSES.includes(status) ? status : 'waiting') as LingoBattle['status'],
     wordLength:
       Math.round(num(r, 'word_length', 'wordLength')) || info.wordLength,
@@ -135,6 +157,13 @@ export function normalizeLingoState(value: unknown): LingoBattleState {
     players,
     myGuesses,
     categoryEmoji: nullableStr(r, 'category_emoji', 'categoryEmoji'),
+    // The given first letter is an intended reveal in the
+    // first-letter variants; never trust one in classic.
+    firstLetter: (() => {
+      if (battle.variant === 'classic') return null;
+      const letter = nullableStr(r, 'first_letter', 'firstLetter');
+      return letter !== null && /^[Α-Ω]$/.test(letter) ? letter : null;
+    })(),
     // Anti-leak: only trust a revealed word once the battle finished,
     // even if a buggy/old payload sent one earlier.
     word:
@@ -187,8 +216,14 @@ async function rpcLingoState(
 
 export function createLingoBattle(
   difficulty: LingoDifficulty,
+  variant: LingoVariant = 'classic',
+  hardMode = false,
 ): Promise<LingoBattleState> {
-  return rpcLingoState('create_lingo_battle', { p_difficulty: difficulty });
+  return rpcLingoState('create_lingo_battle', {
+    p_difficulty: difficulty,
+    p_variant: variant,
+    p_hard_mode: hardMode,
+  });
 }
 
 export function joinLingoBattle(code: string): Promise<LingoBattleState> {

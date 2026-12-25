@@ -4574,9 +4574,46 @@ body.spot-mode .cloudbar {
   color: #fff;
 }
 
+.lingo-tile.given {
+  background: color-mix(in srgb, #2f9e6e 28%, var(--panel));
+  border-color: #2f9e6e;
+  border-style: dashed;
+}
+
 .lingo-tile.flip {
   animation: lingo-flip 0.55s ease both;
   animation-delay: var(--flip-delay, 0ms);
+}
+
+.lingo-timer {
+  font-weight: 900;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+}
+
+.lingo-timer.urgent {
+  color: #fff;
+  background: #c92a2a;
+  border-color: #c92a2a;
+  animation: lingo-timer-pulse 1s ease-in-out infinite;
+}
+
+@keyframes lingo-timer-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+
+.lingo-daily {
+  width: min(440px, 100%);
+  margin: 14px auto 4px;
+  padding: 10px 12px;
+  border: 2px dashed var(--accent-border);
+  border-radius: 18px;
+  text-align: center;
 }
 
 @keyframes lingo-flip {
@@ -4732,7 +4769,8 @@ body.spot-mode .cloudbar {
 @media (prefers-reduced-motion: reduce) {
   .lingo-row.shake,
   .lingo-tile.filled,
-  .lingo-tile.flip {
+  .lingo-tile.flip,
+  .lingo-timer.urgent {
     animation: none;
   }
 }

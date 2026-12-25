@@ -84,6 +84,47 @@ describe('normalizeLingoState', () => {
     expect(finished.word).toBe('ΓΑΤΑ');
   });
 
+  it('defaults to classic, no hard mode, no clock, no first letter', () => {
+    const state = normalizeLingoState(statePayload('playing', { first_letter: 'Γ' }));
+    expect(state.battle.variant).toBe('classic');
+    expect(state.battle.hardMode).toBe(false);
+    expect(state.battle.timeLimitSeconds).toBeNull();
+    // A first letter must never be trusted in classic.
+    expect(state.firstLetter).toBeNull();
+  });
+
+  it('normalizes variant, hard mode, clock and given first letter', () => {
+    const payload = statePayload('playing', { first_letter: 'Γ' });
+    Object.assign(payload.battle, {
+      variant: 'first-timed',
+      hard_mode: true,
+      time_limit_seconds: 120,
+    });
+    const state = normalizeLingoState(payload);
+    expect(state.battle.variant).toBe('first-timed');
+    expect(state.battle.hardMode).toBe(true);
+    expect(state.battle.timeLimitSeconds).toBe(120);
+    expect(state.firstLetter).toBe('Γ');
+  });
+
+  it('falls back to the variant clock and rejects bad first letters', () => {
+    const payload = statePayload('playing', { first_letter: 'ΓΑ' });
+    Object.assign(payload.battle, { variant: 'first-timed' });
+    const state = normalizeLingoState(payload);
+    expect(state.battle.timeLimitSeconds).toBe(120);
+    expect(state.firstLetter).toBeNull();
+
+    const relaxed = statePayload('playing', { first_letter: 'Μ' });
+    Object.assign(relaxed.battle, {
+      variant: 'first',
+      time_limit_seconds: 120,
+    });
+    const relaxedState = normalizeLingoState(relaxed);
+    expect(relaxedState.battle.variant).toBe('first');
+    expect(relaxedState.battle.timeLimitSeconds).toBeNull();
+    expect(relaxedState.firstLetter).toBe('Μ');
+  });
+
   it('falls back to family defaults for unknown difficulty', () => {
     const payload = statePayload('waiting');
     payload.battle.difficulty = 'extreme';

@@ -21,16 +21,37 @@ import {
 } from '../cloud/lingoBattle';
 import type { LingoBattleState, Profile } from '../cloud/types';
 import {
+  athensDateKey,
+  dailyLingoWord,
+  dailyShareText,
+  emptyDailyRecord,
+  recordDailyResult,
+  sanitizeDailyRecord,
+  shortDateLabel,
+  type DailyEntry,
+  type DailyRecord,
+} from './daily';
+import {
   GREEK_KEYBOARD_ROWS,
+  LINGO_VARIANTS,
   evaluateGuess,
+  formatCountdown,
+  hardModeViolation,
+  isLingoVariant,
+  isTimeUp,
   keyboardStates,
+  lingoVariantInfo,
+  lingoVariantLabel,
+  migrateLingoStatsEntry,
   normalizeGreek,
   patternFromString,
   recordLingoResult,
+  remainingSeconds,
   sanitizeLingoStats,
   speakLingoWord,
   type LetterState,
   type LingoStats,
+  type LingoVariant,
 } from './engine';
 import {
   LINGO_DIFFICULTIES,
@@ -76,16 +97,30 @@ interface LingoSession {
 }
 
 const STATS_KEY = 'triades-lingo-stats-v1';
+const DAILY_KEY = 'triades-lingo-daily-v1';
 const SLOT_COLORS = ['#2f9e6e', '#e8590c', '#1971c2', '#a61e4d'];
 
-type StatsByDifficulty = Partial<Record<LingoDifficulty, LingoStats>>;
+/** Stats per difficulty and variant (old flat saves = classic). */
+type StatsByDifficulty = Partial<
+  Record<LingoDifficulty, Partial<Record<LingoVariant, LingoStats>>>
+>;
 
 function loadStats(profileId: string | null): StatsByDifficulty {
   try {
     const raw = localStorage.getItem(STATS_KEY);
     if (!raw) return {};
-    const all = JSON.parse(raw) as Record<string, StatsByDifficulty>;
-    return all[profileId ?? 'guest'] ?? {};
+    const all = JSON.parse(raw) as Record<string, Record<string, unknown>>;
+    const mine = all[profileId ?? 'guest'] ?? {};
+    const out: StatsByDifficulty = {};
+    for (const difficulty of LINGO_DIFFICULTIES) {
+      if (mine[difficulty.id] !== undefined) {
+        out[difficulty.id] = migrateLingoStatsEntry(
+          mine[difficulty.id],
+          difficulty.maxAttempts,
+        );
+      }
+    }
+    return out;
   } catch {
     return {};
   }
@@ -107,11 +142,45 @@ function saveStats(profileId: string | null, stats: StatsByDifficulty): void {
 function statsFor(
   all: StatsByDifficulty,
   difficulty: LingoDifficulty,
+  variant: LingoVariant,
 ): LingoStats {
   return sanitizeLingoStats(
-    all[difficulty],
+    all[difficulty]?.[variant],
     lingoDifficultyInfo(difficulty).maxAttempts,
   );
+}
+
+type DailyByDifficulty = Partial<Record<LingoDifficulty, DailyRecord>>;
+
+function loadDaily(profileId: string | null): DailyByDifficulty {
+  try {
+    const raw = localStorage.getItem(DAILY_KEY);
+    if (!raw) return {};
+    const all = JSON.parse(raw) as Record<string, Record<string, unknown>>;
+    const mine = all[profileId ?? 'guest'] ?? {};
+    const out: DailyByDifficulty = {};
+    for (const difficulty of LINGO_DIFFICULTIES) {
+      if (mine[difficulty.id] !== undefined) {
+        out[difficulty.id] = sanitizeDailyRecord(mine[difficulty.id]);
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function saveDaily(profileId: string | null, daily: DailyByDifficulty): void {
+  try {
+    const raw = localStorage.getItem(DAILY_KEY);
+    const all = raw
+      ? (JSON.parse(raw) as Record<string, DailyByDifficulty>)
+      : {};
+    all[profileId ?? 'guest'] = daily;
+    localStorage.setItem(DAILY_KEY, JSON.stringify(all));
+  } catch {
+    // Storage unavailable; the daily still plays for this session.
+  }
 }
 
 /**
@@ -131,11 +200,19 @@ export class LingoGame {
 
   // Solo state
   private soloDifficulty: LingoDifficulty = 'kids';
+  private soloVariant: LingoVariant = 'classic';
+  private soloHardMode = false;
   private soloPhase: SoloPhase = 'setup';
   private soloAnswer = '';
   private soloGuesses: GuessRow[] = [];
   private soloInput = '';
   private soloSolved = false;
+  private soloTimedOut = false;
+  private soloDeadlineMs: number | null = null;
+  private soloTimer: number | null = null;
+  /** Playing today's daily word (classic rules, one play per day). */
+  private soloDaily = false;
+  private soloDailyDate = '';
   private lastSoloWord: string | null = null;
 
   // Shared board feedback
@@ -146,6 +223,8 @@ export class LingoGame {
 
   // Battle setup / session
   private battleDifficulty: LingoDifficulty = 'family';
+  private battleVariant: LingoVariant = 'classic';
+  private battleHardMode = false;
   private session: LingoSession | null = null;
   private battleInput = '';
   private submittingGuess = false;
@@ -246,14 +325,22 @@ export class LingoGame {
       return [
         base,
         this.soloDifficulty,
+        this.soloVariant,
+        this.soloHardMode,
+        this.soloDaily
+          ? `daily:${this.soloDailyDate}`
+          : this.soloPhase === 'setup'
+            ? `today:${athensDateKey(new Date())}`
+            : '',
         this.soloPhase,
         this.soloGuesses.map((row) => row.guess).join(','),
         this.soloInput,
         this.soloSolved,
+        this.soloTimedOut,
       ].join('|');
     }
     if (this.mode === 'menu') {
-      return `${base}|${pendingLingoCode()}|${activeLingoRef()?.battleId ?? ''}|${this.battleDifficulty}`;
+      return `${base}|${pendingLingoCode()}|${activeLingoRef()?.battleId ?? ''}|${this.battleDifficulty}|${this.battleVariant}|${this.battleHardMode}`;
     }
     const session = this.session;
     const state = session?.state;
@@ -262,6 +349,9 @@ export class LingoGame {
       base,
       state.battle.id,
       state.battle.status,
+      state.battle.variant,
+      state.battle.hardMode,
+      state.firstLetter ?? '',
       session.unlocked ? 'unlocked' : 'locked',
       this.battleInput,
       this.submittingGuess,
@@ -301,12 +391,41 @@ export class LingoGame {
     </div>`;
   }
 
+  private variantChipsHtml(selected: LingoVariant, action: string): string {
+    return `<div class="lingo-chips" role="group" aria-label="Παραλλαγή">
+      ${LINGO_VARIANTS.map(
+        (variant) => `<button type="button"
+          class="lingo-chip${selected === variant.id ? ' active' : ''}"
+          data-lingo-action="${action}" data-lingo-value="${variant.id}"
+          aria-pressed="${selected === variant.id}">${variant.icon} ${variant.label}</button>`,
+      ).join('')}
+    </div>
+    <p class="lingo-note">${lingoVariantInfo(selected).hint}</p>`;
+  }
+
+  private hardToggleHtml(on: boolean, action: string): string {
+    return `<div class="lingo-chips">
+      <button type="button" class="lingo-chip${on ? ' active' : ''}"
+        data-lingo-action="${action}" aria-pressed="${on}"
+        title="Κάθε μαντεψιά πρέπει να χρησιμοποιεί τα γράμματα που βρήκες">🔥 Σκληρός κανόνας${on ? ' ✓' : ''}</button>
+    </div>
+    ${on ? '<p class="lingo-note">Κάθε μαντεψιά πρέπει να χρησιμοποιεί τα 🟩/🟨 γράμματα που βρήκες.</p>' : ''}`;
+  }
+
+  /** Countdown chip; the ticker updates its text without re-render. */
+  private timerHtml(deadlineMs: number): string {
+    const seconds = remainingSeconds(deadlineMs, Date.now());
+    return `<span class="lingo-timer${seconds <= 10 ? ' urgent' : ''}"
+      data-lingo-timer role="timer" aria-label="Χρόνος που μένει">⏱️ ${formatCountdown(seconds)}</span>`;
+  }
+
   private boardHtml(
     guesses: GuessRow[],
     input: string,
     wordLength: number,
     maxAttempts: number,
     canType: boolean,
+    firstLetter: string | null = null,
   ): string {
     const rows: string[] = [];
     for (let rowIndex = 0; rowIndex < maxAttempts; rowIndex += 1) {
@@ -316,14 +435,18 @@ export class LingoGame {
         ? [...submitted.guess]
         : isCurrent
           ? [...input]
-          : [];
+          : firstLetter
+            ? [firstLetter]
+            : [];
       const tiles: string[] = [];
       for (let col = 0; col < wordLength; col += 1) {
         const letter = letters[col] ?? '';
         const state = submitted?.pattern[col];
         const classes = ['lingo-tile'];
         if (state) classes.push(state);
-        if (letter && !state) classes.push('filled');
+        // The given first letter is locked in every unsubmitted row.
+        if (!submitted && firstLetter && col === 0) classes.push('given');
+        else if (letter && !state) classes.push('filled');
         if (submitted && rowIndex === this.flippingRow) classes.push('flip');
         const delay =
           submitted && rowIndex === this.flippingRow
@@ -350,8 +473,13 @@ export class LingoGame {
     return `<div class="lingo-board" role="img" aria-label="${escapeHtml(label || 'Κενός πίνακας')}">${rows.join('')}</div>`;
   }
 
-  private keyboardHtml(guesses: GuessRow[], disabled: boolean): string {
+  private keyboardHtml(
+    guesses: GuessRow[],
+    disabled: boolean,
+    firstLetter: string | null = null,
+  ): string {
     const states = keyboardStates(guesses);
+    if (firstLetter) states.set(firstLetter, 'green');
     const rows = GREEK_KEYBOARD_ROWS.map((row, rowIndex) => {
       const keys = row
         .map((letter) => {
@@ -386,7 +514,45 @@ export class LingoGame {
     return statsFor(
       loadStats(this.deps.getProfile()?.id ?? null),
       this.soloDifficulty,
+      this.soloVariant,
     );
+  }
+
+  private dailyRecord(): DailyRecord {
+    return (
+      loadDaily(this.deps.getProfile()?.id ?? null)[this.soloDifficulty] ??
+      emptyDailyRecord()
+    );
+  }
+
+  /** 📅 Λέξη της ημέρας block on the solo setup screen. */
+  private dailyHtml(): string {
+    const info = lingoDifficultyInfo(this.soloDifficulty);
+    const today = athensDateKey(new Date());
+    const record = this.dailyRecord();
+    const entry = record.entry?.date === today ? record.entry : null;
+    const streak =
+      record.streak > 0 ? ` · 🔥 Σερί ${record.streak} ${record.streak === 1 ? 'μέρα' : 'μέρες'}` : '';
+    let action: string;
+    if (entry?.done) {
+      action = `<p class="lingo-note">${entry.solved ? `✅ Τη βρήκες σε ${entry.guesses.length}/${info.maxAttempts}!` : '❌ Δεν τη βρήκες σήμερα.'}${streak}</p>
+        <div class="lingo-controls">
+          <button type="button" class="lingo-big-btn" data-lingo-action="daily-view">📅 Δες το αποτέλεσμα</button>
+          <button type="button" class="lingo-big-btn" data-lingo-action="daily-copy">📋 Αντιγραφή</button>
+        </div>`;
+    } else if (entry && entry.guesses.length > 0) {
+      action = `<div class="lingo-controls">
+          <button type="button" class="lingo-big-btn" data-lingo-action="daily-start">📅 Συνέχισε τη σημερινή (${entry.guesses.length}/${info.maxAttempts})</button>
+        </div>`;
+    } else {
+      action = `<div class="lingo-controls">
+          <button type="button" class="lingo-big-btn" data-lingo-action="daily-start">📅 Λέξη της ημέρας ${shortDateLabel(today)}</button>
+        </div>`;
+    }
+    return `<div class="lingo-daily">
+      <p class="lingo-note">📅 <strong>Λέξη της ημέρας</strong> (${info.icon} ${info.label}) — ίδια για όλους, μία φορά τη μέρα${entry?.done ? '' : streak}</p>
+      ${action}
+    </div>`;
   }
 
   private statsHtml(stats: LingoStats): string {
@@ -417,27 +583,43 @@ export class LingoGame {
           <span class="lingo-legend-tile yellow">Β</span> υπάρχει αλλού
           <span class="lingo-legend-tile gray">Γ</span> δεν υπάρχει</p>
         ${this.difficultyChipsHtml(this.soloDifficulty, 'solo-difficulty')}
+        ${this.variantChipsHtml(this.soloVariant, 'solo-variant')}
+        ${this.hardToggleHtml(this.soloHardMode, 'solo-hard')}
         ${this.statsHtml(this.soloStats())}
         <div class="lingo-controls">
           <button type="button" class="lingo-big-btn primary" data-lingo-action="solo-start">▶️ Ξεκίνα!</button>
-        </div>`;
+        </div>
+        ${this.dailyHtml()}`;
     }
 
     const category =
       this.soloDifficulty === 'kids' ? lingoKidsCategory(this.soloAnswer) : null;
     const done = this.soloPhase === 'done';
+    const firstLetter =
+      !this.soloDaily && lingoVariantInfo(this.soloVariant).firstLetter
+        ? (this.soloAnswer[0] ?? null)
+        : null;
     const board = this.boardHtml(
       this.soloGuesses,
       this.soloInput,
       info.wordLength,
       info.maxAttempts,
       !done,
+      firstLetter,
     );
-    const keyboard = this.keyboardHtml(this.soloGuesses, done || this.flippingRow >= 0);
+    const keyboard = this.keyboardHtml(
+      this.soloGuesses,
+      done || this.flippingRow >= 0,
+      firstLetter,
+    );
+    const headerLabel = this.soloDaily
+      ? `📅 Λέξη της ημέρας ${shortDateLabel(this.soloDailyDate)} · ${lingoDifficultyLabel(this.soloDifficulty)}`
+      : `🔤 ${lingoDifficultyLabel(this.soloDifficulty)} · ${lingoVariantLabel(this.soloVariant)}${this.soloHardMode ? ' · 🔥' : ''}`;
     if (!done) {
       return `
         <div class="lingo-toolbar">
-          <span class="lingo-progress">🔤 ${lingoDifficultyLabel(this.soloDifficulty)}${category ? ` · ${category}` : ''}</span>
+          <span class="lingo-progress">${headerLabel}${category ? ` · ${category}` : ''}</span>
+          ${this.soloDeadlineMs !== null ? this.timerHtml(this.soloDeadlineMs) : ''}
           <span class="lingo-progress">${this.soloGuesses.length}/${info.maxAttempts}</span>
           ${this.modeChipsHtml()}
         </div>
@@ -447,14 +629,22 @@ export class LingoGame {
     }
 
     const stats = this.soloStats();
+    const daily = this.dailyRecord();
     const title = this.soloSolved
       ? this.soloGuesses.length === 1
         ? '🏆 Με την πρώτη!'
         : '🎉 Μπράβο!'
-      : '💪 Την επόμενη φορά!';
+      : this.soloTimedOut
+        ? '⏰ Τελείωσε ο χρόνος!'
+        : '💪 Την επόμενη φορά!';
+    const resultLine = this.soloSolved
+      ? `✅ Τη βρήκες σε <strong>${this.soloGuesses.length}</strong> ${this.soloGuesses.length === 1 ? 'προσπάθεια' : 'προσπάθειες'}`
+      : this.soloTimedOut
+        ? `⏱️ Έκανες ${this.soloGuesses.length}/${info.maxAttempts} προσπάθειες`
+        : null;
     return `
       <div class="lingo-toolbar">
-        <span class="lingo-progress">🔤 ${lingoDifficultyLabel(this.soloDifficulty)}${category ? ` · ${category}` : ''}</span>
+        <span class="lingo-progress">${headerLabel}${category ? ` · ${category}` : ''}</span>
         ${this.modeChipsHtml()}
       </div>
       <div class="lingo-board-wrap">
@@ -464,45 +654,149 @@ export class LingoGame {
           stars: lingoStars(this.soloGuesses.length, info.maxAttempts, this.soloSolved),
           stats: [
             `Η λέξη ήταν <strong>${escapeHtml(this.soloAnswer)}</strong>${category ? ` ${category}` : ''}`,
-            this.soloSolved
-              ? `✅ Τη βρήκες σε <strong>${this.soloGuesses.length}</strong> ${this.soloGuesses.length === 1 ? 'προσπάθεια' : 'προσπάθειες'} · 🔥 Σερί ${stats.streak}`
-              : `🎮 ${stats.played} παιχνίδια · 🏆 ${stats.won} νίκες`,
+            this.soloDaily
+              ? `${resultLine ?? '❌ Δεν τη βρήκες'} · 📅 ${shortDateLabel(this.soloDailyDate)}${daily.streak > 0 ? ` · 🔥 Σερί ${daily.streak} ${daily.streak === 1 ? 'μέρα' : 'μέρες'}` : ''}`
+              : resultLine
+                ? `${resultLine} · 🔥 Σερί ${stats.streak}`
+                : `🎮 ${stats.played} παιχνίδια · 🏆 ${stats.won} νίκες`,
+            ...(this.soloDaily
+              ? []
+              : [
+                  `${lingoDifficultyLabel(this.soloDifficulty)} · ${lingoVariantLabel(this.soloVariant)}${this.soloHardMode ? ' · 🔥 Σκληρός κανόνας' : ''}`,
+                ]),
           ],
-          buttons: [
-            { label: '↻ Ξανά', actionAttr: 'data-lingo-action="solo-start"', primary: true },
-            { label: '🔊 Άκου τη λέξη', actionAttr: 'data-lingo-action="speak-word"' },
-            { label: '🎲 Αλλαγή επιπέδου', actionAttr: 'data-lingo-action="solo-setup"' },
-            { label: '🏠 Αρχική', actionAttr: 'data-lingo-action="solo-home"' },
-          ],
+          buttons: this.soloDaily
+            ? [
+                { label: '📋 Αντιγραφή αποτελέσματος', actionAttr: 'data-lingo-action="daily-copy"', primary: true },
+                { label: '🔊 Άκου τη λέξη', actionAttr: 'data-lingo-action="speak-word"' },
+                { label: '🎲 Κανονικό παιχνίδι', actionAttr: 'data-lingo-action="solo-setup"' },
+                { label: '🏠 Αρχική', actionAttr: 'data-lingo-action="solo-home"' },
+              ]
+            : [
+                { label: '↻ Ξανά', actionAttr: 'data-lingo-action="solo-start"', primary: true },
+                { label: '🔊 Άκου τη λέξη', actionAttr: 'data-lingo-action="speak-word"' },
+                { label: '🎲 Αλλαγή επιπέδου', actionAttr: 'data-lingo-action="solo-setup"' },
+                { label: '🏠 Αρχική', actionAttr: 'data-lingo-action="solo-home"' },
+              ],
         })}
       </div>
       ${keyboard}`;
   }
 
+  /** Given first letter for the current solo game, if any. */
+  private soloFirstLetter(): string | null {
+    if (this.soloDaily) return null;
+    return lingoVariantInfo(this.soloVariant).firstLetter
+      ? (this.soloAnswer[0] ?? null)
+      : null;
+  }
+
   private startSolo(): void {
+    this.stopSoloTimer();
+    this.soloDaily = false;
     this.soloAnswer = pickLingoWord(this.soloDifficulty, this.lastSoloWord);
     this.lastSoloWord = this.soloAnswer;
     this.soloGuesses = [];
-    this.soloInput = '';
+    this.soloInput = this.soloFirstLetter() ?? '';
     this.soloSolved = false;
+    this.soloTimedOut = false;
     this.soloPhase = 'playing';
     this.message = '';
     this.shakeRow = false;
     this.flippingRow = -1;
+    const limit = lingoVariantInfo(this.soloVariant).timeLimitSeconds;
+    this.soloDeadlineMs = limit !== null ? Date.now() + limit * 1000 : null;
+    if (this.soloDeadlineMs !== null) this.startSoloTimer();
     this.render(true);
   }
 
-  private finishSolo(solved: boolean): void {
+  /** 📅 Start (or resume/view) today's daily word at this difficulty. */
+  private startDaily(): void {
+    this.stopSoloTimer();
+    const today = athensDateKey(new Date());
+    const record = this.dailyRecord();
+    const entry = record.entry?.date === today ? record.entry : null;
+    this.soloDaily = true;
+    this.soloDailyDate = today;
+    this.soloAnswer = dailyLingoWord(today, this.soloDifficulty);
+    this.soloGuesses = entry ? [...entry.guesses] : [];
+    this.soloInput = '';
+    this.soloSolved = entry?.solved ?? false;
+    this.soloTimedOut = false;
+    this.soloDeadlineMs = null;
+    this.soloPhase = entry?.done ? 'done' : 'playing';
+    this.message = '';
+    this.shakeRow = false;
+    this.flippingRow = -1;
+    if (!entry) this.saveDailyEntry(false, false);
+    this.render(true);
+  }
+
+  /** Persist daily progress so leaving mid-game resumes, not restarts. */
+  private saveDailyEntry(done: boolean, solved: boolean): void {
+    const profileId = this.deps.getProfile()?.id ?? null;
+    const all = loadDaily(profileId);
+    const record = all[this.soloDifficulty] ?? emptyDailyRecord();
+    const entry: DailyEntry = {
+      date: this.soloDailyDate,
+      guesses: this.soloGuesses,
+      done,
+      solved,
+    };
+    all[this.soloDifficulty] = done
+      ? recordDailyResult(record, entry)
+      : { ...record, entry };
+    saveDaily(profileId, all);
+  }
+
+  private startSoloTimer(): void {
+    this.stopSoloTimer();
+    this.soloTimer = window.setInterval(() => {
+      if (this.soloPhase !== 'playing' || this.soloDeadlineMs === null) {
+        this.stopSoloTimer();
+        return;
+      }
+      const seconds = remainingSeconds(this.soloDeadlineMs, Date.now());
+      const el = this.root.querySelector('[data-lingo-timer]');
+      if (el) {
+        el.textContent = `⏱️ ${formatCountdown(seconds)}`;
+        el.classList.toggle('urgent', seconds <= 10);
+      }
+      if (isTimeUp(this.soloDeadlineMs, Date.now())) {
+        // A guess already flipping was submitted in time: let its
+        // feedback finish first (submitSolo checks the deadline).
+        if (this.flippingRow < 0) this.finishSolo(false, true);
+      }
+    }, 250);
+  }
+
+  private stopSoloTimer(): void {
+    if (this.soloTimer !== null) {
+      window.clearInterval(this.soloTimer);
+      this.soloTimer = null;
+    }
+  }
+
+  private finishSolo(solved: boolean, timedOut = false): void {
+    if (this.soloPhase === 'done') return;
+    this.stopSoloTimer();
     this.soloSolved = solved;
+    this.soloTimedOut = timedOut && !solved;
     this.soloPhase = 'done';
     const profileId = this.deps.getProfile()?.id ?? null;
-    const all = loadStats(profileId);
-    all[this.soloDifficulty] = recordLingoResult(
-      statsFor(all, this.soloDifficulty),
-      solved,
-      this.soloGuesses.length,
-    );
-    saveStats(profileId, all);
+    if (this.soloDaily) {
+      this.saveDailyEntry(true, solved);
+    } else {
+      const all = loadStats(profileId);
+      const byVariant = { ...(all[this.soloDifficulty] ?? {}) };
+      byVariant[this.soloVariant] = recordLingoResult(
+        statsFor(all, this.soloDifficulty, this.soloVariant),
+        solved,
+        this.soloGuesses.length,
+      );
+      all[this.soloDifficulty] = byVariant;
+      saveStats(profileId, all);
+    }
     this.deps.play(solved ? 'fanfare' : 'lose');
     this.deps.vibrate(solved ? [60, 40, 60, 40, 120] : 80);
     if (this.soloDifficulty === 'kids') speakLingoWord(this.soloAnswer);
@@ -520,19 +814,35 @@ export class LingoGame {
       this.rejectGuess('Δεν ξέρω αυτή τη λέξη 🤔');
       return;
     }
+    if (!this.soloDaily && this.soloHardMode) {
+      const violation = hardModeViolation(this.soloInput, this.soloGuesses);
+      if (violation) {
+        this.rejectGuess(`🔥 ${violation}`);
+        return;
+      }
+    }
     const guess = this.soloInput;
     const pattern = evaluateGuess(guess, this.soloAnswer);
     this.soloGuesses = [...this.soloGuesses, { guess, pattern }];
-    this.soloInput = '';
+    this.soloInput = this.soloFirstLetter() ?? '';
     this.message = '';
     this.flippingRow = this.soloGuesses.length - 1;
+    if (this.soloDaily) this.saveDailyEntry(false, false);
     this.deps.play(pattern.every((state) => state === 'green') ? 'correct' : 'pick');
     this.render(true);
     const solved = guess === this.soloAnswer;
     const exhausted = this.soloGuesses.length >= info.maxAttempts;
     this.scheduleFeedbackClear(() => {
-      if (solved || exhausted) this.finishSolo(solved);
-      else this.render(true);
+      if (solved || exhausted) {
+        this.finishSolo(solved);
+      } else if (
+        this.soloDeadlineMs !== null &&
+        isTimeUp(this.soloDeadlineMs, Date.now())
+      ) {
+        this.finishSolo(false, true);
+      } else {
+        this.render(true);
+      }
     });
   }
 
@@ -599,7 +909,9 @@ export class LingoGame {
           : ''
       }
       ${this.difficultyChipsHtml(this.battleDifficulty, 'battle-difficulty')}
-      <p class="lingo-note">${info.wordLength} γράμματα · ${info.maxAttempts} προσπάθειες</p>
+      ${this.variantChipsHtml(this.battleVariant, 'battle-variant')}
+      ${this.hardToggleHtml(this.battleHardMode, 'battle-hard')}
+      <p class="lingo-note">${info.wordLength} γράμματα · ${info.maxAttempts} προσπάθειες · ${lingoVariantLabel(this.battleVariant)}${this.battleHardMode ? ' · 🔥 Σκληρός κανόνας' : ''}</p>
       <div class="lingo-controls">
         <button type="button" class="lingo-big-btn primary" data-lingo-action="create" ${this.busy ? 'disabled' : ''}>
           ⚔️ Νέα μάχη
@@ -686,7 +998,7 @@ export class LingoGame {
       return `
         <div class="lingo-toolbar">${this.modeChipsHtml()}</div>
         <p class="lingo-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
-        <p class="lingo-note">🔤 ${lingoDifficultyLabel(battle.difficulty)} · ${battle.wordLength} γράμματα · ${battle.maxAttempts} προσπάθειες</p>
+        <p class="lingo-note">🔤 ${lingoDifficultyLabel(battle.difficulty)} · ${battle.wordLength} γράμματα · ${battle.maxAttempts} προσπάθειες · ${lingoVariantLabel(battle.variant)}${battle.hardMode ? ' · 🔥 Σκληρός κανόνας' : ''}</p>
         <p class="lingo-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
         <div class="lingo-controls">
           <button type="button" class="lingo-big-btn" data-lingo-action="copy-code">📋 Κωδικός</button>
@@ -729,8 +1041,8 @@ export class LingoGame {
       return `
         <div class="lingo-toolbar">${this.modeChipsHtml()}</div>
         <p class="lingo-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
-        <p class="lingo-note">Η λέξη ήταν <strong>${escapeHtml(session.state.word ?? '')}</strong>${session.state.categoryEmoji ? ` ${session.state.categoryEmoji}` : ''} · ${lingoDifficultyLabel(battle.difficulty)}</p>
-        ${this.boardHtml(myGuesses, '', battle.wordLength, battle.maxAttempts, false)}
+        <p class="lingo-note">Η λέξη ήταν <strong>${escapeHtml(session.state.word ?? '')}</strong>${session.state.categoryEmoji ? ` ${session.state.categoryEmoji}` : ''} · ${lingoDifficultyLabel(battle.difficulty)} · ${lingoVariantLabel(battle.variant)}${battle.hardMode ? ' · 🔥' : ''}</p>
+        ${this.boardHtml(myGuesses, '', battle.wordLength, battle.maxAttempts, false, session.state.firstLetter)}
         ${this.resultListHtml(session.state, profile)}
         <div class="lingo-controls">
           <button type="button" class="lingo-big-btn primary" data-lingo-action="rematch" ${this.busy ? 'disabled' : ''}>🔁 Ρεβάνς για όλους</button>
@@ -742,18 +1054,31 @@ export class LingoGame {
 
     // countdown / playing
     const iAmDone = me !== null && (me.solved || me.status === 'finished');
+    const deadlineMs =
+      battle.timeLimitSeconds !== null && battle.startsAt
+        ? Date.parse(battle.startsAt) + battle.timeLimitSeconds * 1000
+        : null;
+    const timeUp = deadlineMs !== null && isTimeUp(deadlineMs, Date.now());
     const canType =
-      session.unlocked && !countingDown && !iAmDone && !this.submittingGuess && this.flippingRow < 0;
+      session.unlocked &&
+      !countingDown &&
+      !iAmDone &&
+      !timeUp &&
+      !this.submittingGuess &&
+      this.flippingRow < 0;
     const statusMessage = countingDown
       ? '🔤 Ετοιμάσου…'
       : me?.solved
         ? `✅ Τη βρήκες σε ${me.attemptsUsed}! Περιμένουμε τους υπόλοιπους…`
         : iAmDone
-          ? '🏁 Τελείωσαν οι προσπάθειες. Περιμένουμε τους υπόλοιπους…'
+          ? timeUp && (me?.attemptsUsed ?? 0) < battle.maxAttempts
+            ? '⏰ Τελείωσε ο χρόνος! Περιμένουμε τους υπόλοιπους…'
+            : '🏁 Τελείωσαν οι προσπάθειες. Περιμένουμε τους υπόλοιπους…'
           : this.message;
     return `
       <div class="lingo-toolbar">
-        <span class="lingo-progress">🔤 ${lingoDifficultyLabel(battle.difficulty)}${session.state.categoryEmoji ? ` · ${session.state.categoryEmoji}` : ''}</span>
+        <span class="lingo-progress">🔤 ${lingoDifficultyLabel(battle.difficulty)} · ${lingoVariantLabel(battle.variant)}${battle.hardMode ? ' · 🔥' : ''}${session.state.categoryEmoji ? ` · ${session.state.categoryEmoji}` : ''}</span>
+        ${deadlineMs !== null && !countingDown ? this.timerHtml(deadlineMs) : ''}
         <span class="lingo-progress">${me?.attemptsUsed ?? 0}/${battle.maxAttempts}</span>
         ${this.modeChipsHtml()}
         <button type="button" class="lingo-icon-btn" data-lingo-action="leave"
@@ -762,7 +1087,7 @@ export class LingoGame {
       ${this.scoreboardHtml(session.state, profile)}
       <p class="lingo-message" role="status" aria-live="polite">${escapeHtml(statusMessage) || '&nbsp;'}</p>
       <div class="lingo-board-wrap">
-        ${this.boardHtml(myGuesses, this.battleInput, battle.wordLength, battle.maxAttempts, canType)}
+        ${this.boardHtml(myGuesses, this.battleInput, battle.wordLength, battle.maxAttempts, canType, session.state.firstLetter)}
         ${
           countingDown
             ? `<div class="lingo-countdown-overlay" aria-live="assertive">
@@ -772,7 +1097,7 @@ export class LingoGame {
             : ''
         }
       </div>
-      ${this.keyboardHtml(myGuesses, !canType)}
+      ${this.keyboardHtml(myGuesses, !canType, session.state.firstLetter)}
       ${this.menuError ? `<p class="lingo-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
   }
 
@@ -818,10 +1143,47 @@ export class LingoGame {
           this.render(true);
         }
         break;
+      case 'solo-variant':
+        if (isLingoVariant(value)) {
+          this.soloVariant = value;
+          this.render(true);
+        }
+        break;
+      case 'battle-variant':
+        if (isLingoVariant(value)) {
+          this.battleVariant = value;
+          this.render(true);
+        }
+        break;
+      case 'solo-hard':
+        this.soloHardMode = !this.soloHardMode;
+        this.render(true);
+        break;
+      case 'battle-hard':
+        this.battleHardMode = !this.battleHardMode;
+        this.render(true);
+        break;
       case 'solo-start':
         this.startSolo();
         break;
+      case 'daily-start':
+      case 'daily-view':
+        this.startDaily();
+        break;
+      case 'daily-copy': {
+        const today = athensDateKey(new Date());
+        const entry = this.dailyRecord().entry;
+        if (entry?.date === today && entry.done) {
+          void this.copyText(
+            dailyShareText(today, this.soloDifficulty, entry),
+            '📋 Το αποτέλεσμα αντιγράφηκε.',
+          );
+        }
+        break;
+      }
       case 'solo-setup':
+        this.stopSoloTimer();
+        this.soloDaily = false;
         this.soloPhase = 'setup';
         this.message = '';
         this.render(true);
@@ -900,12 +1262,19 @@ export class LingoGame {
     if (this.mode === 'solo') {
       if (this.soloPhase !== 'playing' || this.flippingRow >= 0) return;
       const info = lingoDifficultyInfo(this.soloDifficulty);
+      const firstLetter = this.soloFirstLetter();
       if (key === 'ENTER') {
         this.submitSolo();
       } else if (key === 'BACK') {
-        this.soloInput = this.soloInput.slice(0, -1);
+        // The given first letter cannot be erased.
+        if (this.soloInput.length > (firstLetter ? 1 : 0)) {
+          this.soloInput = this.soloInput.slice(0, -1);
+        }
         this.message = '';
         this.render(true);
+      } else if (firstLetter && this.soloInput === firstLetter && key === firstLetter) {
+        // Typing the given letter first is a no-op, not a duplicate.
+        this.deps.play('pick');
       } else if (this.soloInput.length < info.wordLength) {
         this.soloInput += key;
         this.message = '';
@@ -922,12 +1291,17 @@ export class LingoGame {
     const me = state.players.find((player) => player.profileId === profile?.id);
     if (!me || me.solved || me.status === 'finished' || me.status === 'left') return;
     if (state.battle.status !== 'countdown' && state.battle.status !== 'playing') return;
+    const firstLetter = state.firstLetter;
     if (key === 'ENTER') {
       void this.submitBattle();
     } else if (key === 'BACK') {
-      this.battleInput = this.battleInput.slice(0, -1);
+      if (this.battleInput.length > (firstLetter ? 1 : 0)) {
+        this.battleInput = this.battleInput.slice(0, -1);
+      }
       this.message = '';
       this.render(true);
+    } else if (firstLetter && this.battleInput === firstLetter && key === firstLetter) {
+      this.deps.play('pick');
     } else if (this.battleInput.length < state.battle.wordLength) {
       this.battleInput += key;
       this.message = '';
@@ -949,13 +1323,26 @@ export class LingoGame {
       this.rejectGuess('Δεν ξέρω αυτή τη λέξη 🤔');
       return;
     }
+    if (state.battle.hardMode) {
+      const violation = hardModeViolation(
+        guess,
+        state.myGuesses.map((row) => ({
+          guess: row.guess,
+          pattern: patternFromString(row.pattern),
+        })),
+      );
+      if (violation) {
+        this.rejectGuess(`🔥 ${violation}`);
+        return;
+      }
+    }
     this.submittingGuess = true;
     this.message = '';
     this.render(true);
     try {
       const next = await submitLingoGuess(session.battleId, guess);
       if (this.session !== session) return;
-      this.battleInput = '';
+      this.battleInput = next.firstLetter ?? '';
       this.mergeKnownPlayers(next);
       this.handleState(next);
     } catch (error) {
@@ -963,6 +1350,11 @@ export class LingoGame {
       const message = friendlyError(error);
       if (message.includes('Δεν ξέρω')) {
         this.rejectGuess('Δεν ξέρω αυτή τη λέξη 🤔');
+      } else if (message.includes('Πρέπει να χρησιμοποιήσεις')) {
+        this.rejectGuess(`🔥 ${message}`);
+      } else if (message.includes('Τελείωσε ο χρόνος')) {
+        this.message = '⏰ Τελείωσε ο χρόνος!';
+        void this.refreshBattle();
       } else {
         this.menuError = message;
         void this.refreshBattle();
@@ -1007,7 +1399,11 @@ export class LingoGame {
     this.menuError = '';
     this.render(true);
     try {
-      const state = await createLingoBattle(this.battleDifficulty);
+      const state = await createLingoBattle(
+        this.battleDifficulty,
+        this.battleVariant,
+        this.battleHardMode,
+      );
       await decorateLingoPlayers(state);
       this.enterBattle(state);
     } catch (error) {
@@ -1134,6 +1530,10 @@ export class LingoGame {
     session.state = state;
     const { battle } = state;
     setActiveLingoRef({ battleId: battle.id, code: battle.code, profileId: profile.id });
+    // Pre-fill the given first letter once the server reveals it.
+    if (state.firstLetter && this.battleInput === '') {
+      this.battleInput = state.firstLetter;
+    }
 
     if (battle.status === 'cancelled' || battle.status === 'expired') {
       setActiveLingoRef(null);
@@ -1187,10 +1587,15 @@ export class LingoGame {
     this.deps.onBattleActiveChange(this.battleActive);
   }
 
-  /** 250ms ticker: countdown label + unlock refresh at the boundary. */
+  /**
+   * 250ms ticker: countdown label + unlock refresh at the boundary,
+   * plus the first-timed variant's 2:00 clock (label updates in
+   * place; at zero we refresh so the server marks us finished).
+   */
   private startTicker(): void {
     const session = this.session;
     if (!session || session.tickerTimer !== null) return;
+    let expiryRefreshed = false;
     const tick = () => {
       const current = this.session;
       const state = current?.state;
@@ -1206,6 +1611,25 @@ export class LingoGame {
           current.unlocked = true;
           this.deps.toast('🔤 Ξεκίνα!');
           this.deps.play('match');
+          this.render(true);
+          void this.refreshBattle();
+        }
+      }
+      if (
+        battle.timeLimitSeconds !== null &&
+        battle.startsAt &&
+        (battle.status === 'countdown' || battle.status === 'playing')
+      ) {
+        const deadlineMs =
+          Date.parse(battle.startsAt) + battle.timeLimitSeconds * 1000;
+        const seconds = remainingSeconds(deadlineMs, Date.now());
+        const el = this.root.querySelector('[data-lingo-timer]');
+        if (el) {
+          el.textContent = `⏱️ ${formatCountdown(seconds)}`;
+          el.classList.toggle('urgent', seconds <= 10);
+        }
+        if (isTimeUp(deadlineMs, Date.now()) && !expiryRefreshed) {
+          expiryRefreshed = true;
           this.render(true);
           void this.refreshBattle();
         }

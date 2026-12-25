@@ -390,6 +390,12 @@ export interface LingoBattle {
   familyId: string;
   code: string;
   difficulty: 'kids' | 'family' | 'hard';
+  /** classic / first letter + 2:00 clock / first letter, no clock. */
+  variant: 'classic' | 'first-timed' | 'first';
+  /** 🔥 guesses must use revealed hints. */
+  hardMode: boolean;
+  /** Total countdown seconds for first-timed, else null. */
+  timeLimitSeconds: number | null;
   status: LingoBattleStatus;
   wordLength: number;
   maxAttempts: number;
@@ -431,6 +437,12 @@ export interface LingoBattleState {
   myGuesses: LingoGuessInfo[];
   /** Kids category hint emoji, once the battle has started. */
   categoryEmoji: string | null;
+  /**
+   * Given first letter for the first-letter variants, once the
+   * battle has started. Intended reveal, not a leak; always null
+   * in classic.
+   */
+  firstLetter: string | null;
   /** The secret word, only once the battle is finished. */
   word: string | null;
 }
