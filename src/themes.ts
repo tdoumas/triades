@@ -1,6 +1,13 @@
 import { SYMBOLS, type TileSymbol } from './game/symbols';
 
-export type ThemeId = 'classic' | 'wizard' | 'forest' | 'platform' | 'food' | 'christmas';
+export type ThemeId =
+  | 'classic'
+  | 'wizard'
+  | 'forest'
+  | 'platform'
+  | 'food'
+  | 'christmas'
+  | 'chinese';
 
 export interface ThemeDefinition {
   id: ThemeId;
@@ -184,6 +191,38 @@ export const THEMES: ThemeDefinition[] = [
       { emoji: '🕊️', name: 'περιστέρι', hue: 190 },
     ],
   },
+  {
+    id: 'chinese',
+    label: 'Κινέζικα',
+    icon: '🏮',
+    themeColor: '#8c1d18',
+    symbols: [
+      { emoji: '🐲', name: 'δράκος', hue: 140 },
+      { emoji: '🏮', name: 'φαναράκι', hue: 8 },
+      { emoji: '🪭', name: 'βεντάλια', hue: 350 },
+      { emoji: '🐼', name: 'πάντα', hue: 210 },
+      { emoji: '⛩️', name: 'παγόδα', hue: 356 },
+      { emoji: '🍵', name: 'τσάι', hue: 110 },
+      { emoji: '🍜', name: 'νουντλς', hue: 36 },
+      { emoji: '🎋', name: 'μπαμπού', hue: 130 },
+      { emoji: '🌸', name: 'άνθος κερασιάς', hue: 330 },
+      { emoji: '🧧', name: 'κόκκινος φάκελος', hue: 0 },
+      { emoji: '🧨', name: 'πυροτέχνημα', hue: 16 },
+      { emoji: '🌕', name: 'πανσέληνος', hue: 46 },
+      { emoji: '🪙', name: 'χρυσό νόμισμα τύχης', hue: 44 },
+      { emoji: '🫖', name: 'τσαγιέρα', hue: 200 },
+      { emoji: '🍚', name: 'ρύζι', hue: 42 },
+      { emoji: '🥟', name: 'ντάμπλινγκ', hue: 34 },
+      { emoji: '🥠', name: 'μπισκότο τύχης', hue: 38 },
+      { emoji: '🥢', name: 'ξυλάκια', hue: 26 },
+      { emoji: '🔔', name: 'καμπάνα ναού', hue: 48 },
+      { emoji: '🌉', name: 'γέφυρα', hue: 222 },
+      { emoji: '⛰️', name: 'βουνό', hue: 150 },
+      { emoji: '🌊', name: 'κύμα', hue: 202 },
+      { emoji: '🐯', name: 'τίγρη', hue: 28 },
+      { emoji: '🕯️', name: 'κερί ναού', hue: 40 },
+    ],
+  },
 ];
 
 export function isThemeId(value: unknown): value is ThemeId {
@@ -193,7 +232,8 @@ export function isThemeId(value: unknown): value is ThemeId {
     value === 'forest' ||
     value === 'platform' ||
     value === 'food' ||
-    value === 'christmas'
+    value === 'christmas' ||
+    value === 'chinese'
   );
 }
 

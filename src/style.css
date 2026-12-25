@@ -216,6 +216,43 @@
   color-scheme: dark;
 }
 
+
+:root[data-theme='chinese'] {
+  --bg: #1c0a0d;
+  --bg-glow-1: #8c1d18;
+  --bg-glow-2: #5c2e0e;
+  --ink: #fdf3d8;
+  --muted: #e3c9a8;
+  --accent: #e8b33d;
+  --accent-dark: #ffd97a;
+  --accent-border: rgba(232, 179, 61, 0.45);
+  --accent-soft: rgba(201, 42, 42, 0.28);
+  --card: #33141a;
+  --panel: rgba(51, 20, 26, 0.88);
+  --board-1: #6e1a1e;
+  --board-2: #4a1016;
+  --board-3: #7a3410;
+  --board-glow: rgba(255, 217, 122, 0.22);
+  --board-ring: rgba(232, 179, 61, 0.45);
+  --tray-1: #8c1d18;
+  --tray-2: #57100e;
+  --button-1: #c92a2a;
+  --button-shadow: #3d0a08;
+  --badge-bg: #e8b33d;
+  --badge-ink: #3d2400;
+  --focus: #ffd97a;
+  --dialog-soft: #4a1a20;
+  --toast-bg: #e8b33d;
+  --toast-ink: #332200;
+  --shadow-color: rgba(0, 0, 0, 0.52);
+  --tile-top: 94%;
+  --tile-bottom: 81%;
+  --tile-border: 61%;
+  --tile-edge: 51%;
+  --covered-filter: brightness(0.57) saturate(0.55);
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;

@@ -86,6 +86,16 @@ export const SOUND_PROFILES: Record<ThemeId, SoundProfile> = {
     decayScale: 1.3,
     masterGain: 0.62,
   },
+  // Deep gong/chime tones: sine with a strong inharmonic partial and a
+  // long ringing decay.
+  chinese: {
+    pitchScale: 0.891,
+    wave: 'sine',
+    harmonicGain: 0.36,
+    harmonicRatio: 2.99,
+    decayScale: 1.65,
+    masterGain: 0.66,
+  },
 };
 
 interface Note {
@@ -297,6 +307,10 @@ export interface MusicProfile {
   progression: number[];
   /** 64 eighth-note steps (8 bars); semitone offset from the bar chord, null = rest. */
   melody: Array<number | null>;
+  /** Chord-pad tones (semitone offsets from the bar chord); default major triad. */
+  padTones?: number[];
+  /** Arpeggio tones per eighth-note step; default major arpeggio. */
+  arpTones?: number[];
   gain: number;
 }
 
@@ -411,6 +425,28 @@ export const MUSIC_PROFILES: Record<ThemeId, MusicProfile> = {
     ],
     gain: 0.12,
   },
+  // Original pentatonic loop (C D E G A): open-fifth pads and a sparse
+  // plucked-style melody, festive without borrowing any tune.
+  chinese: {
+    tempo: 88,
+    root: 261.63,
+    wave: 'triangle',
+    bassWave: 'sine',
+    progression: [0, 0, 5, 5, 0, 0, 7, 0],
+    melody: [
+      16, null, 19, null, 21, null, 19, null,
+      16, null, 14, null, 12, null, null, null,
+      14, null, 16, null, 19, null, 21, null,
+      24, null, 21, null, 19, null, null, null,
+      16, null, 19, null, 24, null, 21, null,
+      19, null, 16, null, 14, null, 16, null,
+      21, null, 19, null, 16, null, 14, null,
+      12, null, null, null, null, null, null, null,
+    ],
+    padTones: [7, 12, 19],
+    arpTones: [12, 19, 24, 19, 12, 19, 21, 24],
+    gain: 0.12,
+  },
 };
 
 let musicTimer: number | null = null;
@@ -456,12 +492,12 @@ function scheduleMusic(): void {
     }
     if (stepInBar === 0) {
       // Warm chord pad under the melody for the whole bar.
-      for (const tone of [4, 7, 12]) {
+      for (const tone of profile.padTones ?? [4, 7, 12]) {
         musicNote(audio, chordFreq(tone), nextStepAt, stepDuration * 7.6, 'sine', 0.07);
       }
     }
     // Gentle arpeggio keeps the loop moving without stealing attention.
-    const arpTones = [12, 16, 19, 16, 12, 16, 19, 24];
+    const arpTones = profile.arpTones ?? [12, 16, 19, 16, 12, 16, 19, 24];
     musicNote(
       audio,
       chordFreq(arpTones[stepInBar] as number),
