@@ -22,6 +22,7 @@ import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cl
 import type { ArrowsBattleState, Profile } from '../cloud/types';
 import {
   ARROWS_HEARTS,
+  ARROWS_BATTLE_MAX_LEVEL,
   ARROWS_MAX_LEVEL,
   ARROW_DELTA,
   ARROW_DIR_LABEL,
@@ -505,7 +506,7 @@ export class ArrowsGame {
     const pending = pendingArrowsCode();
     const active = activeArrowsRef();
     const params = arrowsLevelParams(this.battleLevel);
-    const levelOptions = Array.from({ length: ARROWS_MAX_LEVEL }, (_, i) => i + 1)
+    const levelOptions = Array.from({ length: ARROWS_BATTLE_MAX_LEVEL }, (_, i) => i + 1)
       .map(
         (level) =>
           `<option value="${level}"${level === this.battleLevel ? ' selected' : ''}>Επίπεδο ${level}${arrowsLevelParams(level).shape ? ` ${arrowsLevelParams(level).shape?.emoji}` : ''}</option>`,
@@ -704,7 +705,7 @@ export class ArrowsGame {
     );
     if (!select) return;
     this.battleLevel = Math.min(
-      ARROWS_MAX_LEVEL,
+      ARROWS_BATTLE_MAX_LEVEL,
       Math.max(1, Math.round(Number(select.value)) || 1),
     );
     this.render(true);

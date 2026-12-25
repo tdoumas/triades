@@ -72,7 +72,9 @@ const DIRS: ArrowDir[] = ['up', 'down', 'left', 'right'];
 const DIR_DX = [0, 0, -1, 1];
 const DIR_DY = [-1, 1, 0, 0];
 
-export const ARROWS_MAX_LEVEL = 30;
+export const ARROWS_MAX_LEVEL = 100;
+/** Battles stay at levels 1–30 (server constraint). */
+export const ARROWS_BATTLE_MAX_LEVEL = 30;
 export const ARROWS_HEARTS = 3;
 
 export interface ArrowsLevelParams {
@@ -121,16 +123,17 @@ export function arrowsLevelParams(level: number): ArrowsLevelParams {
     ARROWS_MAX_LEVEL,
     Math.max(1, Math.round(level) || 1),
   );
+  const difficulty = Math.min(clamped, 30);
   const size = Math.round(
-    curve(clamped, [[1, 10], [3, 12], [5, 14], [10, 17], [15, 19], [20, 21], [25, 23], [30, 24]]),
+    curve(difficulty, [[1, 10], [3, 12], [5, 14], [10, 17], [15, 19], [20, 21], [25, 23], [30, 24]]),
   );
   const shape = shapeForLevel(clamped);
   const mask = shapeMaskCells(shape, size);
-  const targetFill = curve(clamped, [
+  const targetFill = curve(difficulty, [
     [1, 0.45], [2, 0.55], [3, 0.68], [5, 0.8], [8, 0.86],
     [12, 0.9], [20, 0.92], [30, 0.93],
   ]);
-  const averageLength = curve(clamped, [
+  const averageLength = curve(difficulty, [
     [1, 5], [3, 7], [5, 9], [10, 10.5], [20, 12], [30, 14],
   ]);
   const targetCells = Math.round(mask.length * targetFill);

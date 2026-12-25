@@ -41,7 +41,7 @@ describe('arrowsLevelParams', () => {
 
   it('clamps out-of-range levels', () => {
     expect(arrowsLevelParams(0).level).toBe(1);
-    expect(arrowsLevelParams(999).level).toBe(30);
+    expect(arrowsLevelParams(999).level).toBe(100);
   });
 });
 
