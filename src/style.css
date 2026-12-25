@@ -4207,3 +4207,545 @@ body.spot-mode .cloudbar {
 .home-card-sub {
   font-size: clamp(15px, 4.4vw, 21px);
 }
+
+/* --- «Lingo» (word guessing) ---------------------------------------------
+   Letter grid + on-screen Greek keyboard; one compact toolbar +
+   scoreboard, like the other games. */
+.home-card-lingo {
+  background: linear-gradient(160deg, #d3f9d8, #fff3bf 55%, #d0ebff);
+  color: #1b4332;
+}
+
+.lingo-game[hidden] {
+  display: none;
+}
+
+.lingo-game {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.lingo-game.lingo-scroll {
+  overflow-y: auto;
+}
+
+.lingo-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 38px;
+  font-weight: 800;
+  font-size: 16px;
+}
+
+.lingo-progress {
+  white-space: nowrap;
+}
+
+.lingo-mode-chips {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.lingo-mode-chip,
+.lingo-icon-btn {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 4px 8px;
+  border-radius: 12px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.lingo-mode-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.lingo-prompt {
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+  margin: 6px 0;
+}
+
+.lingo-note {
+  text-align: center;
+  font-weight: 700;
+  margin: 4px 0;
+}
+
+.lingo-result {
+  font-size: 26px;
+  font-weight: 900;
+  text-align: center;
+  margin: 8px 0;
+}
+
+.lingo-code {
+  font-size: 40px;
+  font-weight: 900;
+  letter-spacing: 6px;
+  text-align: center;
+  margin: 4px 0;
+}
+
+.lingo-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.lingo-big-btn {
+  min-height: 50px;
+  padding: 8px 20px;
+  border-radius: 16px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.lingo-big-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.lingo-big-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.lingo-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin: 4px 0;
+}
+
+.lingo-chip {
+  min-height: 42px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 800;
+  font-size: 15px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.lingo-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.lingo-chip:active {
+  transform: scale(0.97);
+}
+
+.lingo-join {
+  text-align: center;
+  margin: 10px 0;
+}
+
+.lingo-join-label {
+  display: block;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.lingo-join-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.lingo-join-row input {
+  width: min(200px, 55vw);
+  min-height: 50px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.lingo-error {
+  color: #c92a2a;
+  font-weight: 800;
+  text-align: center;
+}
+
+.lingo-players {
+  list-style: none;
+  margin: 8px auto;
+  padding: 0;
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lingo-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 2px solid var(--accent-border);
+  border-radius: 16px;
+  background: var(--panel);
+  font-size: 16px;
+}
+
+.lingo-player strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lingo-player.me {
+  border-color: var(--accent);
+}
+
+.lingo-player.empty {
+  opacity: 0.55;
+}
+
+.lingo-scoreboard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  justify-content: center;
+}
+
+.lingo-chip-score {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 2px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--panel);
+  font-size: 14px;
+  font-weight: 700;
+  max-width: 100%;
+}
+
+.lingo-chip-score.me {
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+}
+
+.lingo-chip-score.left {
+  opacity: 0.55;
+}
+
+.lingo-legend {
+  text-align: center;
+  font-weight: 700;
+  margin: 4px 0;
+}
+
+.lingo-legend-tile {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: #fff;
+  font-weight: 900;
+  vertical-align: middle;
+}
+
+.lingo-legend-tile.green { background: #2f9e6e; }
+.lingo-legend-tile.yellow { background: #e6a817; }
+.lingo-legend-tile.gray { background: #868e96; }
+
+.lingo-message {
+  text-align: center;
+  font-size: 17px;
+  font-weight: 900;
+  margin: 2px 0;
+  min-height: 24px;
+}
+
+.lingo-board-wrap {
+  position: relative;
+}
+
+.lingo-board {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  margin: 2px 0;
+}
+
+.lingo-row {
+  display: flex;
+  gap: 5px;
+}
+
+.lingo-row.shake {
+  animation: lingo-shake 0.45s ease-in-out;
+}
+
+@keyframes lingo-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(5px); }
+}
+
+.lingo-tile {
+  width: clamp(36px, min(13vw, 6vh), 58px);
+  height: clamp(36px, min(13vw, 6vh), 58px);
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--accent-border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: clamp(22px, 7vw, 30px);
+  font-weight: 900;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.lingo-tile.filled {
+  border-color: var(--accent);
+  animation: lingo-pop 0.12s ease;
+}
+
+@keyframes lingo-pop {
+  0% { transform: scale(0.85); }
+  100% { transform: scale(1); }
+}
+
+.lingo-tile.green {
+  background: #2f9e6e;
+  border-color: #2f9e6e;
+  color: #fff;
+}
+
+.lingo-tile.yellow {
+  background: #e6a817;
+  border-color: #e6a817;
+  color: #fff;
+}
+
+.lingo-tile.gray {
+  background: #868e96;
+  border-color: #868e96;
+  color: #fff;
+}
+
+.lingo-tile.flip {
+  animation: lingo-flip 0.55s ease both;
+  animation-delay: var(--flip-delay, 0ms);
+}
+
+@keyframes lingo-flip {
+  0% { transform: rotateX(0); }
+  50% { transform: rotateX(90deg); }
+  100% { transform: rotateX(0); }
+}
+
+.lingo-keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: auto;
+  padding-bottom: 2px;
+}
+
+.lingo-key-row {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+.lingo-key {
+  flex: 1 1 0;
+  max-width: 52px;
+  min-height: clamp(44px, 6.5vh, 54px);
+  padding: 4px 0;
+  border-radius: 10px;
+  border: 2px solid var(--accent-border);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 900;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.lingo-key:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.lingo-key.wide {
+  flex: 1.6 1 0;
+  max-width: 76px;
+}
+
+.lingo-key.enter {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.lingo-key.green {
+  background: #2f9e6e;
+  border-color: #2f9e6e;
+  color: #fff;
+}
+
+.lingo-key.yellow {
+  background: #e6a817;
+  border-color: #e6a817;
+  color: #fff;
+}
+
+.lingo-key.gray {
+  background: #868e96;
+  border-color: #868e96;
+  color: #fff;
+  opacity: 0.65;
+}
+
+.lingo-key:disabled {
+  cursor: default;
+}
+
+.lingo-stats {
+  width: min(440px, 100%);
+  margin: 6px auto;
+}
+
+.lingo-dist {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lingo-dist-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.lingo-dist-label {
+  width: 16px;
+  text-align: right;
+}
+
+.lingo-dist-bar {
+  display: inline-block;
+  min-width: 28px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: #2f9e6e;
+  color: #fff;
+  text-align: right;
+}
+
+.lingo-countdown-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+  border-radius: 22px;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.lingo-countdown {
+  font-size: 84px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.lingo-countdown-label {
+  font-size: 20px;
+  font-weight: 900;
+}
+
+@media (max-width: 620px) {
+  .lingo-big-btn {
+    min-height: 48px;
+  }
+
+  .lingo-toolbar {
+    font-size: 15px;
+  }
+
+  .lingo-key {
+    min-height: 50px;
+    font-size: 17px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lingo-row.shake,
+  .lingo-tile.filled,
+  .lingo-tile.flip {
+    animation: none;
+  }
+}
+
+/* Six home cards now share the height: slightly smaller art/name. */
+.home-card-art {
+  font-size: clamp(24px, 7vw, 40px);
+}
+
+.home-card-name {
+  font-size: clamp(17px, 4.8vw, 24px);
+}
+
+.home-card-sub {
+  font-size: clamp(13px, 4vw, 19px);
+}

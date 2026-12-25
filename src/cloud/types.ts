@@ -369,3 +369,68 @@ export interface QuizBattleState {
   players: QuizPlayer[];
   question: QuizQuestionInfo | null;
 }
+
+export type LingoBattleStatus =
+  | 'waiting'
+  | 'countdown'
+  | 'playing'
+  | 'finished'
+  | 'cancelled'
+  | 'expired';
+
+export type LingoPlayerStatus =
+  | 'joined'
+  | 'ready'
+  | 'playing'
+  | 'finished'
+  | 'left';
+
+export interface LingoBattle {
+  id: string;
+  familyId: string;
+  code: string;
+  difficulty: 'kids' | 'family' | 'hard';
+  status: LingoBattleStatus;
+  wordLength: number;
+  maxAttempts: number;
+  createdBy: string;
+  startsAt: string | null;
+  finishedAt: string | null;
+  winnerProfileId: string | null;
+  expiresAt: string | null;
+  createdAt: string | null;
+}
+
+export interface LingoPlayer {
+  battleId: string;
+  profileId: string;
+  slot: number;
+  isHost: boolean;
+  ready: boolean;
+  status: LingoPlayerStatus;
+  /** Guesses made so far — the only progress others can see. */
+  attemptsUsed: number;
+  solved: boolean;
+  /** When the player solved or ran out of attempts (server time). */
+  finishedAt: string | null;
+  rank: number | null;
+  displayName?: string;
+  avatar?: string;
+}
+
+export interface LingoGuessInfo {
+  guess: string;
+  /** 'G'/'Y'/'X' per letter, as computed by the server. */
+  pattern: string;
+}
+
+export interface LingoBattleState {
+  battle: LingoBattle;
+  players: LingoPlayer[];
+  /** Caller's own guesses only; never anyone else's letters. */
+  myGuesses: LingoGuessInfo[];
+  /** Kids category hint emoji, once the battle has started. */
+  categoryEmoji: string | null;
+  /** The secret word, only once the battle is finished. */
+  word: string | null;
+}

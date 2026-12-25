@@ -29,6 +29,8 @@ import { activeArrowsRef, pendingArrowsCode, setPendingArrowsCode } from './clou
 import { ArrowsGame, bindArrowsJoinForm } from './arrows/arrowsGame';
 import { activeQuizRef, pendingQuizCode, setPendingQuizCode } from './cloud/quizBattle';
 import { QuizGame, bindQuizJoinForm } from './quiz/quizGame';
+import { activeLingoRef, pendingLingoCode, setPendingLingoCode } from './cloud/lingoBattle';
+import { LingoGame, bindLingoJoinForm } from './lingo/lingoGame';
 import { endCardHtml, tilesStars, type EndCardOptions } from './endCard';
 import './style.css';
 
@@ -73,6 +75,11 @@ app.innerHTML = `
         <span class="home-card-art" aria-hidden="true">❓🦁🌍</span>
         <span class="home-card-name">Κουίζ</span>
         <span class="home-card-sub" aria-hidden="true">⭐ ⚽ 🔬</span>
+      </button>
+      <button id="homeLingoBtn" class="home-card home-card-lingo" type="button">
+        <span class="home-card-art" aria-hidden="true">🔤🟩🟨</span>
+        <span class="home-card-name">Lingo</span>
+        <span class="home-card-sub" aria-hidden="true">Λ Ε Ξ Η</span>
       </button>
     </section>
 
@@ -126,6 +133,8 @@ app.innerHTML = `
     <section id="arrowsGame" class="arrows-game" hidden aria-label="Βέλη"></section>
 
     <section id="quizGame" class="quiz-game" hidden aria-label="Κουίζ"></section>
+
+    <section id="lingoGame" class="lingo-game" hidden aria-label="Lingo"></section>
   </div>
 
   <div id="overlay" class="overlay" hidden>
@@ -166,12 +175,13 @@ interface BattleMode {
 let battleMode: BattleMode | null = null;
 
 /** Which top-level screen is visible: home picker or one of the games. */
-type Screen = 'home' | 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz';
+type Screen = 'home' | 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo';
 let activeScreen: Screen = 'home';
 let spotGame: SpotGame | null = null;
 let drawGame: DrawGame | null = null;
 let arrowsGame: ArrowsGame | null = null;
 let quizGame: QuizGame | null = null;
+let lingoGame: LingoGame | null = null;
 let applyingCloudProgress = false;
 
 function currentTheme() {
@@ -936,6 +946,7 @@ const SCREEN_TITLES: Record<Screen, string> = {
   draw: '<span aria-hidden="true">🎨</span> Σκίτσο',
   arrows: '<span aria-hidden="true">🏹</span> Βέλη',
   quiz: '<span aria-hidden="true">❓</span> Κουίζ',
+  lingo: '<span aria-hidden="true">🔤</span> Lingo',
 };
 
 function battleLocked(): boolean {
@@ -944,7 +955,8 @@ function battleLocked(): boolean {
     (spotGame?.battleActive ?? false) ||
     (drawGame?.battleActive ?? false) ||
     (arrowsGame?.battleActive ?? false) ||
-    (quizGame?.battleActive ?? false)
+    (quizGame?.battleActive ?? false) ||
+    (lingoGame?.battleActive ?? false)
   );
 }
 
@@ -979,12 +991,14 @@ function showScreen(screen: Screen, force = false): void {
   document.body.classList.toggle('screen-draw', screen === 'draw');
   document.body.classList.toggle('screen-arrows', screen === 'arrows');
   document.body.classList.toggle('screen-quiz', screen === 'quiz');
+  document.body.classList.toggle('screen-lingo', screen === 'lingo');
   $('homeScreen').hidden = screen !== 'home';
   $('tileGame').hidden = screen !== 'tiles';
   $('spotGame').hidden = screen !== 'spot';
   $('drawGame').hidden = screen !== 'draw';
   $('arrowsGame').hidden = screen !== 'arrows';
   $('quizGame').hidden = screen !== 'quiz';
+  $('lingoGame').hidden = screen !== 'lingo';
   if (screen !== 'tiles') $('battleBar').hidden = true;
   else if (battleMode) $('battleBar').hidden = false;
   document.querySelector('.logo')!.innerHTML = SCREEN_TITLES[screen];
@@ -996,6 +1010,8 @@ function showScreen(screen: Screen, force = false): void {
   else arrowsGame?.hide();
   if (screen === 'quiz') quizGame?.show();
   else quizGame?.hide();
+  if (screen === 'lingo') lingoGame?.show();
+  else lingoGame?.hide();
   updateNav();
 }
 
@@ -1022,6 +1038,10 @@ $<HTMLButtonElement>('homeArrowsBtn').addEventListener('click', () => {
 $<HTMLButtonElement>('homeQuizBtn').addEventListener('click', () => {
   play('button');
   showScreen('quiz');
+});
+$<HTMLButtonElement>('homeLingoBtn').addEventListener('click', () => {
+  play('button');
+  showScreen('lingo');
 });
 
 // --- Cloud profiles / leaderboard / battles ------------------------------
@@ -1064,6 +1084,14 @@ if (quizParam) {
   setPendingQuizCode(normalizeCode(quizParam));
   const url = new URL(window.location.href);
   url.searchParams.delete('quiz');
+  window.history.replaceState(null, '', url.toString());
+}
+
+const lingoParam = new URLSearchParams(window.location.search).get('lingo');
+if (lingoParam) {
+  setPendingLingoCode(normalizeCode(lingoParam));
+  const url = new URL(window.location.href);
+  url.searchParams.delete('lingo');
   window.history.replaceState(null, '', url.toString());
 }
 
@@ -1143,6 +1171,17 @@ quizGame = new QuizGame($('quizGame'), {
 });
 bindQuizJoinForm($('quizGame'), quizGame);
 
+lingoGame = new LingoGame($('lingoGame'), {
+  getProfile: () => cloudUi.currentProfile,
+  openProfile: () => cloudUi.openProfile(),
+  toast: (message) => showToast(message),
+  play,
+  vibrate: (pattern) => vibrate(pattern, progress.vibration),
+  onBattleActiveChange: () => updateNav(),
+  goHome: () => showScreen('home'),
+});
+bindLingoJoinForm($('lingoGame'), lingoGame);
+
 // Landing screen: an invite link, a pending code or an active battle goes
 // straight to its game (cloud init resumes/joins it); otherwise home.
 const initialScreen: Screen =
@@ -1156,9 +1195,12 @@ const initialScreen: Screen =
           ? 'arrows'
           : quizParam || pendingQuizCode() || activeQuizRef()
             ? 'quiz'
-            : 'home';
+            : lingoParam || pendingLingoCode() || activeLingoRef()
+              ? 'lingo'
+              : 'home';
 showScreen(initialScreen, true);
 if (spotParam) spotGame.handlePendingCode(normalizeCode(spotParam));
 if (drawParam) drawGame.handlePendingCode(normalizeCode(drawParam));
 if (arrowsParam) arrowsGame.handlePendingCode(normalizeCode(arrowsParam));
 if (quizParam) quizGame.handlePendingCode(normalizeCode(quizParam));
+if (lingoParam) lingoGame.handlePendingCode(normalizeCode(lingoParam));

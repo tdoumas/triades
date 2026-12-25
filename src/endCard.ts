@@ -2,7 +2,7 @@
  * Shared solo end-of-game card: a centered cream card over a
  * semi-transparent backdrop (the final board stays partly visible),
  * big title, performance stars, key stats and big touch buttons.
- * Used by Τριάδες, Βρες τη Διαφορά, Βέλη and Κουίζ solo modes so
+ * Used by Τριάδες, Βρες τη Διαφορά, Βέλη, Κουίζ and Lingo solo modes so
  * every game ends the same way. Battle end screens are separate.
  *
  * Buttons carry a caller-supplied attribute string (e.g.
@@ -62,6 +62,21 @@ export function quizStars(correct: number, total: number): number {
 export function tilesStars(boostersUsed: number, boostersTotal: number): number {
   if (boostersUsed <= 0) return 3;
   if (boostersUsed * 2 <= boostersTotal) return 2;
+  return 1;
+}
+
+/**
+ * Lingo: solved in the first third of the attempts = ⭐⭐⭐,
+ * second third = ⭐⭐, otherwise ⭐; unsolved = no stars.
+ */
+export function lingoStars(
+  attemptsUsed: number,
+  maxAttempts: number,
+  solved: boolean,
+): number {
+  if (!solved || attemptsUsed <= 0 || maxAttempts <= 0) return 0;
+  if (attemptsUsed * 3 <= maxAttempts) return 3;
+  if (attemptsUsed * 3 <= maxAttempts * 2) return 2;
   return 1;
 }
 
