@@ -4905,3 +4905,129 @@ body.spot-mode .cloudbar {
     width: min(100cqw, calc(100cqh * 0.7778));
   }
 }
+
+/* --- Lingo phone fit: board sized from the space actually left --- */
+/* The board wrap takes all height the chrome leaves; tiles are the
+   smaller of width-fit and height-fit, so 10 kids rows + keyboard
+   always fit without scroll, URL bar or not. */
+.lingo-game:not(.lingo-scroll) .lingo-board-wrap {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+
+.lingo-board {
+  --lingo-tile: min(
+    58px,
+    calc((100cqw - (var(--lingo-cols, 5) - 1) * 5px) / var(--lingo-cols, 5)),
+    calc((100cqh - (var(--lingo-rows, 6) - 1) * 5px) / var(--lingo-rows, 6))
+  );
+}
+
+.lingo-tile {
+  width: var(--lingo-tile, clamp(36px, min(13vw, 6dvh), 58px));
+  height: var(--lingo-tile, clamp(36px, min(13vw, 6dvh), 58px));
+  font-size: calc(var(--lingo-tile, 48px) * 0.52);
+}
+
+.lingo-hint-strip .hint-tile {
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+}
+
+.lingo-key {
+  min-height: clamp(40px, 6dvh, 54px);
+}
+
+.lingo-exit-btn {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 15px;
+}
+
+@media (max-width: 620px) {
+  .lingo-game {
+    gap: 4px;
+  }
+
+  .lingo-toolbar {
+    flex-wrap: nowrap;
+    min-height: 36px;
+    font-size: 14px;
+    gap: 4px;
+  }
+
+  .lingo-toolbar .lingo-progress:first-child {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lingo-mode-chip,
+  .lingo-icon-btn {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 3px 7px;
+    font-size: 15px;
+  }
+
+  .lingo-exit-btn {
+    font-size: 14px;
+    padding: 3px 9px;
+  }
+
+  .lingo-message {
+    min-height: 20px;
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .lingo-hint-strip {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .lingo-hint-strip .hint-tile {
+    width: 26px;
+    height: 26px;
+    font-size: 14px;
+  }
+
+  .lingo-scoreboard {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    gap: 4px;
+  }
+
+  .lingo-chip-score {
+    padding: 2px 7px;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .lingo-board,
+  .lingo-row {
+    gap: 4px;
+  }
+
+  .lingo-keyboard {
+    gap: 4px;
+  }
+
+  .lingo-key {
+    min-height: clamp(40px, 5.8dvh, 50px);
+    font-size: 16px;
+    border-radius: 8px;
+  }
+
+  .lingo-timer {
+    font-size: 14px;
+    padding: 2px 8px;
+  }
+}

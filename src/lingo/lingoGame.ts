@@ -477,7 +477,7 @@ export class LingoGame {
             .join(', ')}`,
       )
       .join('. ');
-    return `<div class="lingo-board" role="img" aria-label="${escapeHtml(label || 'Κενός πίνακας')}">${rows.join('')}</div>`;
+    return `<div class="lingo-board" style="--lingo-rows:${maxAttempts};--lingo-cols:${wordLength}" role="img" aria-label="${escapeHtml(label || 'Κενός πίνακας')}">${rows.join('')}</div>`;
   }
 
   private keyboardHtml(
@@ -650,11 +650,12 @@ export class LingoGame {
           ${this.soloDeadlineMs !== null ? this.timerHtml(this.soloDeadlineMs) : ''}
           <span class="lingo-progress">${this.soloGuesses.length}/${info.maxAttempts}</span>
           ${this.soloDifficulty === 'kids' && !this.soloDaily ? this.hintButtonHtml('solo-hint', this.soloHints.length, this.flippingRow >= 0) : ''}
-          ${this.modeChipsHtml()}
+          <button type="button" class="lingo-icon-btn lingo-exit-btn" data-lingo-action="solo-setup"
+            aria-label="Έξοδος από το παιχνίδι" title="Έξοδος">🚪 Έξοδος</button>
         </div>
         ${this.messageHtml()}
         ${this.hintStripHtml(this.soloHints, info.wordLength)}
-        ${board}
+        <div class="lingo-board-wrap">${board}</div>
         ${keyboard}`;
     }
 
@@ -1143,9 +1144,8 @@ export class LingoGame {
         ${deadlineMs !== null && !countingDown ? this.timerHtml(deadlineMs) : ''}
         <span class="lingo-progress">${me?.attemptsUsed ?? 0}/${battle.maxAttempts}</span>
         ${battle.difficulty === 'kids' && !iAmDone ? this.hintButtonHtml('battle-hint', session.state.myHints.length, !canType || this.busy) : ''}
-        ${this.modeChipsHtml()}
-        <button type="button" class="lingo-icon-btn" data-lingo-action="leave"
-          aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
+        <button type="button" class="lingo-icon-btn lingo-exit-btn" data-lingo-action="leave"
+          aria-label="Αποχώρηση από τη μάχη" title="Αποχώρηση">🚪 Έξοδος</button>
       </div>
       ${this.scoreboardHtml(session.state, profile)}
       <p class="lingo-message" role="status" aria-live="polite">${escapeHtml(statusMessage) || '&nbsp;'}</p>
