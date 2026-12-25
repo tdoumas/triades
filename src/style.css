@@ -895,6 +895,17 @@ select:focus-visible {
   color: var(--muted);
 }
 
+.battle-leave-btn {
+  border: 1.5px solid var(--accent-soft);
+  background: var(--card);
+  color: inherit;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
 body.in-battle .board {
   width: min(100%, 500px, calc((100dvh - 516px) * 0.7778));
 }
@@ -2713,6 +2724,18 @@ body.spot-mode .cloudbar {
   background: currentColor;
 }
 
+.draw-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.draw-zoom-reset {
+  min-width: 52px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
 .draw-done-btn {
   min-height: 44px;
   padding: 8px 18px;
@@ -3015,11 +3038,11 @@ body.spot-mode .cloudbar {
 }
 
 /* --- «Βέλη» (arrow-escape) ----------------------------------------------
-   Calm color-coded arrows on a square grid that fills the available
-   height; one compact toolbar + scoreboard, like the other games. */
+   Dense maze of long thin brown arrows on cream paper, filling a
+   silhouette; one compact toolbar + scoreboard, like the other games. */
 .home-card-arrows {
-  background: linear-gradient(160deg, #d3f9d8, #c5f6fa 55%, #e7f5ff);
-  color: #14402e;
+  background: linear-gradient(160deg, #f7efdd, #efe0c3 60%, #e8d5ae);
+  color: #5b4632;
 }
 
 .arrows-game[hidden] {
@@ -3104,17 +3127,16 @@ body.spot-mode .cloudbar {
   container-type: size;
 }
 
-/* Light, calm board so the colored arrows pop against the dark shell. */
+/* Cream paper board; the silhouette is drawn by the arrow mass itself. */
 .arrows-board {
   position: relative;
-  width: min(100cqw, 100cqh, 560px);
+  width: min(100cqw, 100cqh, 620px);
   aspect-ratio: 1;
-  border-radius: 26px;
-  background: linear-gradient(160deg, #fdfaf2, #f3ecdc 70%, #ede3cd);
+  border-radius: 18px;
+  background: #f7efdd;
   box-shadow:
     var(--shadow),
-    inset 0 0 0 3px rgba(180, 150, 90, 0.35),
-    inset 0 -14px 28px rgba(180, 150, 90, 0.14);
+    inset 0 0 0 2px rgba(160, 125, 75, 0.35);
   overflow: hidden;
 }
 
@@ -3131,70 +3153,55 @@ body.spot-mode .cloudbar {
 }
 
 .arrows-mask-cell {
-  fill: rgba(180, 150, 90, 0.16);
+  fill: rgba(160, 125, 75, 0.05);
   pointer-events: none;
-}
-
-.arrows-dot {
-  fill: #ddd2ba;
 }
 
 .arrows-arrow {
   cursor: pointer;
-  filter: drop-shadow(0 0.045px 0.05px rgba(60, 45, 20, 0.35));
-}
-
-.arrows-arrow:active {
-  filter: brightness(1.18) drop-shadow(0 0.045px 0.05px rgba(60, 45, 20, 0.35));
 }
 
 .arrows-hit {
   fill: none;
   stroke: transparent;
-  stroke-width: 1;
+  stroke-width: 0.9;
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: stroke;
 }
 
-.arrows-tail {
-  fill: none;
-  stroke-width: 0.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
-}
-
+/* Thin monochrome labyrinth lines, square-ish corners. */
 .arrows-body {
   fill: none;
-  stroke-width: 0.34;
-  stroke-linecap: round;
+  stroke: #5b4632;
+  stroke-width: 0.18;
+  stroke-linecap: square;
   stroke-linejoin: round;
   pointer-events: none;
-}
-
-.arrows-shine {
-  fill: none;
-  stroke: rgba(255, 255, 255, 0.38);
-  stroke-width: 0.09;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: none;
-  transform: translate(-0.045px, -0.055px);
 }
 
 .arrows-head {
-  stroke-width: 0.09;
+  fill: #5b4632;
+  stroke: #5b4632;
+  stroke-width: 0.04;
   stroke-linejoin: round;
   pointer-events: all;
 }
 
+/* The escaping arrow turns blue while it slithers out. */
 .arrows-arrow.exiting {
   pointer-events: none;
-  filter: brightness(1.12) drop-shadow(0 0.03px 0.09px rgba(60, 45, 20, 0.45));
 }
 
-.arrows-arrow.blocker .arrows-tail,
+.arrows-arrow.exiting .arrows-body {
+  stroke: #1971c2;
+}
+
+.arrows-arrow.exiting .arrows-head {
+  fill: #1971c2;
+  stroke: #1971c2;
+}
+
 .arrows-arrow.blocker .arrows-body,
 .arrows-arrow.blocker .arrows-head {
   animation: arrows-blocker-flash 0.45s ease-in-out 2;
@@ -3208,17 +3215,23 @@ body.spot-mode .cloudbar {
   }
 }
 
-.arrows-arrow.hint {
-  animation: arrows-hint-glow 0.55s ease-in-out infinite alternate;
+.arrows-arrow.shake .arrows-body,
+.arrows-arrow.shake .arrows-head {
+  animation: arrows-blocker-flash 0.45s ease-in-out 2;
 }
 
-@keyframes arrows-hint-glow {
-  from { filter: drop-shadow(0 0 0.02px rgba(245, 179, 1, 0.4)) brightness(1.05); }
-  to { filter: drop-shadow(0 0 0.22px rgba(245, 179, 1, 0.95)) brightness(1.3); }
+/* Hint arrow turns blue, like the reference highlight. */
+.arrows-arrow.hint .arrows-body {
+  stroke: #1971c2;
+}
+
+.arrows-arrow.hint .arrows-head {
+  fill: #1971c2;
+  stroke: #1971c2;
 }
 
 .arrows-hint-lane {
-  fill: rgba(245, 179, 1, 0.3);
+  fill: rgba(25, 113, 194, 0.18);
   animation: arrows-lane-pulse 0.55s ease-in-out infinite alternate;
   pointer-events: none;
 }
@@ -3230,6 +3243,35 @@ body.spot-mode .cloudbar {
 
 .arrows-heart {
   display: inline-block;
+}
+
+.arrows-heart.drop-empty {
+  opacity: 0.3;
+  filter: grayscale(0.7);
+}
+
+/* Round cream buttons under the board (new board / undo / hint). */
+.arrows-round-btns {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  padding: 2px 0 4px;
+}
+
+.arrows-round-btn {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2px solid rgba(160, 125, 75, 0.45);
+  background: #fbf5e6;
+  box-shadow: 0 3px 8px rgba(60, 45, 20, 0.25);
+  font-size: 24px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.arrows-round-btn:active {
+  transform: scale(0.94);
 }
 
 .arrows-heart.heart-lost {
@@ -3491,11 +3533,11 @@ body.spot-mode .cloudbar {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .arrows-arrow.hint,
   .arrows-hint-lane,
-  .arrows-arrow.blocker .arrows-tail,
-.arrows-arrow.blocker .arrows-body,
+  .arrows-arrow.blocker .arrows-body,
   .arrows-arrow.blocker .arrows-head,
+  .arrows-arrow.shake .arrows-body,
+  .arrows-arrow.shake .arrows-head,
   .arrows-heart.heart-lost {
     animation: none;
   }

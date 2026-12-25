@@ -715,7 +715,7 @@ export class QuizGame {
             ${active.length < 2 || this.busy ? 'disabled' : ''}>
             ${me?.ready ? `⏳ Έτοιμοι ${readyCount}/${active.length}` : '✅ Έτοιμος!'}
           </button>
-          <button type="button" class="quiz-big-btn" data-quiz-action="leave">👋 Αποχώρηση</button>
+          <button type="button" class="quiz-big-btn" data-quiz-action="leave">🚪 Αποχώρηση</button>
         </div>
         ${this.menuError ? `<p class="quiz-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
     }
@@ -777,7 +777,7 @@ export class QuizGame {
         <span class="quiz-score">⭐ ${me?.score ?? 0}</span>
         ${this.modeChipsHtml()}
         <button type="button" class="quiz-icon-btn" data-quiz-action="leave"
-          aria-label="Αποχώρηση" title="Αποχώρηση">👋</button>
+          aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
       </div>
       ${this.scoreboardHtml(session.state, profile)}
       <div class="quiz-board-wrap">
@@ -1259,6 +1259,13 @@ export class QuizGame {
   private async leaveBattle(): Promise<void> {
     const session = this.session;
     if (!session || this.busy) return;
+    const status = session.state?.battle.status;
+    if (
+      (status === 'countdown' || status === 'playing') &&
+      !window.confirm('Να αποχωρήσεις από τη μάχη;')
+    ) {
+      return;
+    }
     this.busy = true;
     try {
       await leaveQuizBattle(session.battleId);

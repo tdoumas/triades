@@ -44,6 +44,13 @@ import {
   type DrawCombo,
   type DrawDifficulty,
 } from './cards';
+import {
+  IDENTITY_VIEW,
+  panBy,
+  screenToBoard,
+  zoomAt,
+  type CanvasView,
+} from './zoom';
 
 export interface DrawGameDeps {
   getProfile(): Profile | null;
@@ -75,10 +82,15 @@ interface DrawSession {
 }
 
 const SLOT_COLORS = ['#2f9e6e', '#e8590c', '#1971c2', '#a61e4d'];
-const PALETTE = [
-  '#222222', '#e03131', '#f08c00', '#ffd43b',
-  '#2f9e44', '#1971c2', '#7048e8', '#e64980',
-];
+// Like the physical game: a black marker, a sponge, and just a few
+// extra colours. Precision comes from zoom, not from a big palette.
+const PALETTE = ['#222222', '#e03131', '#1971c2', '#2f9e44'];
+const PALETTE_LABEL: Record<string, string> = {
+  '#222222': 'Μαύρος μαρκαδόρος',
+  '#e03131': 'Κόκκινο',
+  '#1971c2': 'Μπλε',
+  '#2f9e44': 'Πράσινο',
+};
 const BRUSH_WIDTHS = [5, 11, 22];
 const ERASER_COLOR = '#ffffff';
 
@@ -122,6 +134,25 @@ export class DrawGame {
   private segmentBuffer: Array<[number, number]> = [];
   private segmentTimer: number | null = null;
   private strokeCounter = 0;
+  /** True once any segment of the in-progress stroke was broadcast, so a
+   * pinch-cancel must finalize instead of discarding (guessers saw it). */
+  private strokeBroadcast = false;
+
+  // Zoom/pan (drawer/practice only; guessers always see the full board).
+  private view: CanvasView = { ...IDENTITY_VIEW };
+  private viewContext = '';
+  private activePointers = new Map<number, { x: number; y: number }>();
+  private pinch: {
+    dist: number;
+    midX: number;
+    midY: number;
+    view: CanvasView;
+  } | null = null;
+  /** After a pinch, the remaining finger must lift before drawing resumes. */
+  private suppressStroke = false;
+  private zoomRedrawQueued = false;
+  private lastTap: { time: number; x: number; y: number; strokeId: string } | null =
+    null;
 
   private session: DrawSession | null = null;
 
@@ -204,6 +235,7 @@ export class DrawGame {
       return;
     }
     this.renderKey = key;
+    this.syncViewContext();
     let body = '';
     if (this.mode === 'practice') body = this.practiceHtml();
     else if (this.mode === 'menu') body = this.menuHtml(profile);
@@ -312,7 +344,7 @@ export class DrawGame {
     const colors = PALETTE.map(
       (color) => `<button type="button" class="draw-color${!this.erasing && this.color === color ? ' active' : ''}"
         data-draw-action="color" data-color="${color}" style="background:${color}"
-        aria-label="Χρώμα" title="Χρώμα"></button>`,
+        aria-label="${PALETTE_LABEL[color] ?? 'Χρώμα'}" title="${PALETTE_LABEL[color] ?? 'Χρώμα'}"></button>`,
     ).join('');
     const widths = BRUSH_WIDTHS.map(
       (width) => `<button type="button" class="draw-icon-btn${!this.erasing && this.brushWidth === width ? ' active' : ''}"
@@ -328,6 +360,14 @@ export class DrawGame {
         aria-label="Αναίρεση" title="Αναίρεση">↩️</button>
       <button type="button" class="draw-icon-btn" data-draw-action="clear"
         aria-label="Καθάρισε" title="Καθάρισε">🗑️</button>
+      <span class="draw-zoom" role="group" aria-label="Μεγέθυνση">
+        <button type="button" class="draw-icon-btn" data-draw-action="zoom-out"
+          aria-label="Σμίκρυνση" title="Σμίκρυνση">🔍−</button>
+        <button type="button" class="draw-icon-btn draw-zoom-reset" data-draw-action="zoom-reset"
+          aria-label="Επαναφορά μεγέθυνσης" title="Επαναφορά μεγέθυνσης (ή διπλό πάτημα)"><span data-draw-zoom-label>${Math.round(this.view.scale * 100)}%</span></button>
+        <button type="button" class="draw-icon-btn" data-draw-action="zoom-in"
+          aria-label="Μεγέθυνση" title="Μεγέθυνση">🔍+</button>
+      </span>
       ${showDone ? `<button type="button" class="draw-done-btn" data-draw-action="done">✅ Τέλος!</button>` : ''}
     </div>`;
   }
@@ -521,7 +561,7 @@ export class DrawGame {
             ${active.length < 2 || this.busy ? 'disabled' : ''}>
             ${me?.ready ? `⏳ Έτοιμοι ${readyCount}/${active.length}` : '✅ Έτοιμος!'}
           </button>
-          <button type="button" class="draw-big-btn" data-draw-action="leave">👋 Αποχώρηση</button>
+          <button type="button" class="draw-big-btn" data-draw-action="leave">🚪 Αποχώρηση</button>
         </div>
         ${this.menuError ? `<p class="draw-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
     }
@@ -556,7 +596,7 @@ export class DrawGame {
         <span class="draw-timer" data-draw-timer aria-live="off">⏱️</span>
         ${this.modeChipsHtml()}
         <button type="button" class="draw-icon-btn" data-draw-action="leave"
-          aria-label="Αποχώρηση" title="Αποχώρηση">👋</button>
+          aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
       </div>
       ${this.scoreboardHtml(state, profile)}
       ${revealing ? this.revealHtml(state, profile) : roleBanner}
@@ -611,12 +651,30 @@ export class DrawGame {
     return this.canvasCache;
   }
 
+  /** Applies the drawer zoom transform; strokes stay in board space. */
+  private applyViewTransform(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+  ): void {
+    ctx.setTransform(
+      this.view.scale,
+      0,
+      0,
+      this.view.scale,
+      this.view.tx * width,
+      this.view.ty * height,
+    );
+  }
+
   private drawCanvas(): void {
     const cache = this.canvasContext();
     if (!cache) return;
     const { ctx, width, height } = cache;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, width, height);
+    this.applyViewTransform(ctx, width, height);
     for (const stroke of this.visibleStrokes()) {
       if (stroke.points.length === 0) continue;
       ctx.strokeStyle = stroke.color;
@@ -654,6 +712,7 @@ export class DrawGame {
     const cache = this.canvasContext();
     if (!cache) return;
     const { ctx, width, height } = cache;
+    this.applyViewTransform(ctx, width, height);
     ctx.strokeStyle = stroke.color;
     ctx.fillStyle = stroke.color;
     ctx.lineWidth = Math.max(1, (stroke.width / 1000) * width);
@@ -688,20 +747,114 @@ export class DrawGame {
     const cache = this.canvasContext();
     if (!cache) return null;
     const { rect } = cache;
+    const [bx, by] = screenToBoard(
+      this.view,
+      (event.clientX - rect.left) / rect.width,
+      (event.clientY - rect.top) / rect.height,
+    );
     return [
-      Math.round(
-        Math.min(1000, Math.max(0, ((event.clientX - rect.left) / rect.width) * 1000)),
-      ),
-      Math.round(
-        Math.min(1000, Math.max(0, ((event.clientY - rect.top) / rect.height) * 1000)),
-      ),
+      Math.round(Math.min(1000, Math.max(0, bx * 1000))),
+      Math.round(Math.min(1000, Math.max(0, by * 1000))),
     ];
+  }
+
+  /** Zoom resets whenever the drawing context changes (new practice
+   * topic, new round, becoming guesser), so nobody starts zoomed-in. */
+  private syncViewContext(): void {
+    const profile = this.deps.getProfile();
+    const state = this.session?.state;
+    const context =
+      this.mode === 'practice'
+        ? `practice:${this.practiceCombo.who}/${this.practiceCombo.what}/${this.practiceCombo.where}`
+        : this.mode === 'battle' && state
+          ? `battle:${state.battle.id}:${state.battle.currentRound}:${state.round?.drawerProfileId === profile?.id ? 'drawer' : 'guesser'}`
+          : this.mode;
+    if (context !== this.viewContext) {
+      this.viewContext = context;
+      this.view = { ...IDENTITY_VIEW };
+      this.pinch = null;
+      this.suppressStroke = false;
+    }
+  }
+
+  private setView(view: CanvasView): void {
+    this.view = view;
+    const label = this.root.querySelector('[data-draw-zoom-label]');
+    if (label) label.textContent = `${Math.round(view.scale * 100)}%`;
+    // Full redraw, throttled to one per frame during pinch.
+    if (!this.zoomRedrawQueued) {
+      this.zoomRedrawQueued = true;
+      requestAnimationFrame(() => {
+        this.zoomRedrawQueued = false;
+        this.drawCanvas();
+      });
+    }
+  }
+
+  /** Zoom is available to the drawer even during countdown. */
+  private canZoom(): boolean {
+    if (this.mode === 'practice') return true;
+    const state = this.session?.state;
+    const profile = this.deps.getProfile();
+    return Boolean(
+      state?.round && profile && state.round.drawerProfileId === profile.id,
+    );
+  }
+
+  private zoomStep(factor: number): void {
+    if (!this.canZoom()) return;
+    this.setView(zoomAt(this.view, 0.5, 0.5, factor));
+  }
+
+  private resetZoom(): void {
+    this.setView({ ...IDENTITY_VIEW });
   }
 
   private onPointerDown(event: PointerEvent): void {
     const target = event.target as HTMLElement;
-    if (!target.closest('.draw-canvas') || !this.canDraw()) return;
+    if (!target.closest('.draw-canvas') || (!this.canDraw() && !this.canZoom()))
+      return;
     event.preventDefault();
+    try {
+      target.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is a nicety; drawing works without it.
+    }
+    this.activePointers.set(event.pointerId, {
+      x: event.clientX,
+      y: event.clientY,
+    });
+    if (this.activePointers.size === 2) {
+      // Second finger: pinch/pan takes over, no accidental stroke.
+      this.cancelStrokeForPinch();
+      const [a, b] = [...this.activePointers.values()] as [
+        { x: number; y: number },
+        { x: number; y: number },
+      ];
+      this.pinch = {
+        dist: Math.hypot(a.x - b.x, a.y - b.y),
+        midX: (a.x + b.x) / 2,
+        midY: (a.y + b.y) / 2,
+        view: { ...this.view },
+      };
+      this.suppressStroke = true;
+      return;
+    }
+    if (this.activePointers.size > 2 || this.suppressStroke || !this.canDraw())
+      return;
+    // Double-tap resets zoom (and removes the dot from the first tap).
+    const now = Date.now();
+    if (
+      this.lastTap &&
+      now - this.lastTap.time < 350 &&
+      Math.hypot(event.clientX - this.lastTap.x, event.clientY - this.lastTap.y) < 40
+    ) {
+      this.removeStrokeById(this.lastTap.strokeId);
+      this.lastTap = null;
+      this.suppressStroke = true;
+      this.resetZoom();
+      return;
+    }
     const point = this.pointerPoint(event);
     if (!point) return;
     this.strokeCounter += 1;
@@ -713,15 +866,78 @@ export class DrawGame {
       points: [point],
     };
     this.segmentBuffer = [point];
-    try {
-      (event.target as HTMLElement).setPointerCapture(event.pointerId);
-    } catch {
-      // Pointer capture is a nicety; drawing works without it.
-    }
+    this.strokeBroadcast = false;
     this.paintSegment(this.currentStroke, point, point);
   }
 
+  /** Discards the in-progress stroke when a pinch starts. If segments
+   * were already broadcast to guessers, finalize instead so every
+   * screen keeps the same drawing. */
+  private cancelStrokeForPinch(): void {
+    if (!this.currentStroke) return;
+    if (this.strokeBroadcast) {
+      this.finishCurrentStroke();
+      return;
+    }
+    this.currentStroke = null;
+    this.segmentBuffer = [];
+    if (this.segmentTimer !== null) {
+      window.clearTimeout(this.segmentTimer);
+      this.segmentTimer = null;
+    }
+    this.drawCanvas();
+  }
+
+  private removeStrokeById(id: string): void {
+    if (this.mode === 'practice') {
+      const last = this.practiceStrokes[this.practiceStrokes.length - 1];
+      if (last?.id === id) this.practiceStrokes.pop();
+    } else if (this.session?.state?.round) {
+      const strokes = this.session.strokes;
+      if (strokes[strokes.length - 1]?.id === id) {
+        strokes.pop();
+        this.session.channel.sendEvent(this.session.state.round.round, {
+          t: 'undo',
+        });
+        this.queuePersist({ t: 'undo' });
+      }
+    }
+    this.drawCanvas();
+  }
+
   private onPointerMove(event: PointerEvent): void {
+    if (this.activePointers.has(event.pointerId)) {
+      this.activePointers.set(event.pointerId, {
+        x: event.clientX,
+        y: event.clientY,
+      });
+    }
+    if (this.pinch && this.activePointers.size >= 2) {
+      event.preventDefault();
+      const cache = this.canvasContext();
+      if (!cache) return;
+      const { rect } = cache;
+      const [a, b] = [...this.activePointers.values()] as [
+        { x: number; y: number },
+        { x: number; y: number },
+      ];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      let view = zoomAt(
+        this.pinch.view,
+        (this.pinch.midX - rect.left) / rect.width,
+        (this.pinch.midY - rect.top) / rect.height,
+        this.pinch.dist > 0 ? dist / this.pinch.dist : 1,
+      );
+      view = panBy(
+        view,
+        (midX - this.pinch.midX) / rect.width,
+        (midY - this.pinch.midY) / rect.height,
+      );
+      this.setView(view);
+      return;
+    }
     if (!this.currentStroke) return;
     event.preventDefault();
     const events =
@@ -750,7 +966,26 @@ export class DrawGame {
   }
 
   private onPointerUp(event: PointerEvent): void {
+    this.activePointers.delete(event.pointerId);
+    if (this.activePointers.size < 2) this.pinch = null;
+    if (this.activePointers.size === 0) this.suppressStroke = false;
     if (!this.currentStroke) return;
+    const stroke = this.finishCurrentStroke();
+    // Remember tiny taps so a double-tap can reset zoom cleanly.
+    if (stroke && stroke.points.length <= 2) {
+      this.lastTap = {
+        time: Date.now(),
+        x: event.clientX,
+        y: event.clientY,
+        strokeId: stroke.id,
+      };
+    } else {
+      this.lastTap = null;
+    }
+  }
+
+  private finishCurrentStroke(): Stroke | null {
+    if (!this.currentStroke) return null;
     const stroke = this.currentStroke;
     this.currentStroke = null;
     if (this.segmentTimer !== null) {
@@ -765,7 +1000,8 @@ export class DrawGame {
       this.queuePersist(stroke);
     }
     this.segmentBuffer = [];
-    void event;
+    this.strokeBroadcast = false;
+    return stroke;
   }
 
   private flushSegment(done: boolean, stroke?: Stroke): void {
@@ -775,6 +1011,7 @@ export class DrawGame {
     const active = stroke ?? this.currentStroke;
     if (!active) return;
     const points = done ? [] : this.segmentBuffer;
+    if (!done && active === this.currentStroke) this.strokeBroadcast = true;
     session.channel.sendSegment({
       round: state.round.round,
       id: active.id,
@@ -924,6 +1161,15 @@ export class DrawGame {
         this.brushWidth = Number(button.dataset.width) || this.brushWidth;
         this.erasing = false;
         this.render(true);
+        break;
+      case 'zoom-in':
+        this.zoomStep(1.5);
+        break;
+      case 'zoom-out':
+        this.zoomStep(1 / 1.5);
+        break;
+      case 'zoom-reset':
+        this.resetZoom();
         break;
       case 'eraser':
         this.erasing = !this.erasing;
@@ -1365,6 +1611,13 @@ export class DrawGame {
   private async leaveBattle(): Promise<void> {
     const session = this.session;
     if (!session || this.busy) return;
+    const status = session.state?.battle.status;
+    if (
+      (status === 'countdown' || status === 'playing') &&
+      !window.confirm('Να αποχωρήσεις από τη μάχη;')
+    ) {
+      return;
+    }
     this.busy = true;
     try {
       await this.flushPersist();

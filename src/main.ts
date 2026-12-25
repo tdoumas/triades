@@ -82,6 +82,7 @@ app.innerHTML = `
       <div id="battleOpponents" class="battle-opponents"></div>
       <div class="battle-bar-row small">
         <span>Βοηθήματα απενεργοποιημένα</span>
+        <button id="leaveBattleBarBtn" class="battle-leave-btn" type="button">🚪 Αποχώρηση</button>
       </div>
     </div>
 
@@ -1036,6 +1037,9 @@ const cloudUi = new CloudUi({
   getBattleSnapshot: () => (battleMode ? battleSnapshot() : null),
 });
 void cloudUi.init();
+$<HTMLButtonElement>('leaveBattleBarBtn').addEventListener('click', () => {
+  void cloudUi.leaveCurrentBattle();
+});
 window.addEventListener('online', () => void cloudUi.handleOnline());
 
 spotGame = new SpotGame($('spotGame'), {

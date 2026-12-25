@@ -7,19 +7,22 @@ export { ARROWS_SHAPES, shapeForLevel, shapeMaskCells } from './shapes';
 /**
  * «🏹 Βέλη» — original arrow-escape puzzle.
  *
- * Each arrow is a path of 2–7 cells (straight or with bends) ending
- * in an arrowhead pointing ↑↓←→. Tapping an arrow whose head lane to
- * the grid edge is clear of other arrows slides the whole arrow out in
- * the head direction and opens lanes; tapping a blocked arrow costs a
- * heart (3 per level). Clear the board to win.
+ * The board is a dense maze of long, winding arrows (like a labyrinth
+ * line drawing) that together fill a silhouette shape almost
+ * completely. Each arrow is a path of cells ending in an arrowhead
+ * pointing ↑↓←→. Tapping an arrow whose head lane to the grid edge is
+ * clear of other arrows makes it slither out head-first and opens
+ * lanes; tapping a blocked arrow costs a drop (3 per level). Clear
+ * the board to win.
  *
  * Generation is by reverse placement, which guarantees solvability:
  * arrows are placed one by one, each new arrow's head lane must avoid
  * every already-placed arrow. Removing the arrows in the exact reverse
- * placement order therefore always works (each arrow's lane is clear of
- * the arrows that remain at its turn), and because removing a free
+ * placement order therefore always works, and because removing a free
  * arrow only ever opens lanes, any greedy free-arrow order also clears
- * the board.
+ * the board. Deep (early-placed) arrows fill the shape's interior;
+ * later arrows hug the boundary with outward heads, so dense boards
+ * stay placeable at 85–95% fill.
  */
 
 export type ArrowDir = 'up' | 'down' | 'left' | 'right';
@@ -65,18 +68,9 @@ export const ARROW_DELTA: Record<ArrowDir, Cell> = {
 };
 
 const DIRS: ArrowDir[] = ['up', 'down', 'left', 'right'];
-const OPPOSITE: Record<ArrowDir, ArrowDir> = {
-  up: 'down',
-  down: 'up',
-  left: 'right',
-  right: 'left',
-};
-const TURNS: Record<ArrowDir, ArrowDir[]> = {
-  up: ['left', 'right'],
-  down: ['left', 'right'],
-  left: ['up', 'down'],
-  right: ['up', 'down'],
-};
+/** Direction indices used by the generator: 0 up, 1 down, 2 left, 3 right. */
+const DIR_DX = [0, 0, -1, 1];
+const DIR_DY = [-1, 1, 0, 0];
 
 export const ARROWS_MAX_LEVEL = 30;
 export const ARROWS_HEARTS = 3;
@@ -85,45 +79,72 @@ export interface ArrowsLevelParams {
   level: number;
   /** Grid is size × size. */
   size: number;
-  /** Number of arrows on the board. */
+  /** Number of arrows on the board (fixed per level, seed-independent:
+   * battles report it to the server before the seeded board exists). */
   count: number;
   /** Shortest / longest arrow path, in cells. */
   minLength: number;
   maxLength: number;
+  /** Fraction of mask cells the arrows should cover (0–1). */
+  targetFill: number;
+  /** Cells the arrows should cover in total. */
+  targetCells: number;
   /** Silhouette shape for this level, or null for a plain board. */
   shape: ArrowsShape | null;
   /** Cells arrows may occupy (the shape mask, or the whole grid). */
   mask: Cell[];
 }
 
+/** Piecewise-linear level curve through [level, value] anchor points. */
+function curve(level: number, points: Array<[number, number]>): number {
+  if (level <= (points[0] as [number, number])[0]) {
+    return (points[0] as [number, number])[1];
+  }
+  for (let i = 1; i < points.length; i++) {
+    const [x1, y1] = points[i] as [number, number];
+    if (level <= x1) {
+      const [x0, y0] = points[i - 1] as [number, number];
+      return y0 + ((y1 - y0) * (level - x0)) / (x1 - x0);
+    }
+  }
+  return (points[points.length - 1] as [number, number])[1];
+}
+
 /**
- * Level curve: a sparse 7×7 to start (gentle for a 7-year-old), plain
- * boards for the first levels, then silhouette shape boards on grids
- * growing to 14×14 with longer, thinner arrows filling the shape.
+ * Level curve: a moderate 10×10 plain board to start (gentle for a
+ * 7-year-old), shapes from level 3, then grids growing to 24×24 with
+ * long winding arrows filling 85–95% of the silhouette — a dense
+ * labyrinth like a line drawing.
  */
 export function arrowsLevelParams(level: number): ArrowsLevelParams {
   const clamped = Math.min(
     ARROWS_MAX_LEVEL,
     Math.max(1, Math.round(level) || 1),
   );
-  const t = (clamped - 1) / (ARROWS_MAX_LEVEL - 1);
-  const size = 7 + Math.round(t * 7);
+  const size = Math.round(
+    curve(clamped, [[1, 10], [3, 12], [5, 14], [10, 17], [15, 19], [20, 21], [25, 23], [30, 24]]),
+  );
   const shape = shapeForLevel(clamped);
   const mask = shapeMaskCells(shape, size);
-  // Solid silhouettes (ball, house) get slightly sparser fill than
-  // open ones (rocket, moon), whose lanes escape the mask easily.
-  const solidity = mask.length / (size * size);
-  const coverage = (0.55 + 0.13 * t) * (1.18 - solidity * 0.3);
-  const averageLength = 2.5 + 2.1 * t;
-  const count = shape
-    ? Math.max(4, Math.round((mask.length * coverage) / averageLength))
-    : 6 + 2 * (clamped - 1);
+  const targetFill = curve(clamped, [
+    [1, 0.45], [2, 0.55], [3, 0.68], [5, 0.8], [8, 0.86],
+    [12, 0.9], [20, 0.92], [30, 0.93],
+  ]);
+  const averageLength = curve(clamped, [
+    [1, 5], [3, 7], [5, 9], [10, 10.5], [20, 12], [30, 14],
+  ]);
+  const targetCells = Math.round(mask.length * targetFill);
+  const count = Math.max(4, Math.round(targetCells / averageLength));
   return {
     level: clamped,
     size,
     count,
-    minLength: 2,
-    maxLength: 3 + Math.round(4 * t),
+    minLength: 3,
+    maxLength: Math.round(
+      curve(clamped, [[1, 8], [5, 16], [10, 22], [30, 30]]),
+    ),
+    targetFill,
+    targetCells,
     shape,
     mask,
   };
@@ -212,160 +233,267 @@ export function arrowBends(arrow: Arrow): number {
 }
 
 /**
- * Grows one candidate path backwards from a random head. The first step
- * back is opposite the head direction (so the head segment points the
- * way the arrow flies); later steps may turn, at most twice.
+ * Dense board generation by reverse placement (see header). All work
+ * is on flat cell indices with typed arrays so a 24×24 board at ~93%
+ * fill generates in a few tens of milliseconds.
+ *
+ * One placement = one long winding arrow: pick a head (deep inside
+ * the shape for early arrows, on the boundary pointing outward for
+ * late ones) whose lane avoids already-placed arrows, then grow the
+ * body backwards through free mask cells with a space-filling random
+ * walk (Warnsdorff-style: prefer cells with few free neighbours and
+ * hug walls, never strand an isolated free cell). Several candidates
+ * compete per slot and the whole board retries a few times, keeping
+ * the fullest board with exactly `count` arrows.
  */
-interface BoardMask {
-  cells: Cell[];
-  set: Set<string>;
-  /** Mask cells touching the outside (short exit lanes). */
-  boundary: Cell[];
-}
-
-function buildMask(params: ArrowsLevelParams): BoardMask {
-  const set = new Set(params.mask.map(cellKey));
-  const boundary = params.mask.filter(([x, y]) =>
-    DIRS.some((dir) => {
-      const [dx, dy] = ARROW_DELTA[dir];
-      return !set.has(cellKey([x + dx, y + dy]));
-    }),
-  );
-  return { cells: params.mask, set, boundary };
-}
-
-function sampleCandidate(
-  id: number,
-  size: number,
-  length: number,
-  occupied: Set<string>,
-  mask: BoardMask,
-  rng: Rng,
-): Arrow | null {
-  // Bias heads toward the shape boundary: their lanes leave the mask
-  // quickly, which keeps dense boards placeable under reverse placement.
-  const pool =
-    rng() < 0.75 && mask.boundary.length > 0 ? mask.boundary : mask.cells;
-  const head = pool[Math.floor(rng() * pool.length)] as Cell;
-  if (occupied.has(cellKey(head))) return null;
-  // Heads on the boundary usually point outward (next cell outside the
-  // mask): a lane crossing only empty cells keeps dense boards
-  // placeable, and those arrows peel off first.
-  const outward = DIRS.filter((dir) => {
-    const [dx, dy] = ARROW_DELTA[dir];
-    return !mask.set.has(cellKey([head[0] + dx, head[1] + dy]));
-  });
-  const dir =
-    outward.length > 0 && rng() < 0.85
-      ? (outward[Math.floor(rng() * outward.length)] as ArrowDir)
-      : (DIRS[Math.floor(rng() * DIRS.length)] as ArrowDir);
-  const cells: Cell[] = [head];
-  const own = new Set([cellKey(head)]);
-  let stepDir = OPPOSITE[dir];
-  let bends = 0;
-  const maxBends = length >= 6 ? 3 : 2;
-  while (cells.length < length) {
-    const [cx, cy] = cells[cells.length - 1] as Cell;
-    const options: ArrowDir[] = [stepDir];
-    // The first step back must stay opposite the head direction so the
-    // head segment points the way the arrow flies.
-    if (cells.length > 1 && bends < maxBends) options.push(...TURNS[stepDir]);
-    // Prefer going straight so bends stay readable.
-    const ordered =
-      rng() < 0.6 ? options : [...options].sort(() => rng() - 0.5);
-    let advanced = false;
-    for (const option of ordered) {
-      const [dx, dy] = ARROW_DELTA[option];
-      const next: Cell = [cx + dx, cy + dy];
-      if (next[0] < 0 || next[0] >= size || next[1] < 0 || next[1] >= size) continue;
-      if (!mask.set.has(cellKey(next))) continue;
-      if (own.has(cellKey(next)) || occupied.has(cellKey(next))) continue;
-      if (option !== stepDir) bends += 1;
-      stepDir = option;
-      cells.push(next);
-      own.add(cellKey(next));
-      advanced = true;
-      break;
-    }
-    if (!advanced) return null;
-  }
-  cells.reverse(); // tail → head
-  return { id, cells, dir };
-}
-
 function generateBoard(params: ArrowsLevelParams, rng: Rng): Arrow[] {
-  const { size, count, minLength, maxLength } = params;
-  const mask = buildMask(params);
-  // Reverse placement with backtracking: if a slot cannot be filled,
-  // un-place the previous arrow and resample instead of restarting the
-  // whole board (dense shape masks need this to fill reliably/fast).
-  let placed: Arrow[] = [];
-  for (let attempt = 0; attempt < 12 && placed.length < count; attempt++) {
-    placed = [];
-    const occupied = new Set<string>();
-    let steps = 0;
-    while (placed.length < count && steps < count * 50) {
-    steps += 1;
-    const i = placed.length;
-    // Lanes of placed arrows, computed once per slot for scoring.
-    const placedLanes = placed.map(
-      (other) => new Set(laneCells(other, size).map(cellKey)),
-    );
-    let best: { arrow: Arrow; score: number } | null = null;
-    for (let sample = 0; sample < 160; sample++) {
-      // Later sampling falls back to short arrows so dense boards fill.
-      const length =
-        sample < 100
-          ? rng() < 0.35
-            ? 2 + Math.floor(rng() * 2)
-            : minLength + Math.floor(rng() * (maxLength - minLength + 1))
-          : 2;
-      const candidate = sampleCandidate(i, size, length, occupied, mask, rng);
-      if (!candidate) continue;
-      const lane = laneCells(candidate, size);
-      const own = new Set(candidate.cells.map(cellKey));
-      if (lane.some((cell) => occupied.has(cellKey(cell)) || own.has(cellKey(cell)))) {
-        continue;
-      }
-      // Prefer arrows that block already-placed arrows, so the player
-      // must think about order instead of tapping anything.
-      let blocks = 0;
-      for (const otherLane of placedLanes) {
-        if (candidate.cells.some((cell) => otherLane.has(cellKey(cell)))) {
-          blocks += 1;
+  const { size, count, maxLength, targetCells } = params;
+  const total = size * size;
+  const inMask = new Uint8Array(total);
+  const maskIdx: number[] = [];
+  for (const [x, y] of params.mask) {
+    inMask[y * size + x] = 1;
+    maskIdx.push(y * size + x);
+  }
+  // Neighbour lists (flat, -1 padded) and depth-from-outside per cell.
+  const neighbours = new Int16Array(total * 4).fill(-1);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const c = y * size + x;
+      for (let d = 0; d < 4; d++) {
+        const nx = x + (DIR_DX[d] as number);
+        const ny = y + (DIR_DY[d] as number);
+        if (nx >= 0 && ny >= 0 && nx < size && ny < size) {
+          neighbours[c * 4 + d] = ny * size + nx;
         }
       }
-      const score =
-        blocks * 3 +
-        candidate.cells.length * 0.6 +
-        arrowBends(candidate) * 0.9 +
-        lane.length * 0.05 +
-        rng() * 2;
-      if (!best || score > best.score) best = { arrow: candidate, score };
     }
-      if (best) {
-        placed.push(best.arrow);
-        for (const cell of best.arrow.cells) occupied.add(cellKey(cell));
-      } else if (placed.length > 0) {
-        const removed = placed.pop() as Arrow;
-        for (const cell of removed.cells) occupied.delete(cellKey(cell));
-      } else {
-        break;
+  }
+  const depth = new Int16Array(total).fill(-1);
+  const queue: number[] = [];
+  for (let c = 0; c < total; c++) {
+    if (!inMask[c]) {
+      depth[c] = 0;
+      queue.push(c);
+    }
+  }
+  for (let h = 0; h < queue.length; h++) {
+    const c = queue[h] as number;
+    for (let d = 0; d < 4; d++) {
+      const n = neighbours[c * 4 + d] as number;
+      if (n >= 0 && depth[n] === -1) {
+        depth[n] = (depth[c] as number) + 1;
+        queue.push(n);
       }
     }
   }
-  if (placed.length === count) return placed;
-  // Extremely defensive fallback: short arrows inside the mask, each
-  // pointing up with a lane clear of the fallback arrows before it.
-  // (Not reached in tests; keeps the game playable no matter what.)
-  const fallback: Arrow[] = [];
-  const used = new Set<string>();
-  for (const [x, y] of params.mask) {
-    if (fallback.length >= count) break;
-    if (y === 0 || used.has(cellKey([x, y])) || used.has(cellKey([x, y - 1]))) {
-      continue;
+  let maxDepth = 1;
+  for (const c of maskIdx) {
+    if ((depth[c] as number) < 1) depth[c] = 1;
+    if ((depth[c] as number) > maxDepth) maxDepth = depth[c] as number;
+  }
+
+  const laneClear = (head: number, dir: number, occupied: Uint8Array): boolean => {
+    let x = (head % size) + (DIR_DX[dir] as number);
+    let y = Math.floor(head / size) + (DIR_DY[dir] as number);
+    while (x >= 0 && y >= 0 && x < size && y < size) {
+      if (occupied[y * size + x]) return false;
+      x += DIR_DX[dir] as number;
+      y += DIR_DY[dir] as number;
     }
-    if (!mask.set.has(cellKey([x, y - 1]))) continue;
+    return true;
+  };
+
+  interface Candidate {
+    /** Head-first cell indices. */
+    path: number[];
+    dir: number;
+    score: number;
+  }
+
+  // Stamp arrays avoid clearing sets per candidate.
+  const forbiddenStamp = new Int32Array(total);
+  const ownStamp = new Int32Array(total);
+  let stamp = 0;
+
+  const growCandidate = (
+    occupied: Uint8Array,
+    desired: number,
+    depthTarget: number,
+    slot: number,
+  ): Candidate | null => {
+    // Head: sample free mask cells, preferring the target depth.
+    let head = -1;
+    let headScore = -Infinity;
+    for (let s = 0; s < 40; s++) {
+      const c = maskIdx[Math.floor(rng() * maskIdx.length)] as number;
+      if (occupied[c]) continue;
+      const score = -Math.abs((depth[c] as number) - depthTarget) * 2 + rng() * 3;
+      if (score > headScore) {
+        headScore = score;
+        head = c;
+      }
+    }
+    if (head < 0) return null;
+    // Direction: lane must avoid placed arrows; prefer outward heads
+    // (lane leaves the mask immediately) and a free cell behind.
+    let dir = -1;
+    let dirScore = -Infinity;
+    for (let d = 0; d < 4; d++) {
+      const behind = neighbours[head * 4 + (d ^ 1)] as number;
+      if (behind < 0 || !inMask[behind] || occupied[behind]) continue;
+      if (!laneClear(head, d, occupied)) continue;
+      const ahead = neighbours[head * 4 + d] as number;
+      const outward = ahead < 0 || !inMask[ahead] ? 1 : 0;
+      const score = outward * 2 + rng();
+      if (score > dirScore) {
+        dirScore = score;
+        dir = d;
+      }
+    }
+    if (dir < 0) return null;
+    stamp += 1;
+    // The body may not cross its own lane (it would slither through
+    // itself on exit), so lane cells are forbidden while growing.
+    let lx = (head % size) + (DIR_DX[dir] as number);
+    let ly = Math.floor(head / size) + (DIR_DY[dir] as number);
+    while (lx >= 0 && ly >= 0 && lx < size && ly < size) {
+      forbiddenStamp[ly * size + lx] = stamp;
+      lx += DIR_DX[dir] as number;
+      ly += DIR_DY[dir] as number;
+    }
+    const path: number[] = [head];
+    ownStamp[head] = stamp;
+    let cur = head;
+    let stepDir = dir ^ 1; // first step back is opposite the head dir
+    let bends = 0;
+    while (path.length < desired) {
+      let bestNext = -1;
+      let bestDir = -1;
+      let bestScore = -Infinity;
+      for (let nd = 0; nd < 4; nd++) {
+        if (path.length === 1 && nd !== stepDir) continue;
+        if (path.length > 1 && nd === (stepDir ^ 1)) continue; // no U-turn
+        const n = neighbours[cur * 4 + nd] as number;
+        if (
+          n < 0 || !inMask[n] || occupied[n] ||
+          ownStamp[n] === stamp || forbiddenStamp[n] === stamp
+        ) {
+          continue;
+        }
+        let freeDegree = 0;
+        let walls = 0;
+        for (let d = 0; d < 4; d++) {
+          const m = neighbours[n * 4 + d] as number;
+          if (m < 0 || !inMask[m] || occupied[m]) walls += 1;
+          else if (ownStamp[m] !== stamp && m !== cur) freeDegree += 1;
+        }
+        // Never strand a free cell with no way in: it could never be
+        // filled by any later arrow.
+        let isolates = 0;
+        for (let d = 0; d < 4; d++) {
+          const m = neighbours[n * 4 + d] as number;
+          if (m < 0 || !inMask[m] || occupied[m] || ownStamp[m] === stamp) continue;
+          let exits = 0;
+          for (let e = 0; e < 4; e++) {
+            const z = neighbours[m * 4 + e] as number;
+            if (
+              z >= 0 && z !== n && inMask[z] && !occupied[z] &&
+              ownStamp[z] !== stamp
+            ) {
+              exits += 1;
+            }
+          }
+          if (exits === 0) isolates += 1;
+        }
+        let score = -freeDegree * 1.6 + walls * 0.55 + rng() * 2.2;
+        if (nd !== stepDir) score += 0.5; // maze-like bends
+        // Preserve boundary cells for later heads early on.
+        if ((depth[n] as number) <= 1 && slot < count * 0.6) score -= 0.8;
+        score -= isolates * 6;
+        if (freeDegree === 0 && path.length < desired - 1) score -= 8;
+        if (score > bestScore) {
+          bestScore = score;
+          bestNext = n;
+          bestDir = nd;
+        }
+      }
+      if (bestNext < 0) break;
+      if (bestDir !== stepDir && path.length > 1) bends += 1;
+      path.push(bestNext);
+      ownStamp[bestNext] = stamp;
+      cur = bestNext;
+      stepDir = bestDir;
+    }
+    if (path.length < 2) return null;
+    const score =
+      -Math.abs(path.length - desired) * 2 + path.length * 0.3 + bends * 0.15 + rng();
+    return { path, dir, score };
+  };
+
+  let best: { arrows: Arrow[]; filled: number } | null = null;
+  const maxAttempts = 40;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const occupied = new Uint8Array(total);
+    const placed: Candidate[] = [];
+    let filled = 0;
+    let failed = false;
+    for (let slot = 0; slot < count; slot++) {
+      const remaining = count - slot;
+      const need = targetCells - filled;
+      let desired = Math.round(need / remaining);
+      desired = Math.max(3, Math.min(maxLength, desired));
+      desired = Math.max(
+        2,
+        Math.min(maxLength, Math.round(desired * (0.8 + rng() * 0.5))),
+      );
+      const depthTarget =
+        maxDepth * (1 - slot / Math.max(1, count - 1)) + 1;
+      let bestCandidate: Candidate | null = null;
+      const candidates = size > 18 ? 16 : 22;
+      for (let k = 0; k < candidates; k++) {
+        const candidate = growCandidate(occupied, desired, depthTarget, slot);
+        if (candidate && (!bestCandidate || candidate.score > bestCandidate.score)) {
+          bestCandidate = candidate;
+        }
+        if (bestCandidate && bestCandidate.path.length >= desired && k >= 9) break;
+      }
+      if (!bestCandidate) {
+        failed = true;
+        break;
+      }
+      for (const c of bestCandidate.path) occupied[c] = 1;
+      filled += bestCandidate.path.length;
+      placed.push(bestCandidate);
+    }
+    if (failed || placed.length !== count) continue;
+    if (!best || filled > best.filled) {
+      best = {
+        filled,
+        arrows: placed.map((candidate, id) => ({
+          id,
+          // Stored tail → head; generation grew head-first.
+          cells: [...candidate.path]
+            .reverse()
+            .map((c) => [c % size, Math.floor(c / size)] as Cell),
+          dir: DIRS[candidate.dir] as ArrowDir,
+        })),
+      };
+    }
+    if (filled >= targetCells - 2) break;
+  }
+  if (best) return best.arrows;
+
+  // Defensive fallback (not reached in tests): short upward arrows
+  // inside the mask, each lane-clear of the fallback arrows before it,
+  // so the game stays playable and solvable no matter what.
+  const fallback: Arrow[] = [];
+  const used = new Set<number>();
+  for (const c of maskIdx) {
+    if (fallback.length >= count) break;
+    const x = c % size;
+    const y = Math.floor(c / size);
+    if (y === 0 || used.has(c) || used.has(c - size) || !inMask[c - size]) continue;
     const arrow: Arrow = {
       id: fallback.length,
       cells: [
@@ -376,8 +504,8 @@ function generateBoard(params: ArrowsLevelParams, rng: Rng): Arrow[] {
     };
     if (!isArrowFree(arrow, fallback, size)) continue;
     fallback.push(arrow);
-    used.add(cellKey([x, y]));
-    used.add(cellKey([x, y - 1]));
+    used.add(c);
+    used.add(c - size);
   }
   return fallback;
 }

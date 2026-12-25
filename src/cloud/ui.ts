@@ -1491,6 +1491,36 @@ export class CloudUi {
     </li>`;
   }
 
+  /** Leaves the current tile battle from anywhere (panel or battle bar).
+   * Asks for confirmation while the battle is actually being played.
+   * Returns true when the player left (or there was nothing to leave). */
+  async leaveCurrentBattle(): Promise<boolean> {
+    const session = this.battleSession;
+    if (!session) return true;
+    const status = session.state?.battle.status;
+    const me = this.profile
+      ? session.state?.players.find(
+          (player) => player.profileId === this.profile?.id,
+        )
+      : undefined;
+    const resolved = session.localEnd !== null || (me ? isResolved(me) : false);
+    if (
+      (status === 'countdown' || status === 'playing') &&
+      !resolved &&
+      !window.confirm('Να αποχωρήσεις από τη μάχη;')
+    ) {
+      return false;
+    }
+    try {
+      await leaveBattle(session.battleId);
+    } catch {
+      // Leaving locally regardless; the server expires stale battles.
+    }
+    setActiveBattleRef(null);
+    this.cleanupBattleSession(true);
+    return true;
+  }
+
   private renderBattlePanel(): void {
     const session = this.battleSession;
     const profile = this.profile;
@@ -1543,13 +1573,13 @@ export class CloudUi {
           <button type="button" class="dialog-btn primary" id="readyBtn" ${active.length < 2 ? 'disabled' : ''}>
             ${me?.ready ? '⏳ Περιμένω τους υπόλοιπους…' : '✅ Έτοιμος!'}
           </button>
-          <button type="button" class="dialog-btn" id="leaveBattleBtn">Αποχώρηση</button>
+          <button type="button" class="dialog-btn" id="leaveBattleBtn">🚪 Αποχώρηση</button>
         </div>`;
     } else if ((battle.status === 'countdown' || battle.status === 'playing') && remaining !== null && remaining > 0 && !session.unlocked) {
       headline = `<p class="battle-countdown" aria-live="assertive">${remaining !== null && remaining > 0 ? Math.ceil(remaining) : '…'}</p>
         <p>Ίδια πίστα για όλους. Καλή τύχη!</p>`;
       actions = `<div class="dialog-actions">
-          <button type="button" class="dialog-btn" id="leaveBattleBtn">Αποχώρηση</button>
+          <button type="button" class="dialog-btn" id="leaveBattleBtn">🚪 Αποχώρηση</button>
         </div>`;
     } else if (battle.status === 'playing' || battle.status === 'countdown') {
       const stillPlaying = players.filter(
@@ -1567,7 +1597,7 @@ export class CloudUi {
       }
       actions = `<div class="dialog-actions">
           ${session.localEnd || (me && isResolved(me)) ? '' : '<button type="button" class="dialog-btn primary" data-close>Συνέχεια παιχνιδιού</button>'}
-          <button type="button" class="dialog-btn" id="leaveBattleBtn">${session.localEnd || (me && isResolved(me)) ? 'Κλείσιμο' : 'Παραίτηση'}</button>
+          <button type="button" class="dialog-btn" id="leaveBattleBtn">${session.localEnd || (me && isResolved(me)) ? 'Κλείσιμο' : '🚪 Αποχώρηση'}</button>
         </div>`;
     } else if (battle.status === 'finished') {
       const outcome = battleOutcome(battle, players, profile.id);
@@ -1627,14 +1657,7 @@ export class CloudUi {
     });
     this.q<HTMLButtonElement>('#leaveBattleBtn')?.addEventListener('click', (event) => {
       void this.withBusy(event.currentTarget as HTMLButtonElement, async () => {
-        try {
-          await leaveBattle(battle.id);
-        } catch {
-          // Leaving locally regardless; the server expires stale battles.
-        }
-        setActiveBattleRef(null);
-        this.cleanupBattleSession(true);
-        this.renderBattleMenu();
+        if (await this.leaveCurrentBattle()) this.renderBattleMenu();
       });
     });
     this.q<HTMLButtonElement>('#rematchBtn')?.addEventListener('click', (event) => {

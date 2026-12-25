@@ -17,26 +17,24 @@ import {
 } from './engine';
 
 describe('arrowsLevelParams', () => {
-  it('starts sparse on a 7x7, grows to shape boards on a 14x14', () => {
+  it('starts moderate on a 10x10, grows to dense 24x24 shape mazes', () => {
     const first = arrowsLevelParams(1);
-    expect(first.size).toBe(7);
+    expect(first.size).toBe(10);
     expect(first.shape).toBeNull();
-    expect(first.count).toBeLessThanOrEqual(7);
-    expect(first.maxLength).toBe(3);
+    expect(first.targetFill).toBeLessThan(0.55);
     const last = arrowsLevelParams(30);
-    expect(last.size).toBe(14);
+    expect(last.size).toBe(24);
     expect(last.shape).not.toBeNull();
-    expect(last.count).toBeGreaterThanOrEqual(16);
-    expect(last.maxLength).toBe(7);
+    expect(last.targetFill).toBeGreaterThanOrEqual(0.9);
+    expect(last.maxLength).toBe(30);
     let previousSize = 0;
     for (let level = 1; level <= 30; level++) {
       const params = arrowsLevelParams(level);
       expect(params.size).toBeGreaterThanOrEqual(previousSize);
-      expect(params.minLength).toBeGreaterThanOrEqual(2);
-      expect(params.maxLength).toBeLessThanOrEqual(7);
-      expect(params.count * params.minLength).toBeLessThanOrEqual(
-        params.mask.length,
-      );
+      expect(params.size).toBeGreaterThanOrEqual(10);
+      expect(params.size).toBeLessThanOrEqual(24);
+      expect(params.count).toBeGreaterThanOrEqual(4);
+      expect(params.targetCells).toBeLessThanOrEqual(params.mask.length);
       previousSize = params.size;
     }
   });
@@ -65,8 +63,8 @@ describe('createArrowsLevel', () => {
         const cells = new Set<string>();
         for (const arrow of state.arrows) {
           expect(arrow.cells.length).toBeGreaterThanOrEqual(2);
-          expect(arrow.cells.length).toBeLessThanOrEqual(7);
-          expect(arrowBends(arrow)).toBeLessThanOrEqual(3);
+          expect(arrow.cells.length).toBeLessThanOrEqual(params.maxLength);
+          expect(arrowBends(arrow)).toBeLessThanOrEqual(arrow.cells.length);
           // Path is contiguous and the head segment points along dir.
           for (let i = 1; i < arrow.cells.length; i++) {
             const [ax, ay] = arrow.cells[i - 1] as [number, number];
@@ -107,19 +105,53 @@ describe('createArrowsLevel', () => {
     expect(bent).toBeGreaterThan(0);
   });
 
-  it('shape boards from level 4 with at least 10 distinct shapes', () => {
+  it('shape boards from level 3 with at least 17 distinct shapes', () => {
     const shapes = new Set<string>();
-    for (let level = 4; level <= 30; level++) {
+    for (let level = 3; level <= 30; level++) {
       const params = arrowsLevelParams(level);
       expect(params.shape).not.toBeNull();
       shapes.add(params.shape?.id as string);
       // Mask is a proper silhouette, not the whole grid.
       expect(params.mask.length).toBeLessThan(params.size * params.size);
-      expect(params.mask.length).toBeGreaterThanOrEqual(18);
+      expect(params.mask.length).toBeGreaterThanOrEqual(40);
     }
-    expect(shapes.size).toBeGreaterThanOrEqual(10);
-    for (let level = 1; level <= 3; level++) {
+    expect(shapes.size).toBeGreaterThanOrEqual(17);
+    expect(shapes.has('trophy')).toBe(true);
+    expect(shapes.has('anchor')).toBe(true);
+    expect(shapes.has('dog')).toBe(true);
+    for (let level = 1; level <= 2; level++) {
       expect(arrowsLevelParams(level).shape).toBeNull();
+    }
+  });
+
+  it('fills the silhouette densely at higher levels, fast', () => {
+    for (const level of [10, 15, 20, 25, 30]) {
+      const params = arrowsLevelParams(level);
+      for (const seed of [1, 42, 777]) {
+        const started = performance.now();
+        const state = createArrowsLevel(level, seed);
+        const elapsed = performance.now() - started;
+        const filled = state.arrows.reduce((sum, a) => sum + a.cells.length, 0);
+        const fill = filled / params.mask.length;
+        // Target is 88–93%; allow a few points of generation slack.
+        expect(fill).toBeGreaterThanOrEqual(params.targetFill - 0.05);
+        expect(fill).toBeGreaterThanOrEqual(0.85);
+        expect(elapsed).toBeLessThan(1000);
+        const avgLength = filled / state.arrows.length;
+        expect(avgLength).toBeGreaterThanOrEqual(8);
+      }
+    }
+  });
+
+  it('every shape fills and solves at the top level size', () => {
+    // Levels 14–30 cycle through all 17 shapes on 19×19–24×24 grids.
+    for (let level = 14; level <= 30; level++) {
+      const params = arrowsLevelParams(level);
+      const state = createArrowsLevel(level, 2024);
+      const filled = state.arrows.reduce((sum, a) => sum + a.cells.length, 0);
+      expect(state.arrows).toHaveLength(params.count);
+      expect(filled / params.mask.length).toBeGreaterThanOrEqual(0.82);
+      expect(solveOrder(state.arrows, state.size)).toHaveLength(state.total);
     }
   });
 

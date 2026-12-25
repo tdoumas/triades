@@ -88,21 +88,17 @@ interface ArrowsSoloProgress {
 
 const SOLO_PROGRESS_KEY = 'triades-arrows-progress-v1';
 const SLOT_COLORS = ['#2f9e6e', '#e8590c', '#1971c2', '#a61e4d'];
-/** Harmonious arrow palette; each arrow keeps its color while sliding. */
-const ARROW_COLORS = [
+/** Confetti colours for the win celebration (arrows are monochrome). */
+const CONFETTI_COLORS = [
   '#e8590c', '#1971c2', '#2f9e6e', '#a61e4d', '#7048e8',
   '#dd9b0d', '#0ca6a6', '#d6336c', '#5f8d2f', '#4263eb',
 ];
 
-function arrowColor(board: ArrowsState, arrow: Arrow): string {
-  return ARROW_COLORS[(arrow.id * 7 + (board.seed % 10)) % ARROW_COLORS.length] as string;
-}
-
 /** Arrowhead polygon points for a head center + unit direction. */
 function headPolygon([cx, cy]: Pt, [dx, dy]: Pt): string {
-  const tip = `${cx + dx * 0.34},${cy + dy * 0.34}`;
-  const baseA = `${cx - dx * 0.12 - dy * 0.25},${cy - dy * 0.12 + dx * 0.25}`;
-  const baseB = `${cx - dx * 0.12 + dy * 0.25},${cy - dy * 0.12 - dx * 0.25}`;
+  const tip = `${cx + dx * 0.32},${cy + dy * 0.32}`;
+  const baseA = `${cx - dx * 0.08 - dy * 0.17},${cy - dy * 0.08 + dx * 0.17}`;
+  const baseB = `${cx - dx * 0.08 + dy * 0.17},${cy - dy * 0.08 - dx * 0.17}`;
   return `${tip} ${baseA} ${baseB}`;
 }
 
@@ -164,8 +160,9 @@ function randomSeed(): number {
 }
 
 /**
- * «🏹 Βέλη» — tap an arrow with a clear lane and it flies off the grid;
- * a blocked tap costs a heart. Solo levels work for guests/offline;
+ * «🏹 Βέλη» — dense maze of long winding arrows filling a shape;
+ * tap an arrow with a clear lane and it slithers off the grid;
+ * a blocked tap costs a drop. Solo levels work for guests/offline;
  * battles reuse the family profiles (same seeded board, live progress,
  * finish-order ranking). Picture-first: big arrows, minimal text.
  */
@@ -359,26 +356,18 @@ export class ArrowsGame {
   private heartsHtml(hearts: number): string {
     const icons = Array.from({ length: ARROWS_HEARTS }, (_, i) => {
       const lost = this.heartLostIndex === i;
-      return `<span class="arrows-heart${lost ? ' heart-lost' : ''}" aria-hidden="true">${i < hearts ? '❤️' : '🖤'}</span>`;
+      const empty = i >= hearts;
+      return `<span class="arrows-heart${lost ? ' heart-lost' : ''}${empty ? ' drop-empty' : ''}" aria-hidden="true">💧</span>`;
     }).join('');
-    return `<span class="arrows-hearts" data-arrows-hearts aria-label="Καρδιές ${hearts} από ${ARROWS_HEARTS}">${icons}</span>`;
+    return `<span class="arrows-hearts" data-arrows-hearts aria-label="Σταγόνες ${hearts} από ${ARROWS_HEARTS}">${icons}</span>`;
   }
 
   private arrowSvg(board: ArrowsState, arrow: Arrow, interactive: boolean): string {
-    const color = arrowColor(board, arrow);
-    const track = buildExitTrack(arrow, board.size);
-    const win = snakeWindow(track, bodyLength(arrow), 0, 0.2);
-    const points = win.points.map(([x, y]) => `${x},${y}`).join(' ');
-    // Tapered tail: thinner stroke over the first stretch of the body.
-    const tailPoints = win.points
-      .slice(0, 6)
-      .map(([x, y]) => `${x},${y}`)
-      .join(' ');
-    const bodyPoints = win.points
-      .slice(3)
-      .map(([x, y]) => `${x},${y}`)
-      .join(' ');
-    const headPoints = headPolygon(win.head, win.headDir);
+    void board;
+    const points = arrow.cells.map(([x, y]) => `${x + 0.5},${y + 0.5}`).join(' ');
+    const [hx, hy] = headCell(arrow);
+    const [dx, dy] = ARROW_DELTA[arrow.dir];
+    const headPoints = headPolygon([hx + 0.5, hy + 0.5], [dx, dy]);
     const classes = [
       'arrows-arrow',
       this.exiting.has(arrow.id) ? 'exiting' : '',
@@ -391,11 +380,8 @@ export class ArrowsGame {
     return `<g class="${classes}" data-arrows-arrow="${arrow.id}"
         ${interactive ? 'role="button" tabindex="0"' : ''} aria-label="Βέλος ${ARROW_DIR_LABEL[arrow.dir]}">
       <polyline class="arrows-hit" points="${points}" />
-      <polyline class="arrows-tail" points="${tailPoints}" stroke="${color}" />
-      <polyline class="arrows-body" points="${bodyPoints}" stroke="${color}" />
-      <polyline class="arrows-shine" points="${bodyPoints}" />
-      <polygon class="arrows-head" points="${headPoints}"
-        fill="${color}" stroke="${color}" />
+      <polyline class="arrows-body" points="${points}" />
+      <polygon class="arrows-head" points="${headPoints}" />
     </g>`;
   }
 
@@ -404,7 +390,7 @@ export class ArrowsGame {
     const pieces = Array.from({ length: 40 }, (_, i) => {
       const left = (board.seed * (i + 3) * 37) % 100;
       const delay = ((i * 53) % 70) / 100;
-      const color = ARROW_COLORS[i % ARROW_COLORS.length];
+      const color = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
       const drift = ((i * 29) % 61) - 30;
       return `<span class="arrows-confetti-piece" style="left:${left}%;background:${color};animation-delay:${delay}s;--drift:${drift}px"></span>`;
     }).join('');
@@ -413,12 +399,6 @@ export class ArrowsGame {
 
   private boardHtml(board: ArrowsState, interactive: boolean): string {
     const size = board.size;
-    const dots: string[] = [];
-    for (let y = 0; y < size; y++) {
-      for (let x = 0; x < size; x++) {
-        dots.push(`<circle class="arrows-dot" cx="${x + 0.5}" cy="${y + 0.5}" r="0.05" />`);
-      }
-    }
     let lane = '';
     const hinted = board.arrows.find((arrow) => arrow.id === this.hintId);
     if (hinted) {
@@ -451,11 +431,10 @@ export class ArrowsGame {
       .join('');
     return `<div class="arrows-stage">
       <div class="arrows-board" role="group" aria-label="Πλέγμα βελών">
-        <svg class="arrows-svg" viewBox="-0.55 -0.55 ${size + 1.1} ${size + 1.1}"
+        <svg class="arrows-svg" viewBox="-0.35 -0.35 ${size + 0.7} ${size + 0.7}"
           data-arrows-interactive="${interactive ? '1' : '0'}"
           aria-hidden="false">
           ${maskCells}
-          ${dots.join('')}
           ${lane}
           ${arrows}
         </svg>
@@ -495,14 +474,16 @@ export class ArrowsGame {
         <span class="arrows-remaining" data-arrows-remaining aria-label="Μένουν ${s.arrows.length} βέλη">🎯 ${s.arrows.length}</span>
         <span class="arrows-timer" data-arrows-timer>⏱️ ${formatTime(this.soloElapsedMs)}</span>
         ${this.modeChipsHtml()}
-        <button type="button" class="arrows-icon-btn" data-arrows-action="solo-hint"
-          aria-label="Βοήθεια" title="Βοήθεια">💡</button>
-        <button type="button" class="arrows-icon-btn" data-arrows-action="solo-undo"
-          aria-label="Αναίρεση" title="Αναίρεση">↩️</button>
-        <button type="button" class="arrows-icon-btn" data-arrows-action="solo-restart"
-          aria-label="Νέα πίστα" title="Νέα πίστα">🔀</button>
       </div>
       ${this.boardHtml(s, s.status === 'playing')}
+      <div class="arrows-round-btns">
+        <button type="button" class="arrows-round-btn" data-arrows-action="solo-restart"
+          aria-label="Νέα πίστα" title="Νέα πίστα">🔀</button>
+        <button type="button" class="arrows-round-btn" data-arrows-action="solo-undo"
+          aria-label="Αναίρεση" title="Αναίρεση">↩️</button>
+        <button type="button" class="arrows-round-btn" data-arrows-action="solo-hint"
+          aria-label="Βοήθεια" title="Βοήθεια">💡</button>
+      </div>
       ${banner}`;
   }
 
@@ -576,7 +557,7 @@ export class ArrowsGame {
           player.status === 'finished'
             ? '🏁'
             : player.status === 'failed'
-              ? '💔'
+              ? '💧'
               : player.status === 'left'
                 ? '👋'
                 : `🎯 ${player.arrowsRemaining}`;
@@ -597,9 +578,9 @@ export class ArrowsGame {
         const isMe = profile !== null && player.profileId === profile.id;
         const detail =
           player.status === 'finished'
-            ? `🏁 ${player.elapsedMs !== null ? formatTime(player.elapsedMs) : ''} · ${'❤️'.repeat(player.hearts)}`
+            ? `🏁 ${player.elapsedMs !== null ? formatTime(player.elapsedMs) : ''} · ${'💧'.repeat(player.hearts)}`
             : player.status === 'failed'
-              ? `💔 ${player.arrowsCleared}/${state.battle.totalArrows} βέλη`
+              ? `💧 ${player.arrowsCleared}/${state.battle.totalArrows} βέλη`
               : `👋 ${player.arrowsCleared}/${state.battle.totalArrows} βέλη`;
         return `<li class="arrows-player${isMe ? ' me' : ''}">
           <span aria-hidden="true">${medalForRank(player.rank) || '⭐'}</span>
@@ -632,7 +613,7 @@ export class ArrowsGame {
       return `
         <div class="arrows-toolbar">${this.modeChipsHtml()}</div>
         <p class="arrows-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
-        <p class="arrows-note">🏹 Επίπεδο ${battle.level}${arrowsLevelParams(battle.level).shape ? ` · ${arrowsLevelParams(battle.level).shape?.emoji} ${arrowsLevelParams(battle.level).shape?.name}` : ''} · ${battle.totalArrows} βέλη · ❤️❤️❤️</p>
+        <p class="arrows-note">🏹 Επίπεδο ${battle.level}${arrowsLevelParams(battle.level).shape ? ` · ${arrowsLevelParams(battle.level).shape?.emoji} ${arrowsLevelParams(battle.level).shape?.name}` : ''} · ${battle.totalArrows} βέλη · 💧💧💧</p>
         <p class="arrows-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
         <div class="arrows-controls">
           <button type="button" class="arrows-big-btn" data-arrows-action="copy-code">📋 Κωδικός</button>
@@ -659,7 +640,7 @@ export class ArrowsGame {
             ${active.length < 2 || this.busy ? 'disabled' : ''}>
             ${me?.ready ? `⏳ Έτοιμοι ${readyCount}/${active.length}` : '✅ Έτοιμος!'}
           </button>
-          <button type="button" class="arrows-big-btn" data-arrows-action="leave">👋 Αποχώρηση</button>
+          <button type="button" class="arrows-big-btn" data-arrows-action="leave">🚪 Αποχώρηση</button>
         </div>
         ${this.menuError ? `<p class="arrows-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
     }
@@ -693,12 +674,12 @@ export class ArrowsGame {
         <span class="arrows-timer" data-arrows-timer>⏱️ ${formatTime(elapsedMs)}</span>
         ${this.modeChipsHtml()}
         <button type="button" class="arrows-icon-btn" data-arrows-action="leave"
-          aria-label="Αποχώρηση" title="Αποχώρηση">👋</button>
+          aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
       </div>
       ${this.scoreboardHtml(session.state, profile)}
       ${
         myDone
-          ? `<p class="arrows-prompt">${me?.status === 'finished' ? '🏁 Τέλειωσες! Περιμένουμε τους υπόλοιπους…' : '💔 Έχασες τις καρδιές. Περιμένουμε τους υπόλοιπους…'}</p>`
+          ? `<p class="arrows-prompt">${me?.status === 'finished' ? '🏁 Τέλειωσες! Περιμένουμε τους υπόλοιπους…' : '💧 Έχασες τις σταγόνες. Περιμένουμε τους υπόλοιπους…'}</p>`
           : ''
       }
       <div class="arrows-board-wrap">
@@ -731,12 +712,53 @@ export class ArrowsGame {
 
   private onPointerDown(event: PointerEvent): void {
     const target = event.target as HTMLElement;
-    const arrowEl = target.closest<HTMLElement>('[data-arrows-arrow]');
-    if (!arrowEl) return;
-    const svg = arrowEl.closest<HTMLElement>('[data-arrows-interactive]');
-    if (svg?.dataset.arrowsInteractive !== '1') return;
+    const svg = target.closest<SVGSVGElement>('[data-arrows-interactive]');
+    if (!svg || svg.dataset.arrowsInteractive !== '1') return;
+    const arrowId = this.pickArrow(svg, event);
+    if (arrowId === null) return;
     event.preventDefault();
-    this.onArrowTap(Number(arrowEl.dataset.arrowsArrow));
+    this.onArrowTap(arrowId);
+  }
+
+  /**
+   * Dense boards pack parallel lines a cell apart, so the topmost hit
+   * stroke is often not the line under the finger. Pick the arrow
+   * whose body is geometrically nearest to the tap instead.
+   */
+  private pickArrow(svg: SVGSVGElement, event: PointerEvent): number | null {
+    const board =
+      this.mode === 'solo' ? this.solo : this.session?.board ?? null;
+    if (!board) return null;
+    const rect = svg.getBoundingClientRect();
+    if (rect.width === 0) return null;
+    const span = board.size + 0.7;
+    const px = ((event.clientX - rect.left) / rect.width) * span - 0.35;
+    const py = ((event.clientY - rect.top) / rect.height) * span - 0.35;
+    let bestId: number | null = null;
+    let bestDist = 0.55;
+    for (const arrow of board.arrows) {
+      for (let i = 1; i < arrow.cells.length; i++) {
+        const [ax, ay] = arrow.cells[i - 1] as [number, number];
+        const [bx, by] = arrow.cells[i] as [number, number];
+        const x1 = ax + 0.5;
+        const y1 = ay + 0.5;
+        const x2 = bx + 0.5;
+        const y2 = by + 0.5;
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const lenSq = dx * dx + dy * dy || 1;
+        const t = Math.min(
+          1,
+          Math.max(0, ((px - x1) * dx + (py - y1) * dy) / lenSq),
+        );
+        const dist = Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestId = arrow.id;
+        }
+      }
+    }
+    return bestId;
   }
 
   private onKeyDown(event: KeyboardEvent): void {
@@ -919,7 +941,7 @@ export class ArrowsGame {
     }, 650);
   }
 
-  /** Updates hearts/remaining in place; no board re-render. */
+  /** Updates drops/remaining in place; no board re-render. */
   private updateHud(board: ArrowsState): void {
     const remaining = this.root.querySelector('[data-arrows-remaining]');
     if (remaining) remaining.textContent = `🎯 ${board.arrows.length}`;
@@ -1022,7 +1044,7 @@ export class ArrowsGame {
    * removed from the logical board the moment it is tapped (so it no
    * longer blocks lanes and the next arrow can be tapped right away)
    * while its snake exit animates concurrently with any others. A
-   * blocked arrow shakes, its blockers flash red, and a heart breaks —
+   * blocked arrow shakes, its blockers flash red, and a drop is lost —
    * all immediately, without a full board re-render.
    */
   private tapBoard(board: ArrowsState, arrowId: number, after: () => void): void {
@@ -1095,20 +1117,9 @@ export class ArrowsGame {
           const body = bodyLength(entry.arrow);
           const maxTravel = Math.max(0, trackLength(track) - body);
           const win = snakeWindow(track, body, snakeEase(t) * maxTravel, 0.12);
-          const pts = win.points.map(([x, y]) => `${x},${y}`);
-          el.querySelector('.arrows-tail')?.setAttribute(
-            'points',
-            pts.slice(0, Math.max(2, Math.round(1 / 0.12))).join(' '),
-          );
-          el.querySelector('.arrows-body')?.setAttribute(
-            'points',
-            pts.slice(Math.round(0.6 / 0.12)).join(' '),
-          );
-          el.querySelector('.arrows-shine')?.setAttribute(
-            'points',
-            pts.slice(Math.round(0.6 / 0.12)).join(' '),
-          );
-          el.querySelector('.arrows-hit')?.setAttribute('points', pts.join(' '));
+          const pts = win.points.map(([x, y]) => `${x},${y}`).join(' ');
+          el.querySelector('.arrows-body')?.setAttribute('points', pts);
+          el.querySelector('.arrows-hit')?.setAttribute('points', pts);
           el.querySelector('.arrows-head')?.setAttribute(
             'points',
             headPolygon(win.head, win.headDir),
@@ -1391,7 +1402,7 @@ export class ArrowsGame {
             ...progress,
             arrowsRemaining: board.arrows.length,
           });
-          this.deps.toast('💔 Έχασες τις καρδιές.');
+          this.deps.toast('💧 Έχασες τις σταγόνες.');
         } else {
           state = await reportArrowsProgress(session.battleId, progress);
         }
@@ -1427,6 +1438,13 @@ export class ArrowsGame {
   private async leaveBattle(): Promise<void> {
     const session = this.session;
     if (!session || this.busy) return;
+    const status = session.state?.battle.status;
+    if (
+      (status === 'countdown' || status === 'playing') &&
+      !window.confirm('Να αποχωρήσεις από τη μάχη;')
+    ) {
+      return;
+    }
     this.busy = true;
     try {
       await leaveArrowsBattle(session.battleId);

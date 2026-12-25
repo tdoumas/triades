@@ -400,7 +400,7 @@ export class SpotGame {
             ${active.length < 2 || this.busy ? 'disabled' : ''}>
             ${me?.ready ? `⏳ Έτοιμοι ${readyCount}/${active.length}` : '✅ Έτοιμος!'}
           </button>
-          <button type="button" class="spot-big-btn" data-spot-action="leave">👋 Αποχώρηση</button>
+          <button type="button" class="spot-big-btn" data-spot-action="leave">🚪 Αποχώρηση</button>
         </div>`;
     } else if (battle.status === 'finished') {
       const ranked = rankSpotPlayers(players);
@@ -424,7 +424,7 @@ export class SpotGame {
           ${this.starsHtml(roundClaims.size)}
           ${this.modeChipsHtml()}
           <button type="button" class="spot-icon-btn" data-spot-action="leave"
-            aria-label="Αποχώρηση" title="Αποχώρηση">👋</button>
+            aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
         </div>
         ${this.scoreboardHtml(session.state, profile)}`;
       bottom = countingDown
@@ -953,6 +953,13 @@ export class SpotGame {
   private async leaveBattle(): Promise<void> {
     const session = this.session;
     if (!session || this.busy) return;
+    const status = session.state?.battle.status;
+    if (
+      (status === 'countdown' || status === 'playing') &&
+      !window.confirm('Να αποχωρήσεις από τη μάχη;')
+    ) {
+      return;
+    }
     this.busy = true;
     try {
       await leaveSpotBattle(session.battleId);

@@ -2,10 +2,11 @@ import type { Cell } from './engine';
 
 /**
  * Silhouette shapes for «🏹 Βέλη» boards: arrows are generated only
- * inside the shape's cell mask, so the board itself looks like a heart,
- * a rocket, a fish… Masks are hand-drawn 14×14 pixel art and scaled to
- * the level's grid size by nearest-cell sampling, which keeps the
- * silhouette readable from 7×7 up to 14×14.
+ * inside the shape's cell mask, so the dense maze of arrows itself
+ * draws a heart, a rocket, a fish… Masks are hand-drawn 14×14 pixel
+ * art, resampled to the level's grid (10×10 up to 24×24) with smooth
+ * bilinear thresholding so the silhouette stays clean at high
+ * resolution instead of showing nearest-neighbour steps.
  */
 
 export interface ArrowsShape {
@@ -312,19 +313,85 @@ export const ARROWS_SHAPES: ArrowsShape[] = [
       '..............',
     ],
   },
+  {
+    id: 'trophy',
+    emoji: '🏆',
+    name: 'Κύπελλο',
+    art: [
+      '.############.',
+      '##############',
+      '##.########.##',
+      '##..######..##',
+      '.##.######.##.',
+      '..##########..',
+      '...########...',
+      '....######....',
+      '.....####.....',
+      '.....####.....',
+      '....######....',
+      '...########...',
+      '..##########..',
+      '.############.',
+    ],
+  },
+  {
+    id: 'anchor',
+    emoji: '⚓',
+    name: 'Άγκυρα',
+    art: [
+      '....######....',
+      '...##....##...',
+      '...##....##...',
+      '....######....',
+      '.....####.....',
+      '.############.',
+      '.....####.....',
+      '.....####.....',
+      '.....####.....',
+      '##...####...##',
+      '###..####..###',
+      '.###.####.###.',
+      '..##########..',
+      '...########...',
+    ],
+  },
+  {
+    id: 'dog',
+    emoji: '🐶',
+    name: 'Σκυλάκι',
+    art: [
+      '..........##..',
+      '.........####.',
+      '.........#####',
+      '....##...####.',
+      '...####..###..',
+      '..##########..',
+      '.###########..',
+      '############..',
+      '###########...',
+      '.#########....',
+      '..##...##.....',
+      '..##...##.....',
+      '..##...##.....',
+      '.###...###....',
+    ],
+  },
 ];
 
 const ART_SIZE = 14;
 
 /** Shape for a level: first levels are plain boards, then shapes cycle. */
 export function shapeForLevel(level: number): ArrowsShape | null {
-  if (level < 4) return null;
-  return ARROWS_SHAPES[(level - 4) % ARROWS_SHAPES.length] as ArrowsShape;
+  if (level < 3) return null;
+  return ARROWS_SHAPES[(level - 3) % ARROWS_SHAPES.length] as ArrowsShape;
 }
 
 /**
- * Mask cells of a shape scaled to a size×size grid (nearest sampling of
- * the 14×14 art). Plain boards (null shape) cover the whole grid.
+ * Mask cells of a shape scaled to a size×size grid. The 14×14 art is
+ * treated as a scalar field and bilinearly sampled at each cell centre
+ * (threshold 0.5), which smooths the silhouette at 24×24 and keeps it
+ * readable when scaled down to 12×12. Plain boards (null shape) cover
+ * the whole grid.
  */
 export function shapeMaskCells(shape: ArrowsShape | null, size: number): Cell[] {
   const cells: Cell[] = [];
@@ -334,9 +401,30 @@ export function shapeMaskCells(shape: ArrowsShape | null, size: number): Cell[] 
         cells.push([x, y]);
         continue;
       }
-      const ax = Math.min(ART_SIZE - 1, Math.floor(((x + 0.5) / size) * ART_SIZE));
-      const ay = Math.min(ART_SIZE - 1, Math.floor(((y + 0.5) / size) * ART_SIZE));
-      if ((shape.art[ay] as string)[ax] === '#') cells.push([x, y]);
+      const fx = ((x + 0.5) / size) * ART_SIZE - 0.5;
+      const fy = ((y + 0.5) / size) * ART_SIZE - 0.5;
+      const x0 = Math.floor(fx);
+      const y0 = Math.floor(fy);
+      const tx = fx - x0;
+      const ty = fy - y0;
+      let value = 0;
+      const corners: Array<[number, number, number]> = [
+        [0, 0, (1 - tx) * (1 - ty)],
+        [1, 0, tx * (1 - ty)],
+        [0, 1, (1 - tx) * ty],
+        [1, 1, tx * ty],
+      ];
+      for (const [ox, oy, weight] of corners) {
+        const ax = x0 + ox;
+        const ay = y0 + oy;
+        if (
+          ax >= 0 && ay >= 0 && ax < ART_SIZE && ay < ART_SIZE &&
+          (shape.art[ay] as string)[ax] === '#'
+        ) {
+          value += weight;
+        }
+      }
+      if (value >= 0.5) cells.push([x, y]);
     }
   }
   return cells;
