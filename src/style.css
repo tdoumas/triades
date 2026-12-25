@@ -3211,8 +3211,20 @@ body.spot-mode .cloudbar {
   0%, 100% { }
   50% {
     stroke: #e03131;
+  }
+}
+
+@keyframes arrows-head-flash {
+  0%, 100% { }
+  50% {
+    stroke: #e03131;
     fill: #e03131;
   }
+}
+
+.arrows-arrow.blocker .arrows-head,
+.arrows-arrow.shake .arrows-head {
+  animation-name: arrows-head-flash;
 }
 
 .arrows-arrow.shake .arrows-body,
