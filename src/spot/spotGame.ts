@@ -1,5 +1,6 @@
 import type { SoundEffect } from '../audio';
 import { endCardHtml, spotStars } from '../endCard';
+import { emptySpotBest, mergeSpotBest, type SpotBest } from '../gameHome';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import {
@@ -61,6 +62,32 @@ interface SpotSession {
 const SLOT_COLORS = ['#2f9e6e', '#e8590c', '#1971c2', '#a61e4d'];
 const WRONG_LOCK_BATTLE_MS = 2000;
 const WRONG_LOCK_SOLO_MS = 800;
+const BEST_KEY = 'triades-spot-best-v1';
+
+/** Solo bests per profile on this device (guest included). */
+export function loadSpotBest(profileId: string | null): SpotBest {
+  try {
+    const raw = localStorage.getItem(BEST_KEY);
+    if (!raw) return emptySpotBest();
+    const all = JSON.parse(raw) as Record<string, Partial<SpotBest>>;
+    const entry = all[profileId ?? 'guest'];
+    if (!entry) return emptySpotBest();
+    return { ...emptySpotBest(), ...entry };
+  } catch {
+    return emptySpotBest();
+  }
+}
+
+function saveSpotBest(profileId: string | null, best: SpotBest): void {
+  try {
+    const raw = localStorage.getItem(BEST_KEY);
+    const all = raw ? (JSON.parse(raw) as Record<string, SpotBest>) : {};
+    all[profileId ?? 'guest'] = best;
+    localStorage.setItem(BEST_KEY, JSON.stringify(all));
+  } catch {
+    // Storage unavailable; solo still works for this session.
+  }
+}
 
 /**
  * «Βρες τη Διαφορά» — picture-first spot-the-difference for the whole
@@ -129,6 +156,22 @@ export class SpotGame {
   }
 
   /** A ?spot=CODE link was opened: remember it and try to join. */
+  /** From the game home page: straight into solo play. */
+  openSolo(): void {
+    if (this.battleActive) {
+      this.deps.toast('⚔️ Τελείωσε πρώτα τη μάχη!');
+      return;
+    }
+    this.mode = 'solo';
+    this.render();
+  }
+
+  /** From the game home page: battle creation/join menu (or live battle). */
+  openBattle(): void {
+    this.mode = this.session ? 'battle' : 'menu';
+    this.render();
+  }
+
   handlePendingCode(code: string): void {
     setPendingSpotCode(code);
     this.mode = 'menu';
@@ -645,6 +688,14 @@ export class SpotGame {
     if (this.soloFound.size >= SPOT_DIFFERENCES) {
       this.soloScore += 50;
       this.soloElapsedMs = Date.now() - this.soloStartedAt;
+      const profileId = this.deps.getProfile()?.id ?? null;
+      saveSpotBest(
+        profileId,
+        mergeSpotBest(loadSpotBest(profileId), {
+          elapsedMs: this.soloElapsedMs,
+          mistakes: this.soloMistakes,
+        }),
+      );
       this.deps.play('win');
       this.deps.vibrate([60, 40, 60, 40, 120]);
       if (this.soloCardTimer !== null) window.clearTimeout(this.soloCardTimer);

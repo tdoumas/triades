@@ -1,5 +1,6 @@
 import type { SoundEffect } from '../audio';
 import { endCardHtml } from '../endCard';
+import type { LingoSummary } from '../gameHome';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import {
@@ -187,6 +188,26 @@ function saveDaily(profileId: string | null, daily: DailyByDifficulty): void {
   }
 }
 
+/** Aggregated stats per difficulty for the game home page records. */
+export function lingoStatsSummary(profileId: string | null): LingoSummary {
+  const stats = loadStats(profileId);
+  const daily = loadDaily(profileId);
+  const summary = {} as LingoSummary;
+  for (const difficulty of LINGO_DIFFICULTIES) {
+    const variants = Object.values(stats[difficulty.id] ?? {});
+    const classic = stats[difficulty.id]?.classic;
+    summary[difficulty.id] = {
+      played: variants.reduce((sum, s) => sum + (s?.played ?? 0), 0),
+      won: variants.reduce((sum, s) => sum + (s?.won ?? 0), 0),
+      streak: classic?.streak ?? 0,
+      bestStreak: Math.max(0, ...variants.map((s) => s?.bestStreak ?? 0)),
+      dailyStreak: daily[difficulty.id]?.streak ?? 0,
+      dailyBestStreak: daily[difficulty.id]?.bestStreak ?? 0,
+    };
+  }
+  return summary;
+}
+
 /**
  * «🔤 Lingo» — guess the Greek word, letter colors 🟩🟨⬜.
  * Solo works for guests/offline with local stats per difficulty;
@@ -267,6 +288,23 @@ export class LingoGame {
   }
 
   /** A ?lingo=CODE link was opened: remember it and try to join. */
+  /** From the game home page: solo setup (difficulty/variant/daily). */
+  openSolo(): void {
+    if (this.battleActive) {
+      this.deps.toast('⚔️ Τελείωσε πρώτα τη μάχη!');
+      return;
+    }
+    this.mode = 'solo';
+    if (this.soloPhase === 'done') this.soloPhase = 'setup';
+    this.render(true);
+  }
+
+  /** From the game home page: battle creation/join menu (or live battle). */
+  openBattle(): void {
+    this.mode = this.session ? 'battle' : 'menu';
+    this.render(true);
+  }
+
   handlePendingCode(code: string): void {
     setPendingLingoCode(code);
     this.mode = 'menu';

@@ -191,6 +191,22 @@ export class DrawGame {
     }
   }
 
+  /** From the game home page: straight into practice drawing. */
+  openSolo(): void {
+    if (this.battleActive) {
+      this.deps.toast('⚔️ Τελείωσε πρώτα τη μάχη!');
+      return;
+    }
+    this.mode = 'practice';
+    this.render(true);
+  }
+
+  /** From the game home page: battle creation/join menu (or live battle). */
+  openBattle(): void {
+    this.mode = this.session ? 'battle' : 'menu';
+    this.render(true);
+  }
+
   handlePendingCode(code: string): void {
     setPendingDrawCode(code);
     this.mode = 'menu';

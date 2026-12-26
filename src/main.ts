@@ -18,20 +18,33 @@ import { THEMES, getTheme, type ThemeId } from './themes';
 import { loadProgress, saveProgress, type Progress } from './storage';
 import { setMusicTheme, sounds, startMusic, stopMusic, vibrate, type SoundEffect } from './audio';
 import { activeBattleRef, pendingBattleCode, setActiveBattleRef, setPendingBattleCode } from './cloud/auth';
-import { normalizeCode } from './cloud/helpers';
+import { escapeHtml, normalizeCode } from './cloud/helpers';
 import { CloudUi, type BattleBarState, type BattleSnapshot } from './cloud/ui';
 import type { Battle } from './cloud/types';
 import { activeSpotRef, pendingSpotCode, setActiveSpotRef, setPendingSpotCode } from './cloud/spotBattle';
-import { SpotGame, bindSpotJoinForm } from './spot/spotGame';
+import { SpotGame, bindSpotJoinForm, loadSpotBest } from './spot/spotGame';
 import { activeDrawRef, pendingDrawCode, setActiveDrawRef, setPendingDrawCode } from './cloud/drawBattle';
 import { DrawGame, bindDrawJoinForm } from './draw/drawGame';
 import { activeArrowsRef, pendingArrowsCode, setActiveArrowsRef, setPendingArrowsCode } from './cloud/arrowsBattle';
-import { ArrowsGame, bindArrowsJoinForm } from './arrows/arrowsGame';
+import { ArrowsGame, bindArrowsJoinForm, loadArrowsSoloProgress } from './arrows/arrowsGame';
 import { activeQuizRef, pendingQuizCode, setActiveQuizRef, setPendingQuizCode } from './cloud/quizBattle';
-import { QuizGame, bindQuizJoinForm } from './quiz/quizGame';
+import { QuizGame, bindQuizJoinForm, loadQuizBest } from './quiz/quizGame';
 import { activeLingoRef, pendingLingoCode, setActiveLingoRef, setPendingLingoCode } from './cloud/lingoBattle';
-import { LingoGame, bindLingoJoinForm } from './lingo/lingoGame';
+import { LingoGame, bindLingoJoinForm, lingoStatsSummary } from './lingo/lingoGame';
 import { endCardHtml, tilesStars, type EndCardOptions } from './endCard';
+import {
+  GAMES,
+  arrowsRecordRows,
+  drawRecordRows,
+  lingoRecordRows,
+  quizRecordRows,
+  speakHelp,
+  spotRecordRows,
+  stopSpeaking,
+  tilesRecordRows,
+  type GameId,
+  type RecordRow,
+} from './gameHome';
 import './style.css';
 
 const app = document.getElementById('app') as HTMLDivElement;
@@ -91,6 +104,8 @@ app.innerHTML = `
       </button>
       </div>
     </section>
+
+    <section id="gameHomeScreen" class="game-home-screen" hidden aria-label="Σελίδα παιχνιδιού"></section>
 
     <div id="battleBar" class="battle-bar" hidden aria-live="polite">
       <div class="battle-bar-row">
@@ -180,8 +195,11 @@ interface BattleMode {
 let battleMode: BattleMode | null = null;
 
 /** Which top-level screen is visible: home picker or one of the games. */
-type Screen = 'home' | 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo';
+type Screen = 'home' | 'gameHome' | 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo';
 let activeScreen: Screen = 'home';
+/** Game whose home page is shown (screen === 'gameHome'). */
+let currentGameHome: GameId = 'tiles';
+let gameHomePanel: 'help' | 'records' = 'records';
 let spotGame: SpotGame | null = null;
 let drawGame: DrawGame | null = null;
 let arrowsGame: ArrowsGame | null = null;
@@ -798,7 +816,8 @@ function showSettings(): void {
        <div class="settings-row"><span>📳 Δόνηση</span><button type="button" class="setting-toggle" data-setting="vibration"></button></div>
      </div>
      <div class="settings-section">
-       <button type="button" class="dialog-btn settings-help" data-open-help>❓ Πώς παίζεται</button>
+       <p class="settings-note">📖 Οδηγίες και ρεκόρ θα βρεις στη σελίδα κάθε παιχνιδιού.</p>
+       <button type="button" class="dialog-btn settings-help" data-open-help>ℹ️ Πληροφορίες</button>
      </div>`,
     [{ label: 'Κλείσιμο', primary: true, onClick: hideDialog }],
   );
@@ -814,18 +833,13 @@ $<HTMLButtonElement>('settingsBtn').addEventListener('click', () => {
 function showHelp(): void {
   const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
   showDialog(
-    'Πώς παίζεται',
+    'ℹ️ Πληροφορίες',
     `<ul class="help-list">
-       <li>Πάτα ένα <strong>ελεύθερο</strong> πλακίδιο για να πάει στον δίσκο. Τα καλυμμένα πλακίδια είναι θαμπά και δεν επιλέγονται.</li>
-       <li>Όταν μαζευτούν <strong>τρία ίδια</strong> στον δίσκο, εξαφανίζονται.</li>
-       <li>Ο δίσκος χωράει <strong>7 πλακίδια</strong>. Αν γεμίσει χωρίς τριάδα, χάνεις.</li>
-       <li>Καθάρισε όλα τα πλακίδια για να περάσεις στο επόμενο επίπεδο.</li>
-       <li>Χρησιμοποίησε <strong>Αναίρεση</strong>, <strong>Ανακάτεμα</strong> και <strong>Υπόδειξη</strong> όταν κολλήσεις.</li>
-       <li>Με <strong>προφίλ</strong> η πρόοδος συγχρονίζεται ανάμεσα σε συσκευές, βλέπεις τη βαθμολογία της οικογένειας και παίζεις <strong>μάχες</strong> στην ίδια πίστα με αντίπαλο (χωρίς βοηθήματα).</li>
-       <li>Από το <strong>⚙️</strong> αλλάζεις θέμα, μουσική, ήχο και δόνηση· η αλλαγή θέματος γίνεται αμέσως χωρίς να χάσεις την πρόοδο της πίστας.</li>
-       <li>Στο <strong>🔍 Διαφορά</strong> ψάχνεις τις 5 διαφορές ανάμεσα σε δύο εικόνες, μόνος σου ή σε οικογενειακή μάχη 3 γύρων με τα ίδια προφίλ.</li>
+       <li>📖 Διάλεξε ένα παιχνίδι από την αρχική για να δεις <strong>πώς παίζεται</strong> και τα <strong>ρεκόρ</strong> σου.</li>
+       <li>👤 Με <strong>προφίλ</strong> η πρόοδος συγχρονίζεται ανάμεσα σε συσκευές, βλέπεις τη βαθμολογία της οικογένειας και παίζεις <strong>μάχες</strong> με όλη την οικογένεια.</li>
+       <li>⚙️ Από τις ρυθμίσεις αλλάζεις θέμα, μουσική, ήχο και δόνηση.</li>
      </ul>
-     <p>📴 Μετά την πρώτη φόρτωση, το παιχνίδι παίζεται και <strong>offline</strong>. Ως επισκέπτης η πρόοδος μένει σε αυτή τη συσκευή· με προφίλ συγχρονίζεται όταν υπάρξει σύνδεση.</p>
+     <p>📴 Μετά την πρώτη φόρτωση, τα παιχνίδια παίζονται και <strong>offline</strong>. Ως επισκέπτης η πρόοδος μένει σε αυτή τη συσκευή· με προφίλ συγχρονίζεται όταν υπάρξει σύνδεση.</p>
      ${isIos ? '<p>📱 Για εγκατάσταση σε iPhone/iPad: πάτα <strong>Κοινή χρήση</strong> στο Safari και μετά <strong>«Προσθήκη στην αφετηρία»</strong>.</p>' : ''}`,
     [{ label: 'Κατάλαβα!', primary: true, onClick: hideDialog }],
   );
@@ -946,6 +960,7 @@ render();
 // never be hidden accidentally.
 const SCREEN_TITLES: Record<Screen, string> = {
   home: '<span aria-hidden="true">🎮</span> Παιχνίδια',
+  gameHome: '<span aria-hidden="true">🎮</span> Παιχνίδια',
   tiles: '<span aria-hidden="true">🧩</span> Τριάδες',
   spot: '<span aria-hidden="true">🔍</span> Διαφορά',
   draw: '<span aria-hidden="true">🎨</span> Σκίτσο',
@@ -990,6 +1005,7 @@ function showScreen(screen: Screen, force = false): void {
   }
   activeScreen = screen;
   document.body.classList.toggle('screen-home', screen === 'home');
+  document.body.classList.toggle('screen-game-home', screen === 'gameHome');
   document.body.classList.toggle('screen-tiles', screen === 'tiles');
   document.body.classList.toggle('screen-spot', screen === 'spot');
   document.body.classList.toggle('spot-mode', screen === 'spot');
@@ -998,6 +1014,7 @@ function showScreen(screen: Screen, force = false): void {
   document.body.classList.toggle('screen-quiz', screen === 'quiz');
   document.body.classList.toggle('screen-lingo', screen === 'lingo');
   $('homeScreen').hidden = screen !== 'home';
+  $('gameHomeScreen').hidden = screen !== 'gameHome';
   $('tileGame').hidden = screen !== 'tiles';
   $('spotGame').hidden = screen !== 'spot';
   $('drawGame').hidden = screen !== 'draw';
@@ -1006,7 +1023,10 @@ function showScreen(screen: Screen, force = false): void {
   $('lingoGame').hidden = screen !== 'lingo';
   if (screen !== 'tiles') $('battleBar').hidden = true;
   else if (battleMode) $('battleBar').hidden = false;
-  document.querySelector('.logo')!.innerHTML = SCREEN_TITLES[screen];
+  document.querySelector('.logo')!.innerHTML =
+    screen === 'gameHome'
+      ? `<span aria-hidden="true">${[...GAMES[currentGameHome].art][0] ?? '🎮'}</span> ${GAMES[currentGameHome].name}`
+      : SCREEN_TITLES[screen];
   if (screen === 'spot') spotGame?.show();
   else spotGame?.hide();
   if (screen === 'draw') drawGame?.show();
@@ -1018,6 +1038,8 @@ function showScreen(screen: Screen, force = false): void {
   if (screen === 'lingo') lingoGame?.show();
   else lingoGame?.hide();
   if (screen === 'home') renderHomeResume();
+  if (screen === 'gameHome') renderGameHome();
+  else stopSpeaking();
   updateNav();
 }
 
@@ -1027,27 +1049,176 @@ $<HTMLButtonElement>('homeBtn').addEventListener('click', () => {
 });
 $<HTMLButtonElement>('homeTilesBtn').addEventListener('click', () => {
   play('button');
-  showScreen('tiles');
+  openGameHome('tiles');
 });
 $<HTMLButtonElement>('homeSpotBtn').addEventListener('click', () => {
   play('button');
-  showScreen('spot');
+  openGameHome('spot');
 });
 $<HTMLButtonElement>('homeDrawBtn').addEventListener('click', () => {
   play('button');
-  showScreen('draw');
+  openGameHome('draw');
 });
 $<HTMLButtonElement>('homeArrowsBtn').addEventListener('click', () => {
   play('button');
-  showScreen('arrows');
+  openGameHome('arrows');
 });
 $<HTMLButtonElement>('homeQuizBtn').addEventListener('click', () => {
   play('button');
-  showScreen('quiz');
+  openGameHome('quiz');
 });
 $<HTMLButtonElement>('homeLingoBtn').addEventListener('click', () => {
   play('button');
-  showScreen('lingo');
+  openGameHome('lingo');
+});
+
+
+// --- Per-game home pages -------------------------------------------------
+// Tapping a hub card opens the game's page: ▶️ Παίξε, ⚔️ Μάχη,
+// 📖 Πώς παίζεται (with 🔊 speech) and 📊 Τα ρεκόρ μου. Invite links and
+// the resume banner still go straight into the game/battle.
+function openGameHome(game: GameId): void {
+  currentGameHome = game;
+  gameHomePanel = 'records';
+  showScreen('gameHome', activeScreen === 'gameHome');
+  if (activeScreen === 'gameHome') renderGameHome();
+}
+
+function gameRecordRows(game: GameId): RecordRow[] {
+  const profileId = cloudUi?.currentProfile?.id ?? null;
+  switch (game) {
+    case 'tiles':
+      return tilesRecordRows(progress);
+    case 'spot':
+      return spotRecordRows(loadSpotBest(profileId));
+    case 'draw':
+      return drawRecordRows();
+    case 'arrows':
+      return arrowsRecordRows(loadArrowsSoloProgress(profileId));
+    case 'quiz':
+      return quizRecordRows(loadQuizBest(profileId));
+    case 'lingo':
+      return lingoRecordRows(lingoStatsSummary(profileId));
+  }
+}
+
+function renderGameHome(): void {
+  const game = GAMES[currentGameHome];
+  const profile = cloudUi?.currentProfile ?? null;
+  const panelHtml =
+    gameHomePanel === 'help'
+      ? `<ul class="game-home-help">
+           ${game.help
+             .map((line) => `<li><span class="game-home-help-icon" aria-hidden="true">${line.icon}</span><span>${line.text}</span></li>`)
+             .join('')}
+         </ul>
+         <button type="button" class="game-home-speak" data-game-home="speak">🔊 Άκουσέ τα</button>`
+      : `<p class="game-home-records-who">${profile ? `${escapeHtml(profile.avatar)} ${escapeHtml(profile.displayName)}` : '👤 Επισκέπτης (αυτή η συσκευή)'}</p>
+         <dl class="game-home-records">
+           ${gameRecordRows(currentGameHome)
+             .map((row) => `<div class="game-home-record"><dt>${row.label}</dt><dd>${row.value}</dd></div>`)
+             .join('')}
+         </dl>`;
+  $('gameHomeScreen').innerHTML = `
+    <div class="game-home-header ${game.cardClass}">
+      <span class="game-home-art" aria-hidden="true">${game.art}</span>
+      <span class="game-home-name">${game.name}</span>
+      <span class="game-home-sub">${game.sub}</span>
+    </div>
+    <button type="button" class="game-home-play" data-game-home="play">▶️ Παίξε</button>
+    <button type="button" class="game-home-battle" data-game-home="battle">⚔️ Μάχη</button>
+    <div class="game-home-row">
+      <button type="button" class="game-home-tab${gameHomePanel === 'help' ? ' active' : ''}"
+        data-game-home="help" aria-pressed="${gameHomePanel === 'help'}">📖 Πώς παίζεται</button>
+      <button type="button" class="game-home-tab${gameHomePanel === 'records' ? ' active' : ''}"
+        data-game-home="records" aria-pressed="${gameHomePanel === 'records'}">📊 Τα ρεκόρ μου</button>
+    </div>
+    <div class="game-home-panel">${panelHtml}</div>`;
+}
+
+function playFromGameHome(): void {
+  stopSpeaking();
+  switch (currentGameHome) {
+    case 'tiles':
+      showScreen('tiles');
+      break;
+    case 'spot':
+      showScreen('spot');
+      spotGame?.openSolo();
+      break;
+    case 'draw':
+      showScreen('draw');
+      drawGame?.openSolo();
+      break;
+    case 'arrows':
+      showScreen('arrows');
+      arrowsGame?.openSolo();
+      break;
+    case 'quiz':
+      showScreen('quiz');
+      quizGame?.openSolo();
+      break;
+    case 'lingo':
+      showScreen('lingo');
+      lingoGame?.openSolo();
+      break;
+  }
+}
+
+function battleFromGameHome(): void {
+  stopSpeaking();
+  switch (currentGameHome) {
+    case 'tiles':
+      showScreen('tiles');
+      cloudUi.openBattle();
+      break;
+    case 'spot':
+      showScreen('spot');
+      spotGame?.openBattle();
+      break;
+    case 'draw':
+      showScreen('draw');
+      drawGame?.openBattle();
+      break;
+    case 'arrows':
+      showScreen('arrows');
+      arrowsGame?.openBattle();
+      break;
+    case 'quiz':
+      showScreen('quiz');
+      quizGame?.openBattle();
+      break;
+    case 'lingo':
+      showScreen('lingo');
+      lingoGame?.openBattle();
+      break;
+  }
+}
+
+$('gameHomeScreen').addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-game-home]');
+  if (!btn) return;
+  play('button');
+  switch (btn.dataset.gameHome) {
+    case 'play':
+      playFromGameHome();
+      break;
+    case 'battle':
+      battleFromGameHome();
+      break;
+    case 'help':
+      gameHomePanel = 'help';
+      renderGameHome();
+      break;
+    case 'records':
+      stopSpeaking();
+      gameHomePanel = 'records';
+      renderGameHome();
+      break;
+    case 'speak':
+      speakHelp(GAMES[currentGameHome]);
+      break;
+  }
 });
 
 // --- Cloud profiles / leaderboard / battles ------------------------------

@@ -5265,3 +5265,221 @@ body.screen-home {
     transition: none;
   }
 }
+
+/* --- Per-game home pages --------------------------------------------------
+   Header (game gradient) + ▶️ Παίξε / ⚔️ Μάχη + 📖/📊 tabs + panel.
+   Fixed chrome ≈ 306px; the panel takes the rest and scrolls internally
+   only if needed, so 360×660 never scrolls the page. */
+.game-home-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.game-home-screen[hidden] {
+  display: none;
+}
+
+.game-home-header {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 12px 10px 10px;
+  border-radius: 24px;
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.28),
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -6px 0 rgba(0, 0, 0, 0.14);
+}
+
+.game-home-header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 14% 10%, rgba(255, 255, 255, 0.5) 0 30px, transparent 32px),
+    radial-gradient(circle at 90% 90%, rgba(255, 255, 255, 0.28) 0 40px, transparent 42px);
+  pointer-events: none;
+}
+
+.game-home-art {
+  font-size: clamp(38px, 11vw, 52px);
+  line-height: 1.15;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.25));
+}
+
+.game-home-name {
+  font-size: clamp(24px, 7vw, 32px);
+  font-weight: 900;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.game-home-sub {
+  font-size: clamp(13px, 4vw, 16px);
+  font-weight: 700;
+  opacity: 0.85;
+  text-align: center;
+}
+
+.game-home-play,
+.game-home-battle,
+.game-home-tab,
+.game-home-speak {
+  border: 0;
+  font: inherit;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.game-home-play {
+  min-height: 58px;
+  border-radius: 18px;
+  font-size: 24px;
+  background: linear-gradient(180deg, #51cf66, #2f9e44);
+  color: #fff;
+  box-shadow: 0 5px 0 #1e6b30, 0 10px 18px rgba(0, 0, 0, 0.25);
+}
+
+.game-home-battle {
+  min-height: 50px;
+  border-radius: 18px;
+  font-size: 20px;
+  background: linear-gradient(180deg, #ffa94d, #e8590c);
+  color: #fff;
+  box-shadow: 0 5px 0 #a13d05, 0 10px 18px rgba(0, 0, 0, 0.25);
+}
+
+.game-home-play:active,
+.game-home-battle:active,
+.game-home-tab:active,
+.game-home-speak:active {
+  transform: translateY(3px);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+}
+
+.game-home-row {
+  display: flex;
+  gap: 8px;
+}
+
+.game-home-tab {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 16px;
+  font-size: 16px;
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.25);
+}
+
+.game-home-tab.active {
+  background: #fff8e6;
+  color: #4a3205;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+}
+
+.game-home-panel {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-radius: 20px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #263238;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 #fff;
+}
+
+.game-home-help {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.game-home-help li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.game-home-help-icon {
+  flex: none;
+  min-width: 34px;
+  text-align: center;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.game-home-speak {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 12px;
+  border-radius: 14px;
+  font-size: 17px;
+  background: linear-gradient(180deg, #4dabf7, #1971c2);
+  color: #fff;
+  box-shadow: 0 4px 0 #0f4c81;
+}
+
+.game-home-records-who {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 800;
+  opacity: 0.75;
+}
+
+.game-home-records {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.game-home-record {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 2px dashed rgba(38, 50, 56, 0.14);
+  font-size: 16px;
+}
+
+.game-home-record:last-child {
+  border-bottom: 0;
+}
+
+.game-home-record dt {
+  font-weight: 700;
+}
+
+.game-home-record dd {
+  margin: 0;
+  font-weight: 900;
+  text-align: right;
+}
+
+.settings-note {
+  margin: 0 0 8px;
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .game-home-play,
+  .game-home-battle,
+  .game-home-tab,
+  .game-home-speak {
+    transition: none;
+  }
+}

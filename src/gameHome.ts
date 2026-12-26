@@ -1,0 +1,307 @@
+/**
+ * Per-game home pages: metadata, «Πώς παίζεται» content and «Τα ρεκόρ μου»
+ * row builders. Pure data/functions (no DOM except the speech helper) so
+ * they can be unit-tested; main.ts renders them.
+ */
+
+export type GameId = 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo';
+
+export interface HelpLine {
+  icon: string;
+  text: string;
+}
+
+export interface GameInfo {
+  id: GameId;
+  /** Emoji art, matching the home-hub card. */
+  art: string;
+  name: string;
+  sub: string;
+  /** Gradient class shared with the home card (home-card-<id>). */
+  cardClass: string;
+  help: HelpLine[];
+}
+
+export const GAMES: Record<GameId, GameInfo> = {
+  tiles: {
+    id: 'tiles',
+    art: '🧩🍓🦊',
+    name: 'Τριάδες',
+    sub: 'Μάζεψε τρία ίδια πλακίδια',
+    cardClass: 'home-card-tiles',
+    help: [
+      { icon: '👆', text: 'Πάτα ένα ελεύθερο πλακίδιο για να πάει στον δίσκο. Τα καλυμμένα είναι θαμπά.' },
+      { icon: '🍓🍓🍓', text: 'Τρία ίδια πλακίδια στον δίσκο εξαφανίζονται!' },
+      { icon: '⚠️', text: 'Ο δίσκος χωράει 7 πλακίδια. Αν γεμίσει χωρίς τριάδα, χάνεις.' },
+      { icon: '💡', text: 'Κόλλησες; Χρησιμοποίησε Αναίρεση, Ανακάτεμα ή Υπόδειξη.' },
+      { icon: '⚔️', text: 'Στη μάχη όλοι παίζουν την ίδια πίστα, χωρίς βοηθήματα. Ποιος θα τελειώσει πρώτος;' },
+    ],
+  },
+  spot: {
+    id: 'spot',
+    art: '🔍🌻🦋',
+    name: 'Βρες τη Διαφορά',
+    sub: 'Βρες τις 5 διαφορές',
+    cardClass: 'home-card-spot',
+    help: [
+      { icon: '🖼️🖼️', text: 'Δύο εικόνες μοιάζουν πολύ… αλλά κρύβουν 5 διαφορές!' },
+      { icon: '👆', text: 'Πάτα εκεί που βλέπεις κάτι διαφορετικό, σε όποια εικόνα θέλεις.' },
+      { icon: '⭐', text: 'Κάθε διαφορά που βρίσκεις κερδίζει αστέρι και πόντους.' },
+      { icon: '💡', text: 'Αν κολλήσεις, πάτα τη λάμπα για βοήθεια.' },
+      { icon: '⚔️', text: 'Στη μάχη παίζετε 3 γύρους μαζί: όποιος πατήσει πρώτος τη διαφορά, την παίρνει!' },
+    ],
+  },
+  draw: {
+    id: 'draw',
+    art: '🎨🦁🏖️',
+    name: 'Σκίτσο-Μάντεψε',
+    sub: 'Ζωγράφισε και μάντεψε',
+    cardClass: 'home-card-draw',
+    help: [
+      { icon: '🦁🍦🏖️', text: 'Η κάρτα λέει Ποιος → Τι → Πού, π.χ. λιοντάρι, παγωτό, παραλία.' },
+      { icon: '🎨', text: 'Ο ζωγράφος ζωγραφίζει με το δάχτυλο, χωρίς γράμματα! Με δύο δάχτυλα κάνεις ζουμ.' },
+      { icon: '🤔', text: 'Οι άλλοι μαντεύουν διαλέγοντας εικόνες για το Ποιος, το Τι και το Πού.' },
+      { icon: '⏱️', text: 'Κάθε γύρος κρατάει 90 δευτερόλεπτα. Σωστή μαντεψιά = πόντοι για όλους!' },
+      { icon: '🟢🟡🔴', text: 'Διάλεξε δυσκολία: εύκολο για μικρά παιδιά, δύσκολο για μεγάλους καλλιτέχνες.' },
+    ],
+  },
+  arrows: {
+    id: 'arrows',
+    art: '🏹🦋🏆',
+    name: 'Βέλη',
+    sub: 'Διώξε όλα τα βέλη',
+    cardClass: 'home-card-arrows',
+    help: [
+      { icon: '🏹', text: 'Τα βέλη σχηματίζουν ένα σχέδιο: κύπελλο, πεταλούδα, σκυλάκι…' },
+      { icon: '👆', text: 'Πάτα ένα βέλος που έχει ελεύθερο δρόμο μπροστά του και θα γλιστρήσει έξω!' },
+      { icon: '💧', text: 'Αν ο δρόμος είναι κλειστός, το βέλος κοκκινίζει και χάνεις μία σταγόνα. Έχεις 3!' },
+      { icon: '💡', text: 'Μόνος σου έχεις βοήθεια και αναίρεση. Καθάρισε όλα τα βέλη για να κερδίσεις.' },
+      { icon: '⚔️', text: 'Στη μάχη όλοι έχουν το ίδιο σχέδιο. Ποιος θα το αδειάσει πρώτος;' },
+    ],
+  },
+  quiz: {
+    id: 'quiz',
+    art: '❓🦁🌍',
+    name: 'Κουίζ',
+    sub: 'Απάντησε γρήγορα και σωστά',
+    cardClass: 'home-card-quiz',
+    help: [
+      { icon: '❓', text: '10 ερωτήσεις, 4 απαντήσεις. Πάτα τη σωστή!' },
+      { icon: '⚡', text: 'Όσο πιο γρήγορα απαντάς σωστά, τόσο περισσότερους πόντους παίρνεις.' },
+      { icon: '🔥', text: 'Σωστές απαντήσεις στη σειρά = σερί και έξτρα πόντοι.' },
+      { icon: '🟢', text: 'Στα παιδιά οι ερωτήσεις έχουν εικόνες και διαβάζονται φωναχτά 🔊.' },
+      { icon: '⚔️', text: 'Στη μάχη όλοι απαντούν την ίδια ερώτηση ταυτόχρονα!' },
+    ],
+  },
+  lingo: {
+    id: 'lingo',
+    art: '🔤🟩🟨',
+    name: 'Lingo',
+    sub: 'Μάντεψε τη λέξη',
+    cardClass: 'home-card-lingo',
+    help: [
+      { icon: '🔤', text: 'Μάντεψε την κρυφή λέξη γράφοντας λέξεις στο πληκτρολόγιο.' },
+      { icon: '🟩', text: 'Πράσινο: σωστό γράμμα, σωστή θέση!' },
+      { icon: '🟨', text: 'Κίτρινο: το γράμμα υπάρχει, αλλά αλλού. ⬜ Γκρι: δεν υπάρχει.' },
+      { icon: '🟢', text: 'Τα παιδιά παίζουν με 4 γράμματα, 10 προσπάθειες και βοήθεια 💡.' },
+      { icon: '📅', text: 'Υπάρχει και η Λέξη της ημέρας, ίδια για όλους! Στη μάχη όλοι μαντεύουν την ίδια λέξη.' },
+    ],
+  },
+};
+
+/** Read the help lines aloud in Greek (bonus; never throws). */
+export function speakHelp(game: GameInfo): void {
+  try {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    synth.cancel();
+    const utterance = new SpeechSynthesisUtterance(
+      `${game.name}. ${game.help.map((line) => line.text).join(' ')}`,
+    );
+    utterance.lang = 'el-GR';
+    utterance.rate = 0.92;
+    const voice = synth
+      .getVoices()
+      .find((candidate) => candidate.lang.toLowerCase().startsWith('el'));
+    if (voice) utterance.voice = voice;
+    synth.speak(utterance);
+  } catch {
+    // Speech is a bonus; never break the page over it.
+  }
+}
+
+export function stopSpeaking(): void {
+  try {
+    window.speechSynthesis?.cancel();
+  } catch {
+    // ignore
+  }
+}
+
+// ---------------------------------------------------------------- records
+
+export interface RecordRow {
+  label: string;
+  value: string;
+}
+
+export function formatMs(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+}
+
+const DASH = '—';
+
+export function tilesRecordRows(progress: {
+  currentLevel: number;
+  unlockedLevel: number;
+  bestScores: Record<string, number>;
+  bestTimesMs: Record<string, number>;
+}): RecordRow[] {
+  const scores = Object.values(progress.bestScores).filter((v) => v > 0);
+  const times = Object.entries(progress.bestTimesMs).filter(([, v]) => v > 0);
+  const bestScore = scores.length ? Math.max(...scores) : 0;
+  const fastest = times.length
+    ? times.reduce((a, b) => (b[1] < a[1] ? b : a))
+    : null;
+  return [
+    { label: '🧩 Επίπεδο', value: `${progress.currentLevel} (ξεκλείδωτο έως ${progress.unlockedLevel})` },
+    { label: '🏆 Καλύτερο σκορ επιπέδου', value: bestScore > 0 ? String(bestScore) : DASH },
+    {
+      label: '⏱️ Γρηγορότερος χρόνος',
+      value: fastest ? `${formatMs(fastest[1])} (επίπεδο ${fastest[0]})` : DASH,
+    },
+    { label: '✅ Επίπεδα που κέρδισες', value: scores.length ? String(scores.length) : DASH },
+  ];
+}
+
+export interface SpotBest {
+  bestTimeMs: number | null;
+  fewestMistakes: number | null;
+  /** Rounds finished with zero mistakes. */
+  perfectRounds: number;
+  rounds: number;
+}
+
+export function emptySpotBest(): SpotBest {
+  return { bestTimeMs: null, fewestMistakes: null, perfectRounds: 0, rounds: 0 };
+}
+
+/** Fold one finished solo round into the stored bests. */
+export function mergeSpotBest(
+  prev: SpotBest,
+  result: { elapsedMs: number; mistakes: number },
+): SpotBest {
+  return {
+    bestTimeMs:
+      prev.bestTimeMs === null ? result.elapsedMs : Math.min(prev.bestTimeMs, result.elapsedMs),
+    fewestMistakes:
+      prev.fewestMistakes === null
+        ? result.mistakes
+        : Math.min(prev.fewestMistakes, result.mistakes),
+    perfectRounds: prev.perfectRounds + (result.mistakes === 0 ? 1 : 0),
+    rounds: prev.rounds + 1,
+  };
+}
+
+export function spotRecordRows(best: SpotBest): RecordRow[] {
+  return [
+    { label: '⏱️ Γρηγορότερος γύρος', value: best.bestTimeMs !== null ? formatMs(best.bestTimeMs) : DASH },
+    { label: '❌ Λιγότερα λάθη', value: best.fewestMistakes !== null ? String(best.fewestMistakes) : DASH },
+    { label: '🌟 Τέλειοι γύροι (0 λάθη)', value: best.rounds > 0 ? String(best.perfectRounds) : DASH },
+    { label: '🖼️ Γύροι που ολοκλήρωσες', value: best.rounds > 0 ? String(best.rounds) : DASH },
+  ];
+}
+
+export function drawRecordRows(): RecordRow[] {
+  // No persistent draw records are tracked yet (battle results live only
+  // in the finished battle); show honest placeholders.
+  return [
+    { label: '⚔️ Νίκες σε μάχες', value: DASH },
+    { label: '🎨 Γύροι ζωγραφικής', value: DASH },
+    { label: '💡 Συμβουλή', value: 'Παίξε μια μάχη και μάντεψε και τα τρία!' },
+  ];
+}
+
+export function arrowsRecordRows(progress: {
+  currentLevel: number;
+  unlockedLevel: number;
+  bestTimesMs: Record<string, number>;
+}): RecordRow[] {
+  const times = Object.entries(progress.bestTimesMs).filter(([, v]) => v > 0);
+  const fastest = times.length
+    ? times.reduce((a, b) => (b[1] < a[1] ? b : a))
+    : null;
+  return [
+    { label: '🏹 Επίπεδο', value: `${progress.currentLevel} (ξεκλείδωτο έως ${progress.unlockedLevel})` },
+    { label: '✅ Σχέδια που καθάρισες', value: times.length ? String(times.length) : DASH },
+    {
+      label: '⏱️ Γρηγορότερος χρόνος',
+      value: fastest ? `${formatMs(fastest[1])} (επίπεδο ${fastest[0]})` : DASH,
+    },
+  ];
+}
+
+const QUIZ_DIFFICULTY_LABELS: Array<[string, string]> = [
+  ['kids', '🟢 Παιδιά'],
+  ['family', '🟡 Οικογενειακό'],
+  ['hard', '🔴 Δύσκολο'],
+];
+
+/** Best score per difficulty, across categories (keys: `<category>-<difficulty>`). */
+export function quizRecordRows(best: Record<string, number>): RecordRow[] {
+  return QUIZ_DIFFICULTY_LABELS.map(([difficulty, label]) => {
+    const values = Object.entries(best)
+      .filter(([key, value]) => key.endsWith(`-${difficulty}`) && value > 0)
+      .map(([, value]) => value);
+    return {
+      label: `${label} · ρεκόρ`,
+      value: values.length ? String(Math.max(...values)) : DASH,
+    };
+  });
+}
+
+export interface LingoDifficultySummary {
+  played: number;
+  won: number;
+  streak: number;
+  bestStreak: number;
+  dailyStreak: number;
+  dailyBestStreak: number;
+}
+
+export type LingoSummary = Record<'kids' | 'family' | 'hard', LingoDifficultySummary>;
+
+const LINGO_LABELS: Array<[keyof LingoSummary, string]> = [
+  ['kids', '🟢 Παιδιά'],
+  ['family', '🟡 Οικογενειακό'],
+  ['hard', '🔴 Δύσκολο'],
+];
+
+export function lingoRecordRows(summary: LingoSummary): RecordRow[] {
+  const rows: RecordRow[] = LINGO_LABELS.map(([difficulty, label]) => {
+    const s = summary[difficulty];
+    return {
+      label,
+      value:
+        s.played > 0
+          ? `${s.won}/${s.played} νίκες · 🔥 σερί ${s.streak} (καλύτερο ${s.bestStreak})`
+          : DASH,
+    };
+  });
+  const dailyBest = Math.max(
+    summary.kids.dailyStreak,
+    summary.family.dailyStreak,
+    summary.hard.dailyStreak,
+  );
+  const dailyRecord = Math.max(
+    summary.kids.dailyBestStreak,
+    summary.family.dailyBestStreak,
+    summary.hard.dailyBestStreak,
+  );
+  rows.push({
+    label: '📅 Λέξη της ημέρας',
+    value: dailyRecord > 0 ? `🔥 σερί ${dailyBest} ημερών (καλύτερο ${dailyRecord})` : DASH,
+  });
+  return rows;
+}

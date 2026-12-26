@@ -79,7 +79,8 @@ function randomSeed(): number {
   return Math.floor(Math.random() * 2147483647);
 }
 
-function loadBest(profileId: string | null): Record<string, number> {
+/** Best scores per profile (also read by the game home page records). */
+export function loadQuizBest(profileId: string | null): Record<string, number> {
   try {
     const raw = localStorage.getItem(BEST_KEY);
     if (!raw) return {};
@@ -172,6 +173,23 @@ export class QuizGame {
   }
 
   /** A ?quiz=CODE link was opened: remember it and try to join. */
+  /** From the game home page: solo setup (category/difficulty). */
+  openSolo(): void {
+    if (this.battleActive) {
+      this.deps.toast('⚔️ Τελείωσε πρώτα τη μάχη!');
+      return;
+    }
+    this.mode = 'solo';
+    if (this.soloPhase === 'done') this.soloPhase = 'setup';
+    this.render(true);
+  }
+
+  /** From the game home page: battle creation/join menu (or live battle). */
+  openBattle(): void {
+    this.mode = this.session ? 'battle' : 'menu';
+    this.render(true);
+  }
+
   handlePendingCode(code: string): void {
     setPendingQuizCode(code);
     this.mode = 'menu';
@@ -382,7 +400,7 @@ export class QuizGame {
   private soloHtml(): string {
     if (this.soloPhase === 'setup') {
       const best =
-        loadBest(this.deps.getProfile()?.id ?? null)[
+        loadQuizBest(this.deps.getProfile()?.id ?? null)[
           `${this.soloCategory}-${this.soloDifficulty}`
         ] ?? 0;
       return `
@@ -581,7 +599,7 @@ export class QuizGame {
     if (this.soloIndex + 1 >= this.soloPicks.length) {
       this.soloPhase = 'done';
       const profileId = this.deps.getProfile()?.id ?? null;
-      const best = loadBest(profileId);
+      const best = loadQuizBest(profileId);
       const key = `${this.soloCategory}-${this.soloDifficulty}`;
       const previousBest = best[key] ?? 0;
       if (this.soloScore > previousBest) {

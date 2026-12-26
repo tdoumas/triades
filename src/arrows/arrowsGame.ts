@@ -114,7 +114,8 @@ function defaultSoloProgress(): ArrowsSoloProgress {
   return { currentLevel: 1, unlockedLevel: 1, bestTimesMs: {} };
 }
 
-function loadSoloProgress(profileId: string | null): ArrowsSoloProgress {
+/** Solo progress per profile (also read by the game home page records). */
+export function loadArrowsSoloProgress(profileId: string | null): ArrowsSoloProgress {
   try {
     const raw = localStorage.getItem(SOLO_PROGRESS_KEY);
     if (!raw) return defaultSoloProgress();
@@ -212,7 +213,7 @@ export class ArrowsGame {
     private readonly root: HTMLElement,
     private readonly deps: ArrowsGameDeps,
   ) {
-    this.soloProgress = loadSoloProgress(deps.getProfile()?.id ?? null);
+    this.soloProgress = loadArrowsSoloProgress(deps.getProfile()?.id ?? null);
     this.solo = createArrowsLevel(this.soloProgress.currentLevel, randomSeed());
     this.battleLevel = Math.min(10, Math.max(1, this.soloProgress.currentLevel));
     this.root.addEventListener('click', (event) => this.onClick(event));
@@ -249,6 +250,22 @@ export class ArrowsGame {
   }
 
   /** A ?arrows=CODE link was opened: remember it and try to join. */
+  /** From the game home page: straight into solo play. */
+  openSolo(): void {
+    if (this.battleActive) {
+      this.deps.toast('⚔️ Τελείωσε πρώτα τη μάχη!');
+      return;
+    }
+    this.mode = 'solo';
+    this.render(true);
+  }
+
+  /** From the game home page: battle creation/join menu (or live battle). */
+  openBattle(): void {
+    this.mode = this.session ? 'battle' : 'menu';
+    this.render(true);
+  }
+
   handlePendingCode(code: string): void {
     setPendingArrowsCode(code);
     this.mode = 'menu';
@@ -267,7 +284,7 @@ export class ArrowsGame {
 
   private reloadSoloForProfile(): void {
     const profileId = this.deps.getProfile()?.id ?? null;
-    const progress = loadSoloProgress(profileId);
+    const progress = loadArrowsSoloProgress(profileId);
     if (
       progress.currentLevel !== this.soloProgress.currentLevel ||
       progress.unlockedLevel !== this.soloProgress.unlockedLevel
