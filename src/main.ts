@@ -53,7 +53,7 @@ const app = document.getElementById('app') as HTMLDivElement;
 app.innerHTML = `
   <div class="app">
     <header class="topbar">
-      <button id="homeBtn" class="icon-btn home-btn" type="button" aria-label="Αρχική οθόνη">🏠</button>
+      <button id="exitBtn" class="icon-btn exit-btn" type="button" aria-label="Έξοδος">🚪 Έξοδος</button>
       <h1 class="logo"><span aria-hidden="true">🎮</span> Παιχνίδια</h1>
       <div class="top-actions">
         <button id="installBtn" class="icon-btn install-btn" type="button" hidden aria-label="Εγκατάσταση εφαρμογής">⬇️</button>
@@ -894,7 +894,10 @@ window.addEventListener(
   { once: true },
 );
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) stopMusic();
+  if (document.hidden) {
+    stopMusic();
+    stopSpeaking();
+  }
   else if (progress.music) startMusic(progress.theme);
 });
 
@@ -982,13 +985,13 @@ function battleLocked(): boolean {
 }
 
 function updateNav(): void {
-  const homeBtn = $<HTMLButtonElement>('homeBtn');
-  // Home is pointless on the home screen and locked during a battle.
-  homeBtn.hidden = activeScreen === 'home';
-  homeBtn.disabled = battleLocked();
-  homeBtn.setAttribute(
+  const exitBtn = $<HTMLButtonElement>('exitBtn');
+  // 🚪 Έξοδος is always visible outside the home picker: game page →
+  // home, game → its page (ending the solo run), battle → leave flow.
+  exitBtn.hidden = activeScreen === 'home';
+  exitBtn.setAttribute(
     'aria-label',
-    battleLocked() ? 'Αρχική οθόνη (κλειδωμένη κατά τη μάχη)' : 'Αρχική οθόνη',
+    battleLocked() ? 'Έξοδος από τη μάχη' : 'Έξοδος',
   );
   // The tile-battle entry point belongs to Τριάδες only; spot has its own.
   $<HTMLButtonElement>('battleBtn').hidden = activeScreen !== 'tiles';
@@ -1106,6 +1109,12 @@ function showScreen(screen: Screen, force = false): void {
     updateNav();
     return;
   }
+  // Leaving a screen always silences the narrator (quiz question, Lingo
+  // word, draw combo, help text) — including to a game page.
+  stopSpeaking();
+  if (activeScreen === 'tiles' && screen !== 'tiles' && !battleMode) {
+    stopTimer();
+  }
   activeScreen = screen;
   document.body.classList.toggle('screen-home', screen === 'home');
   document.body.classList.toggle('screen-game-home', screen === 'gameHome');
@@ -1142,15 +1151,35 @@ function showScreen(screen: Screen, force = false): void {
   else lingoGame?.hide();
   if (screen === 'home') renderHomeResume();
   if (screen === 'gameHome') renderGameHome();
-  else stopSpeaking();
   syncNavHistory(screen);
   updateNav();
 }
 
-$<HTMLButtonElement>('homeBtn').addEventListener('click', () => {
+$<HTMLButtonElement>('exitBtn').addEventListener('click', () => {
   play('button');
-  showScreen('home');
+  exitCurrentScreen();
 });
+
+/** 🚪 Έξοδος: one consistent exit on every screen. Solo exits are
+ * immediate (kid-simple, no confirm) and end the run via each game's
+ * hide(); a live battle runs the same leave-with-confirm flow as its
+ * in-game 🚪 button. */
+function exitCurrentScreen(): void {
+  stopSpeaking();
+  if (activeScreen === 'home') return;
+  if (activeScreen === 'gameHome') {
+    showScreen('home');
+    return;
+  }
+  const game = activeScreen as GameId;
+  if (battleLocked()) {
+    void requestLeaveCurrentBattle().then(() => {
+      if (!battleLocked()) openGameHome(game);
+    });
+    return;
+  }
+  openGameHome(game);
+}
 $<HTMLButtonElement>('homeTilesBtn').addEventListener('click', () => {
   play('button');
   openGameHome('tiles');
@@ -1182,6 +1211,7 @@ $<HTMLButtonElement>('homeLingoBtn').addEventListener('click', () => {
 // 📖 Πώς παίζεται (with 🔊 speech) and 📊 Τα ρεκόρ μου. Invite links and
 // the resume banner still go straight into the game/battle.
 function openGameHome(game: GameId): void {
+  stopSpeaking();
   currentGameHome = game;
   gameHomePanel = 'records';
   showScreen('gameHome', activeScreen === 'gameHome');

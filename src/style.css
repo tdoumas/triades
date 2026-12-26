@@ -5478,3 +5478,23 @@ body.screen-home {
     transition: none;
   }
 }
+
+/* 🚪 Έξοδος: always visible in the topbar outside the home picker,
+   same height as the other topbar buttons (board budgets unchanged). */
+.exit-btn {
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 800;
+  flex: none;
+}
+
+.exit-btn[hidden] {
+  display: none;
+}
+
+@media (max-width: 620px) {
+  .exit-btn {
+    font-size: 14px;
+    padding: 0 8px;
+  }
+}

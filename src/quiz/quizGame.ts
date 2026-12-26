@@ -1,4 +1,5 @@
 import type { SoundEffect } from '../audio';
+import { stopSpeaking } from '../speech';
 import { endCardHtml, quizStars } from '../endCard';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
@@ -166,6 +167,9 @@ export class QuizGame {
 
   hide(): void {
     this.visible = false;
+    // Leaving the quiz ends the solo run: no background timer advancing
+    // questions and re-speaking them on the home/game page.
+    this.abandonSoloRun();
     if (this.profileWatchTimer !== null) {
       window.clearInterval(this.profileWatchTimer);
       this.profileWatchTimer = null;
@@ -482,6 +486,15 @@ export class QuizGame {
       }`;
   }
 
+  /** End any in-progress solo run and silence the narrator. */
+  private abandonSoloRun(): void {
+    this.stopSoloTimer();
+    stopSpeaking();
+    if (this.soloPhase === 'answering' || this.soloPhase === 'reveal') {
+      this.soloPhase = 'setup';
+    }
+  }
+
   private startSolo(): void {
     this.soloPicks = pickQuizQuestions(
       this.soloCategory,
@@ -571,6 +584,7 @@ export class QuizGame {
     const remainingMs = Math.max(0, this.soloDeadline - Date.now());
     this.soloSelected = displayIndex;
     this.soloPhase = 'reveal';
+    stopSpeaking(); // answered: the question narration is done
     if (displayIndex !== null && displayIndex === pick.correctDisplayIndex) {
       this.soloStreak += 1;
       this.soloBestStreak = Math.max(this.soloBestStreak, this.soloStreak);
@@ -596,6 +610,7 @@ export class QuizGame {
   private nextSolo(): void {
     this.stopSoloTimer();
     if (this.soloIndex + 1 >= this.soloPicks.length) {
+      stopSpeaking();
       this.soloPhase = 'done';
       const profileId = this.deps.getProfile()?.id ?? null;
       const best = loadQuizBest(profileId);
@@ -864,6 +879,7 @@ export class QuizGame {
         this.render(true);
         break;
       case 'mode-battle':
+        this.abandonSoloRun();
         this.mode = this.session ? 'battle' : 'menu';
         this.render(true);
         break;
@@ -898,12 +914,12 @@ export class QuizGame {
         this.startSolo();
         break;
       case 'solo-setup':
-        this.stopSoloTimer();
+        this.abandonSoloRun();
         this.soloPhase = 'setup';
         this.render(true);
         break;
       case 'solo-home':
-        this.stopSoloTimer();
+        this.abandonSoloRun();
         this.deps.goHome();
         break;
       case 'solo-next':
@@ -936,6 +952,7 @@ export class QuizGame {
         void this.rematch();
         break;
       case 'close-battle':
+        stopSpeaking();
         this.cleanupSession();
         this.mode = 'menu';
         this.render(true);
@@ -1309,6 +1326,7 @@ export class QuizGame {
     ) {
       return;
     }
+    stopSpeaking();
     this.busy = true;
     try {
       await leaveQuizBattle(session.battleId);

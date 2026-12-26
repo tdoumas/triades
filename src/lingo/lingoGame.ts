@@ -1,4 +1,5 @@
 import type { SoundEffect } from '../audio';
+import { stopSpeaking } from '../speech';
 import { endCardHtml } from '../endCard';
 import type { LingoSummary } from '../gameHome';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
@@ -281,6 +282,17 @@ export class LingoGame {
 
   hide(): void {
     this.visible = false;
+    // Leaving ends the solo word (daily progress stays saved for
+    // resume): the timed variant must not expire — and speak the word —
+    // in the background.
+    this.stopSoloTimer();
+    stopSpeaking();
+    if (this.soloPhase === 'playing') {
+      if (this.soloDaily) this.saveDailyEntry(false, false);
+      this.soloDaily = false;
+      this.soloPhase = 'setup';
+      this.message = '';
+    }
     if (this.profileWatchTimer !== null) {
       window.clearInterval(this.profileWatchTimer);
       this.profileWatchTimer = null;
@@ -1291,12 +1303,15 @@ export class LingoGame {
       }
       case 'solo-setup':
         this.stopSoloTimer();
+        stopSpeaking();
         this.soloDaily = false;
         this.soloPhase = 'setup';
         this.message = '';
         this.render(true);
         break;
       case 'solo-home':
+        this.stopSoloTimer();
+        stopSpeaking();
         this.deps.goHome();
         break;
       case 'speak-word': {
@@ -1323,6 +1338,7 @@ export class LingoGame {
         void this.rematch();
         break;
       case 'close-battle':
+        stopSpeaking();
         this.cleanupSession();
         this.mode = 'menu';
         this.render(true);
@@ -1803,6 +1819,7 @@ export class LingoGame {
     ) {
       return;
     }
+    stopSpeaking();
     this.busy = true;
     try {
       await leaveLingoBattle(session.battleId);

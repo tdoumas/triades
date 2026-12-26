@@ -1,4 +1,5 @@
 import type { SoundEffect } from '../audio';
+import { stopSpeaking } from '../speech';
 import { endCardHtml, spotStars } from '../endCard';
 import { emptySpotBest, mergeSpotBest, type SpotBest } from '../gameHome';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
@@ -114,6 +115,7 @@ export class SpotGame {
   private soloMistakes = 0;
   private soloHintsUsed = 0;
   private soloStartedAt = Date.now();
+  private soloHiddenAt: number | null = null;
   private soloElapsedMs = 0;
   /** End card appears after a beat so the last circle shows. */
   private soloCardVisible = false;
@@ -138,6 +140,11 @@ export class SpotGame {
 
   show(): void {
     this.visible = true;
+    if (this.soloHiddenAt !== null) {
+      // Solo clock was paused while hidden.
+      this.soloStartedAt += Date.now() - this.soloHiddenAt;
+      this.soloHiddenAt = null;
+    }
     this.lastProfileId = this.deps.getProfile()?.id ?? null;
     if (this.profileWatchTimer === null) {
       // The profile may change via the profile modal while we are visible.
@@ -149,6 +156,10 @@ export class SpotGame {
 
   hide(): void {
     this.visible = false;
+    stopSpeaking();
+    if (this.soloHiddenAt === null && this.soloFound.size < SPOT_DIFFERENCES) {
+      this.soloHiddenAt = Date.now();
+    }
     if (this.profileWatchTimer !== null) {
       window.clearInterval(this.profileWatchTimer);
       this.profileWatchTimer = null;

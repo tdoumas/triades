@@ -1,4 +1,5 @@
 import type { SoundEffect } from '../audio';
+import { stopSpeaking } from '../speech';
 import { arrowsStars, endCardHtml } from '../endCard';
 import {
   activeArrowsRef,
@@ -243,6 +244,13 @@ export class ArrowsGame {
 
   hide(): void {
     this.visible = false;
+    stopSpeaking();
+    // Pause the solo clock while hidden.
+    if (this.soloStartedAt !== null) {
+      this.soloElapsedMs = Date.now() - this.soloStartedAt;
+      this.soloStartedAt = null;
+    }
+    this.stopSoloTimer();
     if (this.profileWatchTimer !== null) {
       window.clearInterval(this.profileWatchTimer);
       this.profileWatchTimer = null;
@@ -1052,7 +1060,8 @@ export class ArrowsGame {
 
   private ensureSoloTimer(): void {
     if (this.soloStartedAt !== null) return;
-    this.soloStartedAt = Date.now();
+    // Backdate by already-elapsed time so pause/resume keeps the total.
+    this.soloStartedAt = Date.now() - this.soloElapsedMs;
     this.soloTimer = window.setInterval(() => {
       if (this.soloStartedAt === null) return;
       this.soloElapsedMs = Date.now() - this.soloStartedAt;

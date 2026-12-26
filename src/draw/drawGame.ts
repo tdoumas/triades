@@ -1,4 +1,5 @@
 import type { SoundEffect } from '../audio';
+import { stopSpeaking } from '../speech';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
 import {
   appendDrawStrokes,
@@ -185,6 +186,7 @@ export class DrawGame {
 
   hide(): void {
     this.visible = false;
+    stopSpeaking(); // combo narration never follows you out
     if (this.profileWatchTimer !== null) {
       window.clearInterval(this.profileWatchTimer);
       this.profileWatchTimer = null;
@@ -1222,6 +1224,7 @@ export class DrawGame {
         void this.rematch();
         break;
       case 'close-battle':
+        stopSpeaking();
         this.cleanupSession();
         this.mode = 'menu';
         this.render(true);
@@ -1639,6 +1642,7 @@ export class DrawGame {
     ) {
       return;
     }
+    stopSpeaking();
     this.busy = true;
     try {
       await this.flushPersist();
