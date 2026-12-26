@@ -390,7 +390,6 @@ export class QuizGame {
             : ''
         }
       </div>
-      <div class="quiz-question-emoji" aria-hidden="true">${escapeHtml(pick.question.emoji)}</div>
       <p class="quiz-question-text">${escapeHtml(pick.question.text)}</p>
     </div>`;
   }
@@ -1293,6 +1292,11 @@ export class QuizGame {
       this.busy = false;
       this.render(true);
     }
+  }
+
+  /** Android back button: same leave flow (incl. confirm) as 🚪. */
+  async requestLeaveBattle(): Promise<void> {
+    await this.leaveBattle();
   }
 
   private async leaveBattle(): Promise<void> {

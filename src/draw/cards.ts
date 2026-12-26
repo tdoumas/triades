@@ -11,6 +11,8 @@
  * cards at the end of a list so they get fresh ids.
  */
 
+import { speakGreek } from '../speech';
+
 export type DrawCategory = 'who' | 'what' | 'where';
 
 export type DrawDifficulty = 'easy' | 'medium' | 'hard';
@@ -337,23 +339,9 @@ export function scoreRound(
 
 /** Speak a combo in Greek when speechSynthesis is available. */
 export function speakCombo(combo: DrawCombo): void {
-  try {
-    const synth = window.speechSynthesis;
-    if (!synth) return;
-    const parts = DRAW_CATEGORIES.map(
-      (category) => cardById(combo[category])?.label ?? '',
-    ).filter(Boolean);
-    if (parts.length === 0) return;
-    synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(parts.join(', '));
-    utterance.lang = 'el-GR';
-    utterance.rate = 0.9;
-    const voice = synth
-      .getVoices()
-      .find((candidate) => candidate.lang.toLowerCase().startsWith('el'));
-    if (voice) utterance.voice = voice;
-    synth.speak(utterance);
-  } catch {
-    // Speech is a bonus; never break the game over it.
-  }
+  const parts = DRAW_CATEGORIES.map(
+    (category) => cardById(combo[category])?.label ?? '',
+  ).filter(Boolean);
+  if (parts.length === 0) return;
+  speakGreek(parts.join(', '), 0.92);
 }

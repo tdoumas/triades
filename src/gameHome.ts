@@ -4,6 +4,8 @@
  * they can be unit-tested; main.ts renders them.
  */
 
+import { speakGreek, stopSpeaking } from './speech';
+
 export type GameId = 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo';
 
 export interface HelpLine {
@@ -111,32 +113,10 @@ export const GAMES: Record<GameId, GameInfo> = {
 
 /** Read the help lines aloud in Greek (bonus; never throws). */
 export function speakHelp(game: GameInfo): void {
-  try {
-    const synth = window.speechSynthesis;
-    if (!synth) return;
-    synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(
-      `${game.name}. ${game.help.map((line) => line.text).join(' ')}`,
-    );
-    utterance.lang = 'el-GR';
-    utterance.rate = 0.92;
-    const voice = synth
-      .getVoices()
-      .find((candidate) => candidate.lang.toLowerCase().startsWith('el'));
-    if (voice) utterance.voice = voice;
-    synth.speak(utterance);
-  } catch {
-    // Speech is a bonus; never break the page over it.
-  }
+  speakGreek(`${game.name}. ${game.help.map((line) => line.text).join(' ')}`, 0.95);
 }
 
-export function stopSpeaking(): void {
-  try {
-    window.speechSynthesis?.cancel();
-  } catch {
-    // ignore
-  }
-}
+export { stopSpeaking };
 
 // ---------------------------------------------------------------- records
 

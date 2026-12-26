@@ -45,6 +45,7 @@ import {
   type GameId,
   type RecordRow,
 } from './gameHome';
+import { decideBack, isNavState, navDepth, navState } from './navHistory';
 import './style.css';
 
 const app = document.getElementById('app') as HTMLDivElement;
@@ -993,8 +994,110 @@ function updateNav(): void {
   $<HTMLButtonElement>('battleBtn').hidden = activeScreen !== 'tiles';
 }
 
+// --- Android/browser back button -----------------------------------------
+// History entries mirror the screen hierarchy (home → game page → game)
+// so system back walks up inside the app instead of leaving to the
+// previous page. Only at home does back exit. Dialogs close first;
+// during a battle back runs the same leave flow (with confirm) as 🚪.
+let navDepthCurrent = 0;
+let navSyncMode: 'auto' | 'push' | 'replace' = 'auto';
+
+function syncNavHistory(screen: Screen): void {
+  const depth = navDepth(screen);
+  const mode = navSyncMode;
+  navSyncMode = 'auto';
+  try {
+    if (mode === 'push' || (mode === 'auto' && depth > navDepthCurrent)) {
+      window.history.pushState(navState(screen), '');
+    } else {
+      window.history.replaceState(navState(screen), '');
+    }
+  } catch {
+    // History can throw in odd embeds; navigation still works in-app.
+  }
+  navDepthCurrent = depth;
+}
+
+async function requestLeaveCurrentBattle(): Promise<void> {
+  switch (activeScreen) {
+    case 'tiles':
+      await cloudUi.leaveCurrentBattle();
+      break;
+    case 'spot':
+      await spotGame?.requestLeaveBattle();
+      break;
+    case 'draw':
+      await drawGame?.requestLeaveBattle();
+      break;
+    case 'arrows':
+      await arrowsGame?.requestLeaveBattle();
+      break;
+    case 'quiz':
+      await quizGame?.requestLeaveBattle();
+      break;
+    case 'lingo':
+      await lingoGame?.requestLeaveBattle();
+      break;
+    default:
+      break;
+  }
+}
+
+window.addEventListener('popstate', (event) => {
+  const popped = isNavState(event.state) ? event.state : null;
+  // Forward button into a deeper entry we created: go there.
+  if (popped && popped.depth > navDepthCurrent && !battleLocked()) {
+    navSyncMode = 'replace';
+    if (popped.screen === 'gameHome') openGameHome(currentGameHome);
+    else showScreen(popped.screen, true);
+    return;
+  }
+  const dialogOpen = !overlayEl.hidden || (cloudUi?.closeModalIfOpen() ?? false);
+  const action = decideBack({
+    screen: activeScreen,
+    dialogOpen,
+    battleActive: battleLocked(),
+  });
+  if (action === 'close-dialog') {
+    hideDialog();
+    // The back press consumed an entry; restore it so the next back
+    // still walks up the hierarchy instead of exiting.
+    try {
+      window.history.pushState(navState(activeScreen), '');
+    } catch { /* ignore */ }
+    return;
+  }
+  if (action === 'leave-battle') {
+    const game = activeScreen as GameId;
+    try {
+      window.history.pushState(navState(activeScreen), '');
+    } catch { /* ignore */ }
+    void requestLeaveCurrentBattle().then(() => {
+      if (!battleLocked()) {
+        navSyncMode = 'replace';
+        openGameHome(game);
+      }
+    });
+    return;
+  }
+  if (action === 'go-parent') {
+    // If the popped entry is shallower than the parent screen (invite
+    // link landed straight in a game), push the parent so home stays
+    // underneath it in the stack.
+    const parentDepth = navDepthCurrent - 1;
+    navSyncMode = popped && popped.depth < parentDepth ? 'push' : 'replace';
+    if (activeScreen === 'gameHome') showScreen('home', true);
+    else openGameHome(activeScreen as GameId);
+    return;
+  }
+  // Home: keep unwinding our own entries until the browser leaves to
+  // the previous page (or closes the installed PWA).
+  if (popped) window.history.back();
+});
+
 function showScreen(screen: Screen, force = false): void {
   if (screen === activeScreen && !force) {
+    navSyncMode = 'auto';
     updateNav();
     return;
   }
@@ -1040,6 +1143,7 @@ function showScreen(screen: Screen, force = false): void {
   if (screen === 'home') renderHomeResume();
   if (screen === 'gameHome') renderGameHome();
   else stopSpeaking();
+  syncNavHistory(screen);
   updateNav();
 }
 
@@ -1464,6 +1568,14 @@ function renderHomeResume(): void {
   });
 }
 
+try {
+  window.history.replaceState(navState('home'), '');
+  // Guard entry above home so back at home (e.g. with a dialog open)
+  // reaches our handler instead of leaving immediately; the handler
+  // re-pushes it for dialogs and unwinds past it to exit otherwise.
+  window.history.pushState(navState('home'), '');
+} catch { /* ignore */ }
+navDepthCurrent = 0;
 showScreen(inviteScreen ?? 'home', true);
 if (spotParam) spotGame.handlePendingCode(normalizeCode(spotParam));
 if (drawParam) drawGame.handlePendingCode(normalizeCode(drawParam));

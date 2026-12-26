@@ -12,17 +12,17 @@ import {
 } from './questions';
 
 describe('quiz question bank integrity', () => {
-  it('has at least 10 questions per category and difficulty', () => {
+  it('has 30 kids and 18 family/hard questions per category', () => {
     for (const category of QUIZ_CATEGORIES) {
       if (category.id === 'all') continue;
       for (const difficulty of QUIZ_DIFFICULTIES) {
         expect(
           quizPool(category.id, difficulty.id).length,
           `${category.id}/${difficulty.id}`,
-        ).toBeGreaterThanOrEqual(10);
+        ).toBe(difficulty.id === 'kids' ? 30 : 18);
       }
     }
-    expect(QUIZ_QUESTIONS.length).toBeGreaterThanOrEqual(210);
+    expect(QUIZ_QUESTIONS.length).toBe(462);
   });
 
   it('has unique ids in category-difficulty-nn form', () => {

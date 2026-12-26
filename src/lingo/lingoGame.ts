@@ -1788,6 +1788,11 @@ export class LingoGame {
     }
   }
 
+  /** Android back button: same leave flow (incl. confirm) as 🚪. */
+  async requestLeaveBattle(): Promise<void> {
+    await this.leaveBattle();
+  }
+
   private async leaveBattle(): Promise<void> {
     const session = this.session;
     if (!session || this.busy) return;

@@ -1,11 +1,12 @@
 import { mulberry32, shuffleInPlace } from '../game/rng';
+import { speakGreek } from '../speech';
 import { BANK_ANIMALS_GEO } from './bank-animals-geo';
 import { BANK_HISTORY_FOOD_STORIES } from './bank-history-food-stories';
 import { BANK_SPORT_SCIENCE } from './bank-sport-science';
 
 /**
  * «❓ Κουίζ» question bank: original Greek questions, 4 options each,
- * exactly one correct. Picture-first for kids (emoji + 🔊 read-aloud).
+ * exactly one correct. Kids get 🔊 read-aloud (no picture hint).
  *
  * IMPORTANT: question ids are `${category}-${difficulty}-${nn}` by bank
  * order, and the SQL migration mirrors the per-category/difficulty
@@ -181,27 +182,11 @@ const OPTION_LETTERS = ['Α', 'Β', 'Γ', 'Δ'];
 
 /** 🔊 Reads the question and its (display-ordered) options aloud. */
 export function speakQuestion(pick: QuizPick): void {
-  try {
-    const synth = window.speechSynthesis;
-    if (!synth) return;
-    const options = pick.optionOrder
-      .map(
-        (optionIndex, displayIndex) =>
-          `${OPTION_LETTERS[displayIndex]}. ${pick.question.options[optionIndex] ?? ''}`,
-      )
-      .join('. ');
-    synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(
-      `${pick.question.text} ${options}`,
-    );
-    utterance.lang = 'el-GR';
-    utterance.rate = 0.92;
-    const voice = synth
-      .getVoices()
-      .find((candidate) => candidate.lang.toLowerCase().startsWith('el'));
-    if (voice) utterance.voice = voice;
-    synth.speak(utterance);
-  } catch {
-    // Speech is a bonus; never break the game over it.
-  }
+  const options = pick.optionOrder
+    .map(
+      (optionIndex, displayIndex) =>
+        `${OPTION_LETTERS[displayIndex]}. ${pick.question.options[optionIndex] ?? ''}`,
+    )
+    .join('. ');
+  speakGreek(`${pick.question.text} ${options}`, 0.95);
 }

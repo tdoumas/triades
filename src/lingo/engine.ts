@@ -6,6 +6,7 @@
  */
 
 import { lingoStars } from '../endCard';
+import { speakGreek } from '../speech';
 
 export type LetterState = 'green' | 'yellow' | 'gray';
 
@@ -348,21 +349,7 @@ export function migrateLingoStatsEntry(
 
 /** Speak a word aloud in Greek (kids end-of-game 🔊). */
 export function speakLingoWord(word: string): void {
-  try {
-    const synth = window.speechSynthesis;
-    if (!synth) return;
-    synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(word.toLowerCase());
-    utterance.lang = 'el-GR';
-    utterance.rate = 0.85;
-    const voice = synth
-      .getVoices()
-      .find((candidate) => candidate.lang.toLowerCase().startsWith('el'));
-    if (voice) utterance.voice = voice;
-    synth.speak(utterance);
-  } catch {
-    // Speech is a nicety; never break the game over it.
-  }
+  speakGreek(word.toLowerCase(), 0.85);
 }
 
 // --- Kids hint (💡) ------------------------------------------------------

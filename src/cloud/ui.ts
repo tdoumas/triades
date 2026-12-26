@@ -321,6 +321,13 @@ export class CloudUi {
     return !this.overlay.hidden;
   }
 
+  /** Android back button: close the cloud modal if one is open. */
+  closeModalIfOpen(): boolean {
+    if (!this.modalOpen) return false;
+    this.closeModal();
+    return true;
+  }
+
   private q<T extends HTMLElement>(selector: string): T | null {
     return this.bodyEl.querySelector<T>(selector);
   }

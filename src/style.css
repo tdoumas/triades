@@ -4010,11 +4010,6 @@ body.spot-mode .cloudbar {
   opacity: 0.9;
 }
 
-.quiz-question-emoji {
-  font-size: clamp(44px, 13vw, 68px);
-  line-height: 1.15;
-}
-
 .quiz-question-text {
   font-size: clamp(20px, 5.6vw, 27px);
   font-weight: 900;
