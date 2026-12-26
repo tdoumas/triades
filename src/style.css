@@ -5031,3 +5031,237 @@ body.spot-mode .cloudbar {
     padding: 2px 8px;
   }
 }
+
+/* --- Home hub redesign + shared chrome polish ---------------------------
+   2-column grid of rich game cards (3 rows), resume prompt, animated
+   backdrop on home only. Scoped to home/topbar so in-game board sizing
+   rules are untouched. */
+body.screen-home {
+  background:
+    radial-gradient(420px 300px at 12% -4%, rgba(255, 209, 102, 0.35), transparent 70%),
+    radial-gradient(460px 340px at 96% 12%, rgba(116, 192, 252, 0.32), transparent 70%),
+    radial-gradient(520px 420px at 50% 112%, rgba(105, 219, 124, 0.30), transparent 70%),
+    var(--bg, #173d2c);
+  background-size: 140% 140%;
+  animation: home-bg-drift 18s ease-in-out infinite alternate;
+}
+
+@keyframes home-bg-drift {
+  from { background-position: 0% 0%; }
+  to { background-position: 100% 60%; }
+}
+
+.home-screen {
+  gap: 10px;
+  padding: 4px 2px 2px;
+}
+
+.home-resume {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-resume[hidden] {
+  display: none;
+}
+
+.home-resume-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fff3bf, #ffe8cc);
+  color: #5c3d05;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.home-resume-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.home-resume-btn {
+  border: 0;
+  border-radius: 12px;
+  padding: 9px 12px;
+  font: inherit;
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.65);
+  color: inherit;
+  cursor: pointer;
+  box-shadow: 0 2px 0 rgba(92, 61, 5, 0.35);
+}
+
+.home-resume-btn.primary {
+  background: linear-gradient(180deg, #51cf66, #2f9e44);
+  color: #fff;
+  box-shadow: 0 3px 0 #1e6b30;
+}
+
+.home-resume-btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.home-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.home-card {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  min-height: 0;
+  gap: 3px;
+  padding: 12px 8px 10px;
+  border: 0;
+  border-radius: 24px;
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.28),
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -6px 0 rgba(0, 0, 0, 0.14);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.home-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.5) 0 34px, transparent 36px),
+    radial-gradient(circle at 88% 88%, rgba(255, 255, 255, 0.28) 0 44px, transparent 46px),
+    radial-gradient(circle at 78% 16%, rgba(255, 255, 255, 0.22) 0 16px, transparent 18px);
+  pointer-events: none;
+}
+
+.home-card:active {
+  transform: translateY(3px) scale(0.985);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.28),
+    inset 0 2px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.14);
+}
+
+.home-card-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.home-card-art {
+  font-size: clamp(34px, 10vw, 52px);
+  line-height: 1.15;
+  filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.25));
+}
+
+.home-card-name {
+  font-size: clamp(17px, 5vw, 23px);
+  font-weight: 900;
+  line-height: 1.12;
+  text-align: center;
+}
+
+.home-card-sub {
+  font-size: clamp(12px, 3.6vw, 15px);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  opacity: 0.82;
+}
+
+.home-card-tiles {
+  background: linear-gradient(155deg, #2f9e6e, #1b6b4a 58%, #0f4d33);
+  color: #fff;
+}
+
+.home-card-spot {
+  background: linear-gradient(180deg, #74c0fc 0 52%, #69db7c 52% 100%);
+  color: #10331f;
+}
+
+.home-card-draw {
+  background: linear-gradient(155deg, #ffd8a8, #ffa8c5 55%, #b197fc);
+  color: #4a2140;
+}
+
+.home-card-arrows {
+  background: linear-gradient(155deg, #f7efdd, #f0dfba 60%, #e3c98f);
+  color: #5b4632;
+}
+
+.home-card-quiz {
+  background: linear-gradient(155deg, #ffe3ec, #ffc9d6 50%, #d0bfff);
+  color: #571c3a;
+}
+
+.home-card-lingo {
+  background: linear-gradient(155deg, #b2f2bb, #fff3bf 55%, #a5d8ff);
+  color: #14402a;
+}
+
+/* Top bar: a little more depth, same height (board budgets unchanged). */
+.topbar {
+  padding: 2px 2px 4px;
+}
+
+.topbar .icon-btn,
+.topbar .top-chip {
+  border-radius: 13px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.topbar .icon-btn:active,
+.topbar .top-chip:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.28);
+}
+
+@media (min-width: 720px) {
+  .home-screen {
+    flex-direction: column;
+  }
+
+  .home-grid {
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(2, 1fr);
+    gap: 16px;
+  }
+
+  .home-card-art {
+    font-size: 64px;
+  }
+
+  .home-card-name {
+    font-size: 27px;
+  }
+
+  .home-card-sub {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.screen-home {
+    animation: none;
+  }
+
+  .home-card {
+    transition: none;
+  }
+}

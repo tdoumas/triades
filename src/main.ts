@@ -17,19 +17,19 @@ import {
 import { THEMES, getTheme, type ThemeId } from './themes';
 import { loadProgress, saveProgress, type Progress } from './storage';
 import { setMusicTheme, sounds, startMusic, stopMusic, vibrate, type SoundEffect } from './audio';
-import { activeBattleRef, pendingBattleCode, setPendingBattleCode } from './cloud/auth';
+import { activeBattleRef, pendingBattleCode, setActiveBattleRef, setPendingBattleCode } from './cloud/auth';
 import { normalizeCode } from './cloud/helpers';
 import { CloudUi, type BattleBarState, type BattleSnapshot } from './cloud/ui';
 import type { Battle } from './cloud/types';
-import { activeSpotRef, pendingSpotCode, setPendingSpotCode } from './cloud/spotBattle';
+import { activeSpotRef, pendingSpotCode, setActiveSpotRef, setPendingSpotCode } from './cloud/spotBattle';
 import { SpotGame, bindSpotJoinForm } from './spot/spotGame';
-import { activeDrawRef, pendingDrawCode, setPendingDrawCode } from './cloud/drawBattle';
+import { activeDrawRef, pendingDrawCode, setActiveDrawRef, setPendingDrawCode } from './cloud/drawBattle';
 import { DrawGame, bindDrawJoinForm } from './draw/drawGame';
-import { activeArrowsRef, pendingArrowsCode, setPendingArrowsCode } from './cloud/arrowsBattle';
+import { activeArrowsRef, pendingArrowsCode, setActiveArrowsRef, setPendingArrowsCode } from './cloud/arrowsBattle';
 import { ArrowsGame, bindArrowsJoinForm } from './arrows/arrowsGame';
-import { activeQuizRef, pendingQuizCode, setPendingQuizCode } from './cloud/quizBattle';
+import { activeQuizRef, pendingQuizCode, setActiveQuizRef, setPendingQuizCode } from './cloud/quizBattle';
 import { QuizGame, bindQuizJoinForm } from './quiz/quizGame';
-import { activeLingoRef, pendingLingoCode, setPendingLingoCode } from './cloud/lingoBattle';
+import { activeLingoRef, pendingLingoCode, setActiveLingoRef, setPendingLingoCode } from './cloud/lingoBattle';
 import { LingoGame, bindLingoJoinForm } from './lingo/lingoGame';
 import { endCardHtml, tilesStars, type EndCardOptions } from './endCard';
 import './style.css';
@@ -51,36 +51,45 @@ app.innerHTML = `
     </header>
 
     <section id="homeScreen" class="home-screen" aria-label="Επιλογή παιχνιδιού">
+      <div id="homeResume" class="home-resume" hidden></div>
+      <div class="home-grid">
       <button id="homeTilesBtn" class="home-card home-card-tiles" type="button">
+        <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
         <span class="home-card-art" aria-hidden="true">🧩🍓🦊</span>
         <span class="home-card-name">Τριάδες</span>
-        <span class="home-card-sub" aria-hidden="true">🍎🍎🍎</span>
+        <span class="home-card-sub">Μάζεψε τρία ίδια πλακίδια</span>
       </button>
       <button id="homeSpotBtn" class="home-card home-card-spot" type="button">
+        <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
         <span class="home-card-art" aria-hidden="true">🔍🌻🦋</span>
         <span class="home-card-name">Βρες τη Διαφορά</span>
-        <span class="home-card-sub" aria-hidden="true">🐢 ⭐ 🐢</span>
+        <span class="home-card-sub">Βρες τις 5 διαφορές</span>
       </button>
       <button id="homeDrawBtn" class="home-card home-card-draw" type="button">
+        <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
         <span class="home-card-art" aria-hidden="true">🎨🦁🏖️</span>
         <span class="home-card-name">Σκίτσο-Μάντεψε</span>
-        <span class="home-card-sub" aria-hidden="true">👀 📍 🎬</span>
+        <span class="home-card-sub">Ζωγράφισε και μάντεψε</span>
       </button>
       <button id="homeArrowsBtn" class="home-card home-card-arrows" type="button">
-        <span class="home-card-art" aria-hidden="true">🏹⬆️➡️</span>
+        <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
+        <span class="home-card-art" aria-hidden="true">🏹🦋🏆</span>
         <span class="home-card-name">Βέλη</span>
-        <span class="home-card-sub" aria-hidden="true">⬅️ ❤️ ⬇️</span>
+        <span class="home-card-sub">Διώξε όλα τα βέλη</span>
       </button>
       <button id="homeQuizBtn" class="home-card home-card-quiz" type="button">
+        <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
         <span class="home-card-art" aria-hidden="true">❓🦁🌍</span>
         <span class="home-card-name">Κουίζ</span>
-        <span class="home-card-sub" aria-hidden="true">⭐ ⚽ 🔬</span>
+        <span class="home-card-sub">Απάντησε γρήγορα και σωστά</span>
       </button>
       <button id="homeLingoBtn" class="home-card home-card-lingo" type="button">
+        <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
         <span class="home-card-art" aria-hidden="true">🔤🟩🟨</span>
         <span class="home-card-name">Lingo</span>
-        <span class="home-card-sub" aria-hidden="true">Λ Ε Ξ Η</span>
+        <span class="home-card-sub">Μάντεψε τη λέξη</span>
       </button>
+      </div>
     </section>
 
     <div id="battleBar" class="battle-bar" hidden aria-live="polite">
@@ -1008,6 +1017,7 @@ function showScreen(screen: Screen, force = false): void {
   else quizGame?.hide();
   if (screen === 'lingo') lingoGame?.show();
   else lingoGame?.hide();
+  if (screen === 'home') renderHomeResume();
   updateNav();
 }
 
@@ -1117,6 +1127,7 @@ const cloudUi = new CloudUi({
   setBattleBar,
   exitBattle,
   getBattleSnapshot: () => (battleMode ? battleSnapshot() : null),
+  shouldAutoResumeBattle: () => Boolean(battleParam),
 });
 void cloudUi.init();
 $<HTMLButtonElement>('leaveBattleBarBtn').addEventListener('click', () => {
@@ -1178,23 +1189,111 @@ lingoGame = new LingoGame($('lingoGame'), {
 });
 bindLingoJoinForm($('lingoGame'), lingoGame);
 
-// Landing screen: an invite link, a pending code or an active battle goes
-// straight to its game (cloud init resumes/joins it); otherwise home.
-const initialScreen: Screen =
-  battleParam || pendingBattleCode() || activeBattleRef()
-    ? 'tiles'
-    : spotParam || pendingSpotCode() || activeSpotRef()
-      ? 'spot'
-      : drawParam || pendingDrawCode() || activeDrawRef()
-        ? 'draw'
-        : arrowsParam || pendingArrowsCode() || activeArrowsRef()
-          ? 'arrows'
-          : quizParam || pendingQuizCode() || activeQuizRef()
-            ? 'quiz'
-            : lingoParam || pendingLingoCode() || activeLingoRef()
-              ? 'lingo'
-              : 'home';
-showScreen(initialScreen, true);
+// Landing screen: always the home game-picker, except when an invite
+// link was opened in this load (goes straight to its game). A pending
+// code or active battle from an earlier session only shows a resume
+// prompt on home — it must not hijack the launch screen.
+const inviteScreen: Screen | null = battleParam
+  ? 'tiles'
+  : spotParam
+    ? 'spot'
+    : drawParam
+      ? 'draw'
+      : arrowsParam
+        ? 'arrows'
+        : quizParam
+          ? 'quiz'
+          : lingoParam
+            ? 'lingo'
+            : null;
+
+interface ResumeEntry {
+  screen: Screen;
+  label: string;
+  code: string;
+  clear: () => void;
+  join: () => void;
+}
+
+function resumeEntries(): ResumeEntry[] {
+  const entries: ResumeEntry[] = [];
+  const add = (
+    screen: Screen,
+    label: string,
+    active: { code: string } | null,
+    pending: string | null,
+    invited: boolean,
+    clear: () => void,
+    joinPending: (code: string) => void,
+  ): void => {
+    if (invited || (!active && !pending)) return;
+    entries.push({
+      screen,
+      label,
+      code: active?.code ?? pending ?? '',
+      clear,
+      join: () => {
+        showScreen(screen);
+        if (pending && !active) joinPending(pending);
+      },
+    });
+  };
+  add('tiles', '🧩 Τριάδες', activeBattleRef(), pendingBattleCode(), Boolean(battleParam),
+    () => { setActiveBattleRef(null); setPendingBattleCode(null); },
+    () => cloudUi.openBattle());
+  // Tiles resume opens the battle menu (with its resume button) too.
+  const tilesEntry = entries.find((entry) => entry.screen === 'tiles');
+  if (tilesEntry) {
+    const join = tilesEntry.join;
+    tilesEntry.join = () => { join(); cloudUi.openBattle(); };
+  }
+  add('spot', '🔍 Βρες τη Διαφορά', activeSpotRef(), pendingSpotCode(), Boolean(spotParam),
+    () => { setActiveSpotRef(null); setPendingSpotCode(null); },
+    (code) => spotGame?.handlePendingCode(code));
+  add('draw', '🎨 Σκίτσο-Μάντεψε', activeDrawRef(), pendingDrawCode(), Boolean(drawParam),
+    () => { setActiveDrawRef(null); setPendingDrawCode(null); },
+    (code) => drawGame?.handlePendingCode(code));
+  add('arrows', '🏹 Βέλη', activeArrowsRef(), pendingArrowsCode(), Boolean(arrowsParam),
+    () => { setActiveArrowsRef(null); setPendingArrowsCode(null); },
+    (code) => arrowsGame?.handlePendingCode(code));
+  add('quiz', '❓ Κουίζ', activeQuizRef(), pendingQuizCode(), Boolean(quizParam),
+    () => { setActiveQuizRef(null); setPendingQuizCode(null); },
+    (code) => quizGame?.handlePendingCode(code));
+  add('lingo', '🔤 Lingo', activeLingoRef(), pendingLingoCode(), Boolean(lingoParam),
+    () => { setActiveLingoRef(null); setPendingLingoCode(null); },
+    (code) => lingoGame?.handlePendingCode(code));
+  return entries;
+}
+
+function renderHomeResume(): void {
+  const box = $('homeResume');
+  const entries = resumeEntries();
+  box.hidden = entries.length === 0;
+  box.innerHTML = entries
+    .map(
+      (entry, index) => `<div class="home-resume-row">
+        <span class="home-resume-text">⚔️ Έχεις μάχη στο ${entry.label}${entry.code ? ` · ${entry.code}` : ''}</span>
+        <button type="button" class="home-resume-btn primary" data-resume-join="${index}">▶️ Συνέχεια</button>
+        <button type="button" class="home-resume-btn" data-resume-dismiss="${index}" aria-label="Απόρριψη μάχης ${entry.label}">✕</button>
+      </div>`,
+    )
+    .join('');
+  box.querySelectorAll<HTMLButtonElement>('[data-resume-join]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      play('button');
+      entries[Number(btn.dataset.resumeJoin)]?.join();
+    });
+  });
+  box.querySelectorAll<HTMLButtonElement>('[data-resume-dismiss]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      play('button');
+      entries[Number(btn.dataset.resumeDismiss)]?.clear();
+      renderHomeResume();
+    });
+  });
+}
+
+showScreen(inviteScreen ?? 'home', true);
 if (spotParam) spotGame.handlePendingCode(normalizeCode(spotParam));
 if (drawParam) drawGame.handlePendingCode(normalizeCode(drawParam));
 if (arrowsParam) arrowsGame.handlePendingCode(normalizeCode(arrowsParam));

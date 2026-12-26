@@ -104,6 +104,11 @@ export interface CloudUiDeps {
   /** Restores the solo game after leaving/finishing a battle. */
   exitBattle(): void;
   getBattleSnapshot(): BattleSnapshot | null;
+  /**
+   * Whether init may auto-join/resume a battle (invite link opened this
+   * load). Otherwise the app lands on home and offers a resume prompt.
+   */
+  shouldAutoResumeBattle?: () => boolean;
 }
 
 const ROLE_LABEL: Record<Profile['role'], string> = {
@@ -222,16 +227,16 @@ export class CloudUi {
     const pending = pendingBattleCode();
     if (this.profile) {
       void this.backgroundSync();
-      if (pending) {
+      if (pending && this.deps.shouldAutoResumeBattle?.()) {
         this.openBattle();
         void this.joinPendingBattle(pending);
         return;
       }
       const active = activeBattleRef();
-      if (active && active.profileId === this.profile.id) {
+      if (active && active.profileId === this.profile.id && this.deps.shouldAutoResumeBattle?.()) {
         void this.resumeActiveBattle(active.battleId);
       }
-    } else if (pending) {
+    } else if (pending && this.deps.shouldAutoResumeBattle?.()) {
       this.deps.toast('Συνδέσου με το προφίλ σου για να μπεις στη μάχη.');
       this.openProfile();
     }
