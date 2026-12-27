@@ -1,7 +1,13 @@
 import type { SoundEffect } from '../audio';
 import { stopSpeaking } from '../speech';
 import { endCardHtml, spotStars } from '../endCard';
-import { emptySpotBest, mergeSpotBest, type SpotBest } from '../gameHome';
+import {
+  emptySpotBest,
+  emptySpotBests,
+  mergeSpotBest,
+  type SpotBest,
+  type SpotBests,
+} from '../gameHome';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import {
@@ -23,12 +29,23 @@ import {
 } from '../cloud/spotBattle';
 import type { Profile, SpotBattleState, SpotPlayer } from '../cloud/types';
 import {
-  SPOT_DIFFERENCES,
+  SPOT_DIFFICULTIES,
   createSpotScene,
   hitDifference,
+  isSpotDifficulty,
   rankSpotPlayers,
+  spotDifficultyConfig,
+  spotDifficultyForCount,
+  type SpotDifficulty,
   type SpotScene,
 } from './scene';
+import {
+  IDENTITY_VIEW,
+  panBy,
+  screenToBoard,
+  zoomAt,
+  type CanvasView,
+} from '../draw/zoom';
 
 export interface SpotGameDeps {
   getProfile(): Profile | null;
@@ -42,7 +59,7 @@ export interface SpotGameDeps {
   goHome(): void;
 }
 
-type SpotMode = 'solo' | 'menu' | 'battle';
+type SpotMode = 'setup' | 'solo' | 'menu' | 'battle';
 
 interface SpotSession {
   battleId: string;
@@ -64,26 +81,65 @@ const SLOT_COLORS = ['#2f9e6e', '#e8590c', '#1971c2', '#a61e4d'];
 const WRONG_LOCK_BATTLE_MS = 2000;
 const WRONG_LOCK_SOLO_MS = 800;
 const BEST_KEY = 'triades-spot-best-v1';
+const DIFFICULTY_KEY = 'triades-spot-difficulty-v1';
+const SPOT_MAX_ZOOM = 3;
 
-/** Solo bests per profile on this device (guest included). */
-export function loadSpotBest(profileId: string | null): SpotBest {
+function loadStoredDifficulty(): SpotDifficulty {
   try {
-    const raw = localStorage.getItem(BEST_KEY);
-    if (!raw) return emptySpotBest();
-    const all = JSON.parse(raw) as Record<string, Partial<SpotBest>>;
-    const entry = all[profileId ?? 'guest'];
-    if (!entry) return emptySpotBest();
-    return { ...emptySpotBest(), ...entry };
+    const raw = localStorage.getItem(DIFFICULTY_KEY);
+    return isSpotDifficulty(raw) ? raw : 'kids';
   } catch {
-    return emptySpotBest();
+    return 'kids';
   }
 }
 
-function saveSpotBest(profileId: string | null, best: SpotBest): void {
+function storeDifficulty(difficulty: SpotDifficulty): void {
+  try {
+    localStorage.setItem(DIFFICULTY_KEY, difficulty);
+  } catch {
+    // Storage unavailable; difficulty still applies this session.
+  }
+}
+
+/** Solo bests per profile + difficulty on this device (guest included).
+ * The original flat shape is migrated as the kids difficulty. */
+function readAllSpotBests(): Record<string, Partial<SpotBests> & Partial<SpotBest>> {
   try {
     const raw = localStorage.getItem(BEST_KEY);
-    const all = raw ? (JSON.parse(raw) as Record<string, SpotBest>) : {};
-    all[profileId ?? 'guest'] = best;
+    return raw ? (JSON.parse(raw) as Record<string, Partial<SpotBests> & Partial<SpotBest>>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function loadSpotBests(profileId: string | null): SpotBests {
+  const entry = readAllSpotBests()[profileId ?? 'guest'];
+  const bests = emptySpotBests();
+  if (!entry) return bests;
+  if (entry.kids || entry.family || entry.hard) {
+    for (const difficulty of ['kids', 'family', 'hard'] as const) {
+      if (entry[difficulty]) bests[difficulty] = { ...emptySpotBest(), ...entry[difficulty] };
+    }
+  } else if (entry.rounds !== undefined) {
+    // Pre-difficulty flat record: it was all 5-difference rounds.
+    bests.kids = { ...emptySpotBest(), ...entry };
+  }
+  return bests;
+}
+
+export function loadSpotBest(
+  profileId: string | null,
+  difficulty: SpotDifficulty = 'kids',
+): SpotBest {
+  return loadSpotBests(profileId)[difficulty];
+}
+
+function saveSpotBest(profileId: string | null, difficulty: SpotDifficulty, best: SpotBest): void {
+  try {
+    const all = readAllSpotBests() as Record<string, SpotBests>;
+    const bests = loadSpotBests(profileId);
+    bests[difficulty] = best;
+    all[profileId ?? 'guest'] = bests;
     localStorage.setItem(BEST_KEY, JSON.stringify(all));
   } catch {
     // Storage unavailable; solo still works for this session.
@@ -102,16 +158,48 @@ export class SpotGame {
   private lastProfileId: string | null = null;
 
   // Solo state
+  private soloDifficulty: SpotDifficulty = loadStoredDifficulty();
+  private battleDifficulty: SpotDifficulty = this.soloDifficulty;
+  private soloStarted = false;
   private soloRound = 1;
   private soloSeed = Math.floor(Math.random() * 2147483647);
-  private soloScene: SpotScene = createSpotScene(this.soloSeed, this.soloRound);
+  private soloScene: SpotScene = createSpotScene(
+    this.soloSeed,
+    this.soloRound,
+    this.soloDifficulty,
+  );
   private soloFound = new Set<number>();
   private soloScore = 0;
   private soloLockUntil = 0;
   private soloHintIndex: number | null = null;
   private soloHintTimer: number | null = null;
-  private shakePanel: 'A' | 'B' | null = null;
-  private shakeTimer: number | null = null;
+  private wrongMark: { panel: 'A' | 'B'; x: number; y: number } | null = null;
+  private wrongTimer: number | null = null;
+  /** Most recently found difference, for the one-shot ring pop. */
+  private lastFound: { index: number; at: number } | null = null;
+
+  // Synced pinch-zoom/pan for both panels (fractions, see draw/zoom).
+  private view: CanvasView = { ...IDENTITY_VIEW };
+  private pointers = new Map<number, { x: number; y: number; panel: HTMLElement }>();
+  private gesture: {
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastY: number;
+    startAt: number;
+    dragged: boolean;
+    pinchDist: number;
+    pinchMidX: number;
+    pinchMidY: number;
+  } | null = null;
+  private pendingMiss: {
+    panel: 'A' | 'B';
+    x: number;
+    y: number;
+    clientX: number;
+    clientY: number;
+    timer: number;
+  } | null = null;
   private soloMistakes = 0;
   private soloHintsUsed = 0;
   private soloStartedAt = Date.now();
@@ -130,12 +218,26 @@ export class SpotGame {
     private readonly deps: SpotGameDeps,
   ) {
     this.root.addEventListener('click', (event) => this.onClick(event));
+    this.root.addEventListener('pointerdown', (event) => this.onPointerDown(event));
+    this.root.addEventListener('pointermove', (event) => this.onPointerMove(event));
+    this.root.addEventListener('pointerup', (event) => this.onPointerUp(event));
+    this.root.addEventListener('pointercancel', (event) => this.onPointerCancel(event));
+    this.root.addEventListener(
+      'wheel',
+      (event) => this.onWheel(event),
+      { passive: false },
+    );
     this.render();
   }
 
   get battleActive(): boolean {
     const status = this.session?.state?.battle.status;
     return status === 'countdown' || status === 'playing';
+  }
+
+  /** Actual gameplay (not setup/menu/lobby/result): music gate. */
+  get isPlaying(): boolean {
+    return this.mode === 'solo' || this.battleActive;
   }
 
   show(): void {
@@ -148,7 +250,7 @@ export class SpotGame {
     this.lastProfileId = this.deps.getProfile()?.id ?? null;
     if (this.profileWatchTimer === null) {
       // The profile may change via the profile modal while we are visible.
-      this.profileWatchTimer = window.setInterval(() => this.watchProfile(), 1000);
+      this.profileWatchTimer = window.setInterval(() => this.tick(), 500);
     }
     void this.maybeAutoJoin();
     this.render();
@@ -157,7 +259,13 @@ export class SpotGame {
   hide(): void {
     this.visible = false;
     stopSpeaking();
-    if (this.soloHiddenAt === null && this.soloFound.size < SPOT_DIFFERENCES) {
+    this.clearPendingMiss();
+    this.pointers.clear();
+    this.gesture = null;
+    if (
+      this.soloHiddenAt === null &&
+      this.soloFound.size < this.soloScene.differenceCount
+    ) {
       this.soloHiddenAt = Date.now();
     }
     if (this.profileWatchTimer !== null) {
@@ -167,13 +275,14 @@ export class SpotGame {
   }
 
   /** A ?spot=CODE link was opened: remember it and try to join. */
-  /** From the game home page: straight into solo play. */
+  /** From the game home page: difficulty setup, then solo play. */
   openSolo(): void {
     if (this.battleActive) {
       this.deps.toast('⚔️ Τελείωσε πρώτα τη μάχη!');
       return;
     }
-    this.mode = 'solo';
+    this.mode = 'setup';
+    this.resetZoom();
     this.render();
   }
 
@@ -188,6 +297,23 @@ export class SpotGame {
     this.mode = 'menu';
     void this.maybeAutoJoin();
     this.render();
+  }
+
+  private tick(): void {
+    this.watchProfile();
+    if (this.mode === 'solo') {
+      const el = this.root.querySelector('[data-spot-timer]');
+      if (el) el.textContent = `⏱️ ${this.soloTimeText()}`;
+    }
+  }
+
+  private soloTimeText(): string {
+    const elapsed =
+      this.soloFound.size >= this.soloScene.differenceCount
+        ? this.soloElapsedMs
+        : Date.now() - this.soloStartedAt;
+    const totalSeconds = Math.max(0, Math.floor(elapsed / 1000));
+    return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
   }
 
   private watchProfile(): void {
@@ -221,12 +347,14 @@ export class SpotGame {
   private render(): void {
     const profile = this.deps.getProfile();
     let body = '';
-    if (this.mode === 'solo') body = this.soloHtml();
+    if (this.mode === 'setup') body = this.setupHtml();
+    else if (this.mode === 'solo') body = this.soloHtml();
     else if (this.mode === 'menu') body = this.menuHtml(profile);
     else body = this.battleHtml(profile);
     // Menu/lobby/result may scroll; during play everything is fixed-height
     // and the panels flex to fill the rest, so no scrolling mid-game.
     const scrollable =
+      this.mode === 'setup' ||
       this.mode === 'menu' ||
       (this.mode === 'battle' &&
         this.session?.state?.battle.status !== 'countdown' &&
@@ -235,11 +363,48 @@ export class SpotGame {
     this.root.innerHTML = body;
   }
 
-  private starsHtml(found: number): string {
-    const stars = Array.from({ length: SPOT_DIFFERENCES }, (_, i) =>
-      i < found ? '⭐' : '☆',
-    ).join(' ');
-    return `<span class="spot-stars" aria-label="Βρέθηκαν ${found} από ${SPOT_DIFFERENCES}">${stars}</span>`;
+  /** Progress row of circles: green ✓ found, blue ? remaining. */
+  private progressHtml(found: number, total: number): string {
+    const dots = Array.from({ length: total }, (_, i) =>
+      i < found
+        ? '<span class="spot-dot found" aria-hidden="true">✓</span>'
+        : '<span class="spot-dot" aria-hidden="true">?</span>',
+    ).join('');
+    return `<div class="spot-progress" role="img"
+      aria-label="Βρέθηκαν ${found} από ${total} διαφορές">${dots}</div>`;
+  }
+
+  private difficultyChipsHtml(
+    selected: SpotDifficulty,
+    action: string,
+  ): string {
+    return `<div class="spot-difficulty-chips" role="group" aria-label="Δυσκολία">
+      ${SPOT_DIFFICULTIES.map(
+        (d) => `<button type="button"
+          class="spot-difficulty-chip${d.id === selected ? ' active' : ''}"
+          data-spot-action="${action}" data-difficulty="${d.id}"
+          aria-pressed="${d.id === selected}">
+          ${d.icon} ${d.label}<small>${d.differences} διαφορές</small>
+        </button>`,
+      ).join('')}
+    </div>`;
+  }
+
+  /** Zoom controls shared by solo/battle bottom bars. */
+  private zoomBarHtml(extra = ''): string {
+    const percent = Math.round(this.view.scale * 100);
+    return `<div class="spot-bottom-bar">
+      ${extra}
+      <span class="spot-zoom-controls" role="group" aria-label="Ζουμ εικόνας">
+        <button type="button" class="spot-zoom-btn" data-spot-action="zoom-out"
+          aria-label="Μικρότερο ζουμ" title="Μικρότερο ζουμ">🔍−</button>
+        <button type="button" class="spot-zoom-label" data-spot-action="zoom-reset"
+          data-spot-zoom-label aria-label="Επαναφορά ζουμ"
+          title="Επαναφορά ζουμ">${percent}%</button>
+        <button type="button" class="spot-zoom-btn" data-spot-action="zoom-in"
+          aria-label="Μεγαλύτερο ζουμ" title="Μεγαλύτερο ζουμ">🔍+</button>
+      </span>
+    </div>`;
   }
 
   /** Compact 👤/⚔️ mode chips, merged into the status toolbar. */
@@ -254,6 +419,64 @@ export class SpotGame {
     </span>`;
   }
 
+  /** Layered original scenery behind the emoji props, per theme. */
+  private sceneryHtml(themeId: string, panel: 'A' | 'B'): string {
+    const gid = `spot-sky-${themeId}-${panel}`;
+    const palettes: Record<
+      string,
+      { sky: [string, string]; hillFar: string; hillNear: string; ground: string; extras: string }
+    > = {
+      garden: {
+        sky: ['#8fd8ff', '#e6fbff'], hillFar: '#8fe388', hillNear: '#5cc46a', ground: '#43a047',
+        extras:
+          '<circle cx="52" cy="48" r="26" fill="#ffd93b"/><g fill="#ffffff" opacity="0.9"><ellipse cx="120" cy="52" rx="42" ry="15"/><ellipse cx="300" cy="40" rx="52" ry="17"/></g>' +
+          '<g stroke="#a9744f" stroke-width="5"><path d="M0 238h400M20 224v28M80 224v28M140 224v28M200 224v28M260 224v28M320 224v28M380 224v28"/></g>' +
+          '<g><circle cx="40" cy="282" r="6" fill="#ff6b9d"/><circle cx="120" cy="292" r="6" fill="#ffd93b"/><circle cx="250" cy="284" r="6" fill="#ff8a5c"/><circle cx="350" cy="292" r="6" fill="#c77dff"/></g>',
+      },
+      beach: {
+        sky: ['#7fd4ff', '#e0f7ff'], hillFar: '#38b6e8', hillNear: '#1e9bd8', ground: '#ffe3a3',
+        extras:
+          '<circle cx="348" cy="46" r="27" fill="#ffd93b"/><g fill="#ffffff" opacity="0.9"><ellipse cx="90" cy="48" rx="46" ry="15"/><ellipse cx="220" cy="34" rx="36" ry="12"/></g>' +
+          '<g fill="none" stroke="#ffffff" stroke-width="4" opacity="0.75"><path d="M0 196q25-12 50 0t50 0 50 0 50 0 50 0 50 0 50 0 50 0"/><path d="M0 226q25-12 50 0t50 0 50 0 50 0 50 0 50 0 50 0 50 0"/></g>' +
+          '<path d="M318 150l26-38v38z" fill="#ffffff"/><path d="M348 150l-20-30v30z" fill="#ff8a5c"/><path d="M306 152h54l-8 12h-38z" fill="#8a5a33"/>',
+      },
+      space: {
+        sky: ['#10163d', '#2b2d6b'], hillFar: '#3d3f7d', hillNear: '#2e2f5e', ground: '#23234a',
+        extras:
+          '<g fill="#ffffff"><circle cx="40" cy="40" r="3"/><circle cx="120" cy="80" r="2.4"/><circle cx="200" cy="34" r="3"/><circle cx="280" cy="90" r="2.4"/><circle cx="360" cy="52" r="3"/><circle cx="80" cy="130" r="2"/><circle cx="330" cy="140" r="2"/><circle cx="170" cy="120" r="2.2"/></g>' +
+          '<circle cx="52" cy="56" r="24" fill="#f4f1de"/><circle cx="44" cy="48" r="5" fill="#ddd8c4"/><circle cx="60" cy="64" r="4" fill="#ddd8c4"/>' +
+          '<circle cx="330" cy="86" r="30" fill="#c77dff"/><ellipse cx="330" cy="86" rx="52" ry="13" fill="none" stroke="#ffd93b" stroke-width="6" transform="rotate(-14 330 86)"/>' +
+          '<g fill="#191940"><ellipse cx="90" cy="282" rx="34" ry="9"/><ellipse cx="280" cy="292" rx="44" ry="10"/></g>',
+      },
+      farm: {
+        sky: ['#9fe0ff', '#fff6d8'], hillFar: '#a5dd7a', hillNear: '#7cc24f', ground: '#e8c85a',
+        extras:
+          '<circle cx="52" cy="48" r="26" fill="#ffd93b"/><g fill="#ffffff" opacity="0.9"><ellipse cx="150" cy="46" rx="48" ry="15"/><ellipse cx="320" cy="60" rx="40" ry="13"/></g>' +
+          '<g><rect x="292" y="150" width="84" height="66" fill="#c0392b"/><path d="M284 152l50-34 50 34z" fill="#8e2f24"/><rect x="322" y="180" width="26" height="36" fill="#7a4a21"/><path d="M322 180l26 36M348 180l-26 36" stroke="#ffffff" stroke-width="4"/></g>' +
+          '<g stroke="#b98a2e" stroke-width="5"><path d="M0 268l400-14M0 288l400-14"/></g>',
+      },
+      winter: {
+        sky: ['#bfe3ff', '#f2faff'], hillFar: '#dcefff', hillNear: '#ffffff', ground: '#eef7ff',
+        extras:
+          '<circle cx="348" cy="44" r="24" fill="#fff3b0"/><g fill="#ffffff"><circle cx="50" cy="50" r="3.4"/><circle cx="130" cy="90" r="3"/><circle cx="220" cy="44" r="3.4"/><circle cx="300" cy="110" r="3"/><circle cx="90" cy="150" r="2.6"/><circle cx="370" cy="150" r="2.6"/></g>' +
+          '<g fill="#2e7d5b"><path d="M36 218l22-58 22 58z"/><path d="M44 188l14-38 14 38z"/><path d="M330 224l20-52 20 52z"/><path d="M337 198l13-34 13 34z"/></g>' +
+          '<g fill="#ffffff"><path d="M36 218l22-58 22 58h-10l-12-32-12 32z" opacity="0.55"/></g>',
+      },
+    };
+    const palette = palettes[themeId] ?? (palettes.garden as (typeof palettes)['garden']);
+    return `<svg class="spot-scenery" viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${palette.sky[0]}"/>
+        <stop offset="1" stop-color="${palette.sky[1]}"/>
+      </linearGradient></defs>
+      <rect width="400" height="300" fill="url(#${gid})"/>
+      ${palette.extras}
+      <path d="M0 205 Q100 160 210 198 T400 190 V300 H0 Z" fill="${palette.hillFar}" opacity="0.85"/>
+      <path d="M0 242 Q120 205 240 238 T400 232 V300 H0 Z" fill="${palette.hillNear}"/>
+      <path d="M0 272 Q140 248 400 266 V300 H0 Z" fill="${palette.ground}"/>
+    </svg>`;
+  }
+
   private panelHtml(
     scene: SpotScene,
     panel: 'A' | 'B',
@@ -262,11 +485,22 @@ export class SpotGame {
   ): string {
     const objects = panel === 'A' ? scene.objectsA : scene.objectsB;
     const objectHtml = objects
-      .map(
-        (object) =>
-          `<span class="spot-object" aria-hidden="true"
-            style="left:${object.x}%;top:${object.y}%;font-size:${object.size}cqw">${object.emoji}</span>`,
-      )
+      .map((object) => {
+        // Composed-scene depth: props lower in the picture are nearer,
+        // so they render bigger, in front, with a ground shadow; props
+        // near the horizon are smaller. Same object = same depth in both
+        // panels, so a "size" difference keeps its clear ratio.
+        const depth = 0.84 + (object.y / 100) * 0.4;
+        const size = Math.min(21, object.size * depth);
+        const tilt = ((object.id * 37) % 9) - 4;
+        const shadow =
+          object.y > 52
+            ? `<span class="spot-object-shadow" aria-hidden="true"
+                style="left:${object.x}%;top:${object.y + size * 0.42}%;width:${size * 0.95}cqw;z-index:${Math.round(object.y) - 1}"></span>`
+            : '';
+        return `${shadow}<span class="spot-object" aria-hidden="true"
+            style="left:${object.x}%;top:${object.y}%;font-size:${size.toFixed(2)}cqw;z-index:${Math.round(object.y)};transform:translate(-50%,-50%) rotate(${tilt}deg)">${object.emoji}</span>`;
+      })
       .join('');
     const circleHtml = scene.differences
       .filter((difference) => found.has(difference.index))
@@ -274,8 +508,13 @@ export class SpotGame {
         const mark = found.get(difference.index) as { color: string; badge: string };
         const x = panel === 'A' ? difference.xA : difference.xB;
         const y = panel === 'A' ? difference.yA : difference.yB;
-        return `<span class="spot-circle" aria-hidden="true"
-          style="left:${x}%;top:${y}%;border-color:${mark.color}">
+        const pop =
+          this.lastFound?.index === difference.index &&
+          Date.now() - this.lastFound.at < 500
+            ? ' pop'
+            : '';
+        return `<span class="spot-circle${pop}" aria-hidden="true"
+          style="left:${x}%;top:${y}%">
           ${mark.badge ? `<span class="spot-circle-badge" style="background:${mark.color}">${mark.badge}</span>` : ''}
         </span>`;
       })
@@ -290,11 +529,19 @@ export class SpotGame {
             const y = panel === 'A' ? difference.yA : difference.yB;
             return `<span class="spot-hint-pulse" aria-hidden="true" style="left:${x}%;top:${y}%"></span>`;
           })();
-    const shake = this.shakePanel === panel ? ' shake' : '';
-    return `<div class="spot-panel spot-theme-${escapeHtml(scene.themeId)}${shake}"
+    const wrong =
+      this.wrongMark?.panel === panel
+        ? `<span class="spot-wrong-x" aria-hidden="true"
+            style="left:${this.wrongMark.x}%;top:${this.wrongMark.y}%">✕</span>`
+        : '';
+    const transform = `translate(${(this.view.tx * 100).toFixed(3)}%,${(this.view.ty * 100).toFixed(3)}%) scale(${this.view.scale.toFixed(4)})`;
+    return `<div class="spot-panel spot-theme-${escapeHtml(scene.themeId)}"
       data-spot-panel="${panel}" role="button" tabindex="0"
       aria-label="Εικόνα ${panel === 'A' ? '1' : '2'}: πάτα εκεί που βλέπεις διαφορά">
-      ${objectHtml}${circleHtml}${hint}
+      <div class="spot-scene" data-spot-scene style="transform:${transform}">
+        ${this.sceneryHtml(scene.themeId, panel)}
+        ${objectHtml}${circleHtml}${hint}${wrong}
+      </div>
     </div>`;
   }
 
@@ -303,49 +550,69 @@ export class SpotGame {
     found: Map<number, { color: string; badge: string }>,
     hintIndex: number | null,
   ): string {
-    return `<div class="spot-panels">
+    return `<div class="spot-panels${this.view.scale > 1 ? ' zoomed' : ''}">
       ${this.panelHtml(scene, 'A', found, hintIndex)}
       ${this.panelHtml(scene, 'B', found, hintIndex)}
     </div>`;
   }
 
+  private setupHtml(): string {
+    const config = spotDifficultyConfig(this.soloDifficulty);
+    const canContinue =
+      this.soloStarted &&
+      this.soloScene.difficulty === this.soloDifficulty &&
+      this.soloFound.size < this.soloScene.differenceCount;
+    return `
+      <div class="spot-toolbar">${this.modeChipsHtml()}</div>
+      <p class="spot-prompt">🔍 Διάλεξε δυσκολία!</p>
+      ${this.difficultyChipsHtml(this.soloDifficulty, 'solo-difficulty')}
+      <p class="spot-note">${config.icon} ${config.label}: βρες ${config.differences} διαφορές σε κάθε εικόνα. Με δύο δάχτυλα κάνεις ζουμ!</p>
+      <div class="spot-controls">
+        <button type="button" class="spot-big-btn primary spot-play-btn" data-spot-action="solo-play">
+          ▶️ ${canContinue ? 'Συνέχεια' : 'Παίξε'}
+        </button>
+      </div>`;
+  }
+
   private soloHtml(): string {
     const found = new Map<number, { color: string; badge: string }>();
     for (const index of this.soloFound) {
-      found.set(index, { color: SLOT_COLORS[0] as string, badge: '⭐' });
+      found.set(index, { color: SLOT_COLORS[0] as string, badge: '' });
     }
-    const complete = this.soloFound.size >= SPOT_DIFFERENCES;
+    const total = this.soloScene.differenceCount;
+    const complete = this.soloFound.size >= total;
+    const config = spotDifficultyConfig(this.soloDifficulty);
     return `
       <div class="spot-toolbar">
-        <span class="spot-round" aria-label="Γύρος ${this.soloRound}">${this.soloScene.themeIcon} ${this.soloRound}</span>
-        ${this.starsHtml(this.soloFound.size)}
-        <span class="spot-score">🏆 ${this.soloScore}</span>
+        <span class="spot-pill" aria-label="Γύρος ${this.soloRound}">${this.soloScene.themeIcon} ${this.soloRound}</span>
+        <span class="spot-pill" data-spot-timer aria-label="Χρόνος">⏱️ ${this.soloTimeText()}</span>
+        <span class="spot-pill">🏆 ${this.soloScore}</span>
         ${this.modeChipsHtml()}
-        ${
-          complete
-            ? `<button type="button" class="spot-icon-btn primary" data-spot-action="solo-next"
-                 aria-label="Επόμενος γύρος" title="Επόμενος γύρος">▶️</button>`
-            : `<button type="button" class="spot-icon-btn" data-spot-action="solo-hint"
-                 aria-label="Βοήθεια" title="Βοήθεια">💡</button>
-               <button type="button" class="spot-icon-btn" data-spot-action="solo-new"
-                 aria-label="Άλλη εικόνα" title="Άλλη εικόνα">🔀</button>`
-        }
       </div>
+      ${this.progressHtml(this.soloFound.size, total)}
       <div class="spot-stage">
         ${this.panelsHtml(this.soloScene, found, this.soloHintIndex)}
       </div>
+      ${this.zoomBarHtml(
+        complete
+          ? `<button type="button" class="spot-hint-btn primary" data-spot-action="solo-next"
+               aria-label="Επόμενος γύρος" title="Επόμενος γύρος">▶️</button>`
+          : `<button type="button" class="spot-hint-btn" data-spot-action="solo-hint"
+               aria-label="Βοήθεια" title="Βοήθεια">💡</button>
+             <button type="button" class="spot-new-btn" data-spot-action="solo-new"
+               aria-label="Άλλη εικόνα (${config.label})" title="Άλλη εικόνα">🔀</button>`,
+      )}
       ${complete && this.soloCardVisible ? this.soloEndCardHtml() : ''}`;
   }
 
   private soloEndCardHtml(): string {
-    const totalSeconds = Math.floor(this.soloElapsedMs / 1000);
-    const time = `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, '0')}`;
+    const config = spotDifficultyConfig(this.soloDifficulty);
     return endCardHtml({
       title: '🎉 Μπράβο!',
       stars: spotStars(this.soloMistakes, this.soloHintsUsed),
       stats: [
-        `Βρήκες και τις <strong>${SPOT_DIFFERENCES}</strong> διαφορές!`,
-        `⏱️ Χρόνος <strong>${time}</strong> · ❌ Λάθη <strong>${this.soloMistakes}</strong>${this.soloHintsUsed > 0 ? ` · 💡 Βοήθειες <strong>${this.soloHintsUsed}</strong>` : ''}`,
+        `Βρήκες και τις <strong>${this.soloScene.differenceCount}</strong> διαφορές! (${config.icon} ${config.label})`,
+        `⏱️ Χρόνος <strong>${this.soloTimeText()}</strong> · ❌ Λάθη <strong>${this.soloMistakes}</strong>${this.soloHintsUsed > 0 ? ` · 💡 Βοήθειες <strong>${this.soloHintsUsed}</strong>` : ''}`,
         `🏆 Σκορ <strong>${this.soloScore}</strong>`,
       ],
       buttons: [
@@ -375,6 +642,7 @@ export class SpotGame {
     return `
       <div class="spot-toolbar">${this.modeChipsHtml()}</div>
       <p class="spot-prompt">⚔️ 2–4 παίκτες · 3 γύροι · ποιος θα βρει τις διαφορές πρώτος;</p>
+      ${this.difficultyChipsHtml(this.battleDifficulty, 'battle-difficulty')}
       ${
         active && active.profileId === profile.id
           ? `<div class="spot-controls">
@@ -452,6 +720,7 @@ export class SpotGame {
         <div class="spot-toolbar">${this.modeChipsHtml()}</div>
         <p class="spot-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
         <p class="spot-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
+        <p class="spot-note">${spotDifficultyConfig(spotDifficultyForCount(battle.differenceCount)).icon} ${spotDifficultyConfig(spotDifficultyForCount(battle.differenceCount)).label} · ${battle.differenceCount} διαφορές σε κάθε γύρο</p>
         <div class="spot-controls">
           <button type="button" class="spot-big-btn" data-spot-action="copy-code">📋 Κωδικός</button>
           <button type="button" class="spot-big-btn" data-spot-action="share">🔗 Πρόσκληση</button>
@@ -498,12 +767,13 @@ export class SpotGame {
       const scene = session.scene;
       top = `
         <div class="spot-toolbar">
-          <span class="spot-round" aria-label="Γύρος ${battle.currentRound} από ${SPOT_ROUNDS}">${scene ? `${scene.themeIcon} ` : ''}${battle.currentRound}/${SPOT_ROUNDS}</span>
-          ${this.starsHtml(roundClaims.size)}
+          <span class="spot-pill" aria-label="Γύρος ${battle.currentRound} από ${SPOT_ROUNDS}">${scene ? `${scene.themeIcon} ` : ''}${battle.currentRound}/${SPOT_ROUNDS}</span>
+          <span class="spot-pill">${spotDifficultyConfig(spotDifficultyForCount(battle.differenceCount)).icon} ${battle.differenceCount}</span>
           ${this.modeChipsHtml()}
           <button type="button" class="spot-icon-btn" data-spot-action="leave"
             aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
         </div>
+        ${this.progressHtml(roundClaims.size, battle.differenceCount)}
         ${this.scoreboardHtml(session.state, profile)}`;
       bottom = countingDown
         ? `<div class="spot-countdown-overlay" aria-live="assertive">
@@ -515,7 +785,10 @@ export class SpotGame {
 
     const sceneHtml =
       battle.status !== 'waiting' && session.scene
-        ? `<div class="spot-stage">${this.panelsHtml(session.scene, found, null)}${bottom}</div>`
+        ? `<div class="spot-stage">${this.panelsHtml(session.scene, found, null)}${
+            battle.status === 'countdown' || battle.status === 'playing' ? bottom : ''
+          }</div>
+           ${battle.status === 'finished' ? bottom : this.zoomBarHtml()}`
         : bottom;
     return `${top}${sceneHtml}
       ${this.menuError ? `<p class="spot-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
@@ -525,11 +798,8 @@ export class SpotGame {
 
   private onClick(event: Event): void {
     const target = event.target as HTMLElement;
-    const panel = target.closest<HTMLElement>('[data-spot-panel]');
-    if (panel) {
-      this.onPanelTap(panel, event as MouseEvent);
-      return;
-    }
+    // Panel taps are handled by pointer events (tap vs pinch/pan).
+    if (target.closest('[data-spot-panel]')) return;
     const button = target.closest<HTMLElement>('[data-spot-action]');
     if (!button || (button as HTMLButtonElement).disabled) return;
     const action = button.dataset.spotAction;
@@ -540,12 +810,52 @@ export class SpotGame {
           this.deps.toast('⚔️ Τελείωσε πρώτα τη μάχη!');
           return;
         }
-        this.mode = 'solo';
+        this.mode = 'setup';
+        this.resetZoom();
         this.render();
         break;
       case 'mode-battle':
         this.mode = this.session ? 'battle' : 'menu';
+        this.resetZoom();
         this.render();
+        break;
+      case 'solo-difficulty': {
+        const difficulty = button.dataset.difficulty;
+        if (isSpotDifficulty(difficulty)) {
+          this.soloDifficulty = difficulty;
+          storeDifficulty(difficulty);
+          this.render();
+        }
+        break;
+      }
+      case 'battle-difficulty': {
+        const difficulty = button.dataset.difficulty;
+        if (isSpotDifficulty(difficulty)) {
+          this.battleDifficulty = difficulty;
+          storeDifficulty(difficulty);
+          this.render();
+        }
+        break;
+      }
+      case 'solo-play': {
+        const canContinue =
+          this.soloStarted &&
+          this.soloScene.difficulty === this.soloDifficulty &&
+          this.soloFound.size < this.soloScene.differenceCount;
+        this.mode = 'solo';
+        if (canContinue) this.render();
+        else this.newSoloRound(1);
+        break;
+      }
+      case 'zoom-in':
+        this.applyZoom(1.4);
+        break;
+      case 'zoom-out':
+        this.applyZoom(1 / 1.4);
+        break;
+      case 'zoom-reset':
+        this.resetZoom();
+        this.updateZoomDom();
         break;
       case 'open-profile':
         this.deps.openProfile();
@@ -579,6 +889,7 @@ export class SpotGame {
         break;
       case 'close-battle':
         this.cleanupSession();
+        this.resetZoom();
         this.mode = 'menu';
         this.render();
         break;
@@ -624,10 +935,15 @@ export class SpotGame {
   private newSoloRound(round: number): void {
     this.soloRound = round;
     this.soloSeed = Math.floor(Math.random() * 2147483647);
-    this.soloScene = createSpotScene(this.soloSeed, round);
+    this.soloScene = createSpotScene(this.soloSeed, round, this.soloDifficulty);
+    this.soloStarted = true;
+    this.mode = 'solo';
     this.soloFound = new Set();
     this.soloHintIndex = null;
-    this.shakePanel = null;
+    this.wrongMark = null;
+    this.lastFound = null;
+    this.clearPendingMiss();
+    this.resetZoom();
     this.soloMistakes = 0;
     this.soloHintsUsed = 0;
     this.soloStartedAt = Date.now();
@@ -647,6 +963,7 @@ export class SpotGame {
     if (!missing) return;
     this.soloHintsUsed += 1;
     this.deps.play('hint');
+    this.resetZoom();
     this.soloHintIndex = missing.index;
     this.render();
     if (this.soloHintTimer !== null) window.clearTimeout(this.soloHintTimer);
@@ -656,29 +973,262 @@ export class SpotGame {
     }, 1800);
   }
 
-  private shake(panel: 'A' | 'B'): void {
-    this.shakePanel = panel;
+  /** Red ✕ at the wrong tap point (scene coordinates, so it zooms too). */
+  private markWrong(panel: 'A' | 'B', x: number, y: number): void {
+    this.wrongMark = { panel, x, y };
     this.render();
-    if (this.shakeTimer !== null) window.clearTimeout(this.shakeTimer);
-    this.shakeTimer = window.setTimeout(() => {
-      this.shakePanel = null;
-      this.render();
-    }, 450);
+    if (this.wrongTimer !== null) window.clearTimeout(this.wrongTimer);
+    this.wrongTimer = window.setTimeout(() => {
+      this.wrongMark = null;
+      this.wrongTimer = null;
+      if (this.visible) this.render();
+    }, 650);
   }
 
-  private onPanelTap(panelEl: HTMLElement, event: MouseEvent): void {
+  // ------------------------------------------------------ zoom / gestures
+
+  private resetZoom(): void {
+    this.view = { ...IDENTITY_VIEW };
+  }
+
+  private clampSpotView(view: CanvasView): CanvasView {
+    const scale = Math.min(SPOT_MAX_ZOOM, Math.max(1, view.scale));
+    const lo = 1 - scale;
+    return {
+      scale,
+      tx: Math.min(0, Math.max(lo, view.tx)),
+      ty: Math.min(0, Math.max(lo, view.ty)),
+    };
+  }
+
+  /** Apply the view to both panel scenes + zoom label without re-render. */
+  private updateZoomDom(): void {
+    const transform = `translate(${(this.view.tx * 100).toFixed(3)}%,${(this.view.ty * 100).toFixed(3)}%) scale(${this.view.scale.toFixed(4)})`;
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-spot-scene]')) {
+      el.style.transform = transform;
+    }
+    const panels = this.root.querySelector('.spot-panels');
+    panels?.classList.toggle('zoomed', this.view.scale > 1);
+    const label = this.root.querySelector('[data-spot-zoom-label]');
+    if (label) label.textContent = `${Math.round(this.view.scale * 100)}%`;
+  }
+
+  private applyZoom(factor: number, focalX = 0.5, focalY = 0.5): void {
+    const capped = Math.min(factor, SPOT_MAX_ZOOM / this.view.scale);
+    this.view = this.clampSpotView(zoomAt(this.view, focalX, focalY, capped));
+    this.updateZoomDom();
+  }
+
+  private clearPendingMiss(): void {
+    if (this.pendingMiss) {
+      window.clearTimeout(this.pendingMiss.timer);
+      this.pendingMiss = null;
+    }
+  }
+
+  private panelOf(event: PointerEvent | WheelEvent): HTMLElement | null {
+    return (event.target as HTMLElement).closest<HTMLElement>('[data-spot-panel]');
+  }
+
+  private onPointerDown(event: PointerEvent): void {
+    const panel = this.panelOf(event);
+    if (!panel) return;
+    event.preventDefault();
+    try {
+      panel.setPointerCapture(event.pointerId);
+    } catch {
+      // Capture is a nicety; gestures still work without it.
+    }
+    this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY, panel });
+    if (this.pointers.size === 1) {
+      this.gesture = {
+        startX: event.clientX,
+        startY: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY,
+        startAt: Date.now(),
+        dragged: false,
+        pinchDist: 0,
+        pinchMidX: event.clientX,
+        pinchMidY: event.clientY,
+      };
+    } else if (this.pointers.size === 2 && this.gesture) {
+      const pts = [...this.pointers.values()];
+      const a = pts[0] as { x: number; y: number };
+      const b = pts[1] as { x: number; y: number };
+      this.gesture.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      this.gesture.pinchMidX = (a.x + b.x) / 2;
+      this.gesture.pinchMidY = (a.y + b.y) / 2;
+      this.gesture.dragged = true; // a pinch is never a tap
+      this.clearPendingMiss();
+    }
+  }
+
+  private onPointerMove(event: PointerEvent): void {
+    const track = this.pointers.get(event.pointerId);
+    const gesture = this.gesture;
+    if (!track || !gesture) return;
+    const rect = track.panel.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    track.x = event.clientX;
+    track.y = event.clientY;
+
+    if (this.pointers.size >= 2) {
+      const pts = [...this.pointers.values()];
+      const a = pts[0] as { x: number; y: number };
+      const b = pts[1] as { x: number; y: number };
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      if (gesture.pinchDist > 0 && dist > 0) {
+        const focalX = (midX - rect.left) / rect.width;
+        const focalY = (midY - rect.top) / rect.height;
+        this.applyZoom(dist / gesture.pinchDist, focalX, focalY);
+        this.view = this.clampSpotView(
+          panBy(
+            this.view,
+            (midX - gesture.pinchMidX) / rect.width,
+            (midY - gesture.pinchMidY) / rect.height,
+          ),
+        );
+        this.updateZoomDom();
+      }
+      gesture.pinchDist = dist;
+      gesture.pinchMidX = midX;
+      gesture.pinchMidY = midY;
+      return;
+    }
+
+    const dx = event.clientX - gesture.lastX;
+    const dy = event.clientY - gesture.lastY;
+    gesture.lastX = event.clientX;
+    gesture.lastY = event.clientY;
+    if (
+      Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > 10
+    ) {
+      gesture.dragged = true;
+    }
+    if (gesture.dragged && this.view.scale > 1) {
+      this.view = this.clampSpotView(panBy(this.view, dx / rect.width, dy / rect.height));
+      this.updateZoomDom();
+    }
+  }
+
+  private onPointerUp(event: PointerEvent): void {
+    const track = this.pointers.get(event.pointerId);
+    const gesture = this.gesture;
+    this.pointers.delete(event.pointerId);
+    if (!track || !gesture) return;
+    if (this.pointers.size === 1) {
+      // Pinch -> one finger left: restart pan tracking from it, no jump,
+      // and the remaining finger cannot become a tap.
+      const remaining = [...this.pointers.values()][0] as { x: number; y: number };
+      gesture.startX = remaining.x;
+      gesture.startY = remaining.y;
+      gesture.lastX = remaining.x;
+      gesture.lastY = remaining.y;
+      gesture.dragged = true;
+      gesture.pinchDist = 0;
+      return;
+    }
+    if (this.pointers.size > 0) return;
+    this.gesture = null;
+    if (gesture.dragged || Date.now() - gesture.startAt > 600) return;
+    this.handlePanelTap(track.panel, event.clientX, event.clientY);
+  }
+
+  private onPointerCancel(event: PointerEvent): void {
+    this.pointers.delete(event.pointerId);
+    if (this.pointers.size === 0) this.gesture = null;
+  }
+
+  private onWheel(event: WheelEvent): void {
+    const panel = this.panelOf(event);
+    if (!panel) return;
+    event.preventDefault();
+    const rect = panel.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    this.applyZoom(
+      event.deltaY < 0 ? 1.15 : 1 / 1.15,
+      (event.clientX - rect.left) / rect.width,
+      (event.clientY - rect.top) / rect.height,
+    );
+  }
+
+  /** Would this tap hit an unfound difference? null = not playable now
+   * (locked/complete/already found), so no double-tap delay is needed. */
+  private peekHit(panel: 'A' | 'B', x: number, y: number): boolean | null {
+    if (this.mode === 'solo') {
+      if (Date.now() < this.soloLockUntil) return null;
+      if (this.soloFound.size >= this.soloScene.differenceCount) return null;
+      if (hitDifference(this.soloScene, panel, x, y, this.soloFound) !== null) return true;
+      const already = hitDifference(this.soloScene, panel, x, y, new Set());
+      return already !== null && this.soloFound.has(already) ? null : false;
+    }
+    if (this.mode === 'battle') {
+      const session = this.session;
+      if (!session?.state || !session.scene || !session.unlocked) return null;
+      if (Date.now() < session.wrongLockUntil || session.pendingClaim !== null) return null;
+      const foundSet = new Set(
+        claimsForRound(session.state.claims, session.state.battle.currentRound).keys(),
+      );
+      if (hitDifference(session.scene, panel, x, y, foundSet) !== null) return true;
+      const already = hitDifference(session.scene, panel, x, y, new Set());
+      return already !== null && foundSet.has(already) ? null : false;
+    }
+    return null;
+  }
+
+  private handlePanelTap(panelEl: HTMLElement, clientX: number, clientY: number): void {
     const rect = panelEl.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) return;
-    const x = ((event.clientX - rect.left) / rect.width) * 100;
-    const y = ((event.clientY - rect.top) / rect.height) * 100;
+    // Screen fraction -> scene fraction through the zoom/pan view, so
+    // taps land on the same difference at any zoom, in both panels.
+    const [bx, by] = screenToBoard(
+      this.view,
+      (clientX - rect.left) / rect.width,
+      (clientY - rect.top) / rect.height,
+    );
+    const x = bx * 100;
+    const y = by * 100;
+    if (x < 0 || x > 100 || y < 0 || y > 100) return;
     const panel = panelEl.dataset.spotPanel as 'A' | 'B';
+
+    const hit = this.peekHit(panel, x, y);
+    if (hit === false && this.view.scale > 1) {
+      // A miss while zoomed might be the first half of a double-tap
+      // reset: hold the penalty briefly. A second nearby tap resets
+      // the zoom instead of counting as a mistake.
+      const pending = this.pendingMiss;
+      if (
+        pending &&
+        Math.hypot(clientX - pending.clientX, clientY - pending.clientY) < 48
+      ) {
+        this.clearPendingMiss();
+        this.resetZoom();
+        this.updateZoomDom();
+        return;
+      }
+      this.clearPendingMiss();
+      const timer = window.setTimeout(() => {
+        this.pendingMiss = null;
+        this.dispatchTap(panel, x, y);
+      }, 300);
+      this.pendingMiss = { panel, x, y, clientX, clientY, timer };
+      return;
+    }
+    this.clearPendingMiss();
+    this.dispatchTap(panel, x, y);
+  }
+
+  private dispatchTap(panel: 'A' | 'B', x: number, y: number): void {
     if (this.mode === 'solo') this.soloTap(panel, x, y);
     else if (this.mode === 'battle') void this.battleTap(panel, x, y);
   }
 
   private soloTap(panel: 'A' | 'B', x: number, y: number): void {
     if (Date.now() < this.soloLockUntil) return;
-    if (this.soloFound.size >= SPOT_DIFFERENCES) return;
+    if (this.soloFound.size >= this.soloScene.differenceCount) return;
     const index = hitDifference(this.soloScene, panel, x, y, this.soloFound);
     if (index === null) {
       // Tapping an already-found difference is not a mistake.
@@ -688,21 +1238,23 @@ export class SpotGame {
       this.soloLockUntil = Date.now() + WRONG_LOCK_SOLO_MS;
       this.deps.play('invalid');
       this.deps.vibrate(25);
-      this.shake(panel);
+      this.markWrong(panel, x, y);
       return;
     }
     this.soloFound.add(index);
+    this.lastFound = { index, at: Date.now() };
     this.soloHintIndex = null;
     this.soloScore += 20;
     this.deps.play('match');
     this.deps.vibrate(45);
-    if (this.soloFound.size >= SPOT_DIFFERENCES) {
+    if (this.soloFound.size >= this.soloScene.differenceCount) {
       this.soloScore += 50;
       this.soloElapsedMs = Date.now() - this.soloStartedAt;
       const profileId = this.deps.getProfile()?.id ?? null;
       saveSpotBest(
         profileId,
-        mergeSpotBest(loadSpotBest(profileId), {
+        this.soloDifficulty,
+        mergeSpotBest(loadSpotBest(profileId, this.soloDifficulty), {
           elapsedMs: this.soloElapsedMs,
           mistakes: this.soloMistakes,
         }),
@@ -727,7 +1279,9 @@ export class SpotGame {
     this.menuError = '';
     this.render();
     try {
-      const state = await createSpotBattle();
+      const state = await createSpotBattle(
+        spotDifficultyConfig(this.battleDifficulty).differences,
+      );
       this.enterBattle(state);
     } catch (error) {
       this.menuError = friendlyError(error);
@@ -867,9 +1421,17 @@ export class SpotGame {
       const key = `${battle.id}:${battle.currentRound}`;
       if (session.sceneKey !== key) {
         const seed = battle.seeds[battle.currentRound - 1] ?? 0;
-        session.scene = createSpotScene(seed, battle.currentRound);
+        session.scene = createSpotScene(
+          seed,
+          battle.currentRound,
+          spotDifficultyForCount(battle.differenceCount),
+        );
         session.sceneKey = key;
         session.unlocked = false;
+        this.resetZoom();
+        this.clearPendingMiss();
+        this.wrongMark = null;
+        this.lastFound = null;
         if (battle.currentRound > 1 && battle.status === 'playing') {
           this.deps.toast(`🎉 Γύρος ${battle.currentRound}!`);
           this.deps.play('themeChange');
@@ -901,6 +1463,9 @@ export class SpotGame {
       const key = `${claim.round}:${claim.differenceIndex}`;
       if (session.notifiedClaims.has(key)) continue;
       session.notifiedClaims.add(key);
+      if (claim.round === battle.currentRound) {
+        this.lastFound = { index: claim.differenceIndex, at: Date.now() };
+      }
       if (claim.profileId !== profile.id && battle.status === 'playing') {
         const claimer = byId.get(claim.profileId);
         this.deps.toast(
@@ -984,7 +1549,7 @@ export class SpotGame {
       session.wrongLockUntil = Date.now() + WRONG_LOCK_BATTLE_MS;
       this.deps.play('invalid');
       this.deps.vibrate(25);
-      this.shake(panel);
+      this.markWrong(panel, x, y);
       return;
     }
 

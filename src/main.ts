@@ -22,7 +22,7 @@ import { escapeHtml, normalizeCode } from './cloud/helpers';
 import { CloudUi, type BattleBarState, type BattleSnapshot } from './cloud/ui';
 import type { Battle } from './cloud/types';
 import { activeSpotRef, pendingSpotCode, setActiveSpotRef, setPendingSpotCode } from './cloud/spotBattle';
-import { SpotGame, bindSpotJoinForm, loadSpotBest } from './spot/spotGame';
+import { SpotGame, bindSpotJoinForm, loadSpotBests } from './spot/spotGame';
 import { activeDrawRef, pendingDrawCode, setActiveDrawRef, setPendingDrawCode } from './cloud/drawBattle';
 import { DrawGame, bindDrawJoinForm } from './draw/drawGame';
 import { activeArrowsRef, pendingArrowsCode, setActiveArrowsRef, setPendingArrowsCode } from './cloud/arrowsBattle';
@@ -77,7 +77,7 @@ app.innerHTML = `
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
         <span class="home-card-art" aria-hidden="true">🔍🌻🦋</span>
         <span class="home-card-name">Βρες τη Διαφορά</span>
-        <span class="home-card-sub">Βρες τις 5 διαφορές</span>
+        <span class="home-card-sub">Βρες τις διαφορές</span>
       </button>
       <button id="homeDrawBtn" class="home-card home-card-draw" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
@@ -959,8 +959,7 @@ $('dialogBody').addEventListener('click', (event) => {
     const key = settingBtn.dataset.setting;
     if (key === 'music') {
       progress.music = !progress.music;
-      if (progress.music) startMusic(progress.theme);
-      else stopMusic();
+      syncMusic();
     } else if (key === 'sound') {
       progress.sound = !progress.sound;
       if (progress.sound) play('button');
@@ -987,21 +986,58 @@ $('dialogBody').addEventListener('click', (event) => {
   vibrate(30, progress.vibration);
 });
 
-// Background music can only start after a user gesture (autoplay rules).
-window.addEventListener(
-  'pointerdown',
-  () => {
-    if (progress.music) startMusic(progress.theme);
-  },
-  { once: true },
-);
+// Background music plays ONLY inside actual gameplay (solo/battle/
+// practice) — never on the home hub, per-game pages, setup or lobby
+// screens. syncMusic() is the single gate: every start/stop path
+// (entering/leaving play, exit/back/home, battle leave, game switch,
+// settings toggle, visibility) goes through it, and a short interval
+// backstops in-game phase changes (setup -> play, lobby -> countdown,
+// finish). It can only start after a user gesture (autoplay rules).
+let musicGestureDone = false;
+
+function gameplayActive(): boolean {
+  // An open dialog/modal (settings, profile, battle lobby, leaderboard)
+  // is not gameplay, even over a board.
+  if (!overlayEl.hidden || (cloudUi?.isModalOpen ?? false)) return false;
+  switch (activeScreen) {
+    case 'tiles':
+      return true;
+    case 'spot':
+      return spotGame?.isPlaying ?? false;
+    case 'draw':
+      return drawGame?.isPlaying ?? false;
+    case 'arrows':
+      return arrowsGame?.isPlaying ?? false;
+    case 'quiz':
+      return quizGame?.isPlaying ?? false;
+    case 'lingo':
+      return lingoGame?.isPlaying ?? false;
+    default:
+      return false; // home hub + per-game pages
+  }
+}
+
+function syncMusic(): void {
+  if (progress.music && musicGestureDone && !document.hidden && gameplayActive()) {
+    startMusic(progress.theme);
+  } else {
+    stopMusic();
+  }
+}
+
+window.addEventListener('pointerdown', () => {
+  musicGestureDone = true;
+  syncMusic();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     stopMusic();
     stopSpeaking();
+  } else {
+    syncMusic();
   }
-  else if (progress.music) startMusic(progress.theme);
 });
+window.setInterval(syncMusic, 250);
 
 // --- PWA install prompt -------------------------------------------------
 interface BeforeInstallPromptEvent extends Event {
@@ -1253,6 +1289,7 @@ function showScreen(screen: Screen, force = false): void {
   else lingoGame?.hide();
   if (screen === 'home') renderHomeResume();
   if (screen === 'gameHome') renderGameHome();
+  syncMusic();
   syncNavHistory(screen);
   updateNav();
 }
@@ -1326,7 +1363,7 @@ function gameRecordRows(game: GameId): RecordRow[] {
     case 'tiles':
       return tilesRecordRows(progress);
     case 'spot':
-      return spotRecordRows(loadSpotBest(profileId));
+      return spotRecordRows(loadSpotBests(profileId));
     case 'draw':
       return drawRecordRows();
     case 'arrows':

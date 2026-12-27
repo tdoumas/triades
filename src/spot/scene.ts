@@ -5,8 +5,11 @@ import { mulberry32, shuffleInPlace } from '../game/rng';
  *
  * Design notes (youngest player is 7 and does not read quickly, so every
  * difference must be big and obvious):
- * - Exactly {@link SPOT_DIFFERENCES} differences, one of each type.
- * - Objects sit on a jittered 6x4 grid in distinct cells, so nothing
+ * - Three difficulties: 🟢 kids 5 differences (one of each type),
+ *   🟡 family 8 and 🔴 hard 12 (types repeat; see SPOT_TYPE_PLANS).
+ *   Harder levels use a denser grid with more props so 12 differences
+ *   still sit on clearly separated objects.
+ * - Objects sit on a jittered grid in distinct cells, so nothing
  *   overlaps and every object is clearly separated from its neighbours.
  * - Every emoji is unique within a panel. A "changed" or "extra" emoji is
  *   therefore never a copy of something already on screen, which keeps the
@@ -20,6 +23,37 @@ import { mulberry32, shuffleInPlace } from '../game/rng';
  */
 
 export const SPOT_DIFFERENCES = 5;
+
+export type SpotDifficulty = 'kids' | 'family' | 'hard';
+
+export interface SpotDifficultyConfig {
+  id: SpotDifficulty;
+  label: string;
+  icon: string;
+  /** Differences per scene/round. */
+  differences: number;
+  /** Tap radius in panel-width percentage units (see SPOT_HIT_RADIUS). */
+  hitRadius: number;
+}
+
+export const SPOT_DIFFICULTIES: readonly SpotDifficultyConfig[] = [
+  { id: 'kids', label: 'Παιδιά', icon: '🟢', differences: 5, hitRadius: 11 },
+  { id: 'family', label: 'Οικογενειακό', icon: '🟡', differences: 8, hitRadius: 9.5 },
+  { id: 'hard', label: 'Δύσκολο', icon: '🔴', differences: 12, hitRadius: 8.5 },
+];
+
+export function spotDifficultyConfig(id: SpotDifficulty): SpotDifficultyConfig {
+  return SPOT_DIFFICULTIES.find((d) => d.id === id) ?? (SPOT_DIFFICULTIES[0] as SpotDifficultyConfig);
+}
+
+/** Difficulty for a stored/server difference count (unknown -> kids). */
+export function spotDifficultyForCount(count: number): SpotDifficulty {
+  return SPOT_DIFFICULTIES.find((d) => d.differences === count)?.id ?? 'kids';
+}
+
+export function isSpotDifficulty(value: unknown): value is SpotDifficulty {
+  return value === 'kids' || value === 'family' || value === 'hard';
+}
 
 /**
  * Tap radius for {@link hitDifference}, in panel-width percentage units
@@ -56,6 +90,10 @@ export interface SpotDifference {
 
 export interface SpotScene {
   seed: number;
+  difficulty: SpotDifficulty;
+  /** differences.length, denormalized for progress UI. */
+  differenceCount: number;
+  hitRadius: number;
   themeId: string;
   themeLabel: string;
   themeIcon: string;
@@ -68,8 +106,10 @@ export interface SpotTheme {
   id: string;
   label: string;
   icon: string;
-  /** Distinct, visually well-separated emoji. Pools hold 26 entries so a
-   * full 20-object scene still has unused emoji for "changed"/"extra". */
+  /** Distinct, visually well-separated emoji. Pools hold 38 entries so a
+   * full hard scene (28 objects) still has unused emoji for every
+   * "changed"/"extra". The first 26/27 entries are the original pool;
+   * kids scenes shuffle only those, keeping old seeds identical. */
   pool: readonly string[];
 }
 
@@ -82,6 +122,7 @@ export const SPOT_THEMES: readonly SpotTheme[] = [
       '🌻', '🌷', '🍄', '🌳', '🦋', '🐝', '🐞', '🐌', '🍓', '🍎', '🥕', '🌽',
       '🎃', '🪴', '🐸', '🐢', '🦔', '🐰', '🌿', '🍀', '🌹', '🐛', '🍇', '🍐',
       '🌲', '🦉',
+          '🍋', '🍊', '🥦', '🍆', '🌼', '🌺', '🦗', '🐜', '🐿️', '🍍', '🥑', '🥝',
     ],
   },
   {
@@ -92,6 +133,7 @@ export const SPOT_THEMES: readonly SpotTheme[] = [
       '🏖️', '🦭', '🌊', '🐚', '🦀', '🐙', '🐠', '🐬', '🦈', '🍦', '🍉', '🥥',
       '🍍', '🕶️', '👒', '🩴', '🪁', '⛵', '🚤', '⚓', '🦩', '🐳', '☀️', '🌴',
       '🦐', '🦑',
+          '🦞', '🐡', '🪼', '🐢', '🧃', '🥤', '🏐', '🎣', '🛟', '🦜', '🌅', '🏝️',
     ],
   },
   {
@@ -102,6 +144,7 @@ export const SPOT_THEMES: readonly SpotTheme[] = [
       '🚀', '🛸', '🪐', '🌍', '🌙', '⭐', '☀️', '☄️', '👽', '🤖', '🛰️', '🔭',
       '🌌', '🌠', '🧑‍🚀', '📡', '👾', '⚡', '🔥', '❄️', '💎', '🔮', '🧲', '🎈',
       '🐶', '🐱',
+          '🌋', '🌈', '🎇', '💫', '✨', '🧭', '🪨', '🧪', '🔬', '🧬', '🦠', '✈️',
     ],
   },
   {
@@ -112,6 +155,7 @@ export const SPOT_THEMES: readonly SpotTheme[] = [
       '🚜', '🐄', '🐷', '🐔', '🐴', '🐑', '🐐', '🦆', '🐶', '🐱', '🐰', '🌽',
       '🥕', '🎃', '🍎', '🍐', '🌻', '🌳', '🌾', '🥚', '🧀', '🥛', '🍯', '🐝',
       '🦋', '🍓',
+          '🦃', '🦢', '🫏', '🐂', '🍅', '🥔', '🧅', '🥒', '🫑', '🍞', '🍳', '🏡',
     ],
   },
   {
@@ -122,38 +166,76 @@ export const SPOT_THEMES: readonly SpotTheme[] = [
       '⛄', '❄️', '🥽', '⛷️', '🏂', '🛷', '🧣', '🧤', '🎩', '🐧', '🦌', '🐻‍❄️',
       '🌲', '🔥', '☕', '🍪', '🎄', '🎁', '⭐', '🌙', '🦉', '🐰', '🕯️', '🧦',
       '👢', '🌨️', '🧊',
+          '⛸️', '🎿', '🏒', '🥌', '🧥', '🦭', '🐺', '🦊', '🍫', '🥧', '🎅',
     ],
   },
 ];
 
 /**
- * Objects in panel A for a round. Rounds 1/2/3 (the battle rounds) get
- * 15/17/19 objects; later rounds cap at 20 so the 6x4 grid always keeps
- * at least 4 empty cells for the "moved" destination and the "extra"
- * object. Rounds below 1 are clamped to 1.
+ * Objects in panel A for a round. Kids rounds 1/2/3 (the battle rounds)
+ * get 15/17/19 objects, capping at 20 so the 6x4 grid always keeps at
+ * least 4 empty cells for "moved"/"extra" destinations. Family/hard use
+ * denser grids with more props (see SPOT_GRIDS) so their extra
+ * differences still land on separated objects with empty cells to spare.
  */
-export function spotObjectCount(round: number): number {
+export function spotObjectCount(round: number, difficulty: SpotDifficulty = 'kids'): number {
   const r = Number.isFinite(round) ? Math.max(1, Math.floor(round)) : 1;
+  if (difficulty === 'family') return Math.min(24, 19 + 2 * r);
+  if (difficulty === 'hard') return Math.min(28, 24 + r);
   return Math.min(20, 13 + 2 * r);
 }
 
-// Grid geometry. 6 cols x 4 rows matches the ~4:3 panel: cells are
-// 16.4% wide and 24.3% tall (= 18.2 width-units after aspect scaling),
-// so jittered centres stay >= ~12 units apart in scaled distance.
-const COLS = 6;
-const ROWS = 4;
-const COL_X0 = 9;
-const COL_DX = 16.4;
-const ROW_Y0 = 13.5;
-const ROW_DY = 24.33;
-const JITTER_X = 2.2;
-const JITTER_Y = 3.0;
+interface SpotGrid {
+  cols: number;
+  rows: number;
+  x0: number;
+  dx: number;
+  y0: number;
+  dy: number;
+  jitterX: number;
+  jitterY: number;
+  /** Base emoji size range (cqw): [min, span]. Denser grid, smaller props. */
+  sizeMin: number;
+  sizeSpan: number;
+  /** Minimum scaled distance a "moved" object must travel. */
+  movedMinDistance: number;
+}
+
+const SPOT_GRIDS: Record<SpotDifficulty, SpotGrid> = {
+  // 6x4 matches the ~4:3 panel: cells are 16.4% wide and 24.3% tall
+  // (= 18.2 width-units after aspect scaling), so jittered centres stay
+  // >= ~12 units apart in scaled distance.
+  kids: {
+    cols: 6, rows: 4, x0: 9, dx: 16.4, y0: 13.5, dy: 24.33,
+    jitterX: 2.2, jitterY: 3.0, sizeMin: 9.2, sizeSpan: 2.0,
+    movedMinDistance: 26,
+  },
+  family: {
+    cols: 6, rows: 5, x0: 9, dx: 16.4, y0: 11, dy: 19.5,
+    jitterX: 2.0, jitterY: 2.4, sizeMin: 8.6, sizeSpan: 1.8,
+    movedMinDistance: 24,
+  },
+  hard: {
+    cols: 7, rows: 5, x0: 8, dx: 14, y0: 11, dy: 19.5,
+    jitterX: 1.8, jitterY: 2.4, sizeMin: 7.9, sizeSpan: 1.6,
+    movedMinDistance: 22,
+  },
+};
+
+/** Difference types per difficulty, in assignment order (shuffled later
+ * so an index never reveals the type). */
+const SPOT_TYPE_PLANS: Record<SpotDifficulty, readonly SpotDifferenceType[]> = {
+  kids: ['missing', 'changed', 'size', 'moved', 'extra'],
+  family: ['missing', 'changed', 'size', 'moved', 'extra', 'missing', 'changed', 'extra'],
+  hard: [
+    'missing', 'changed', 'size', 'moved', 'extra',
+    'missing', 'changed', 'size', 'moved', 'extra',
+    'missing', 'changed',
+  ],
+};
 
 /** Panels are ~4:3, so 1% of height is 0.75% of width physically. */
 const ASPECT_Y = 0.75;
-
-/** Minimum scaled distance a "moved" object must travel. */
-const MOVED_MIN_DISTANCE = 26;
 
 interface Cell {
   x: number;
@@ -179,29 +261,35 @@ function mixSeed(seed: number, round: number): number {
   return (h ^ (h >>> 15)) >>> 0;
 }
 
+/** One planned difference: the object it acts on (null for "extra") and
+ * its destination cell (only for "moved"/"extra"). */
+interface PlannedDifference {
+  type: SpotDifferenceType;
+  object: SpotObject | null;
+  dest: Cell | null;
+}
+
 interface Selection {
-  missing: SpotObject;
-  changed: SpotObject;
-  size: SpotObject;
-  moved: SpotObject;
-  movedDest: Cell;
-  extraCell: Cell;
+  planned: PlannedDifference[];
   score: number;
 }
 
 /**
  * Pick which objects carry the differences and where "moved"/"extra" land.
- * Random attempts are scored by how far apart the six difference anchor
- * points are (missing, changed, size, moved-from, moved-to, extra), so
- * differences do not crowd each other and taps stay unambiguous. The best
- * attempt wins; a greedy fallback guarantees a result for any seed.
+ * Random attempts are scored by how far apart the difference anchor
+ * points are (moved counts both its from and to anchors), so differences
+ * do not crowd each other and taps stay unambiguous. The best attempt
+ * wins; a deterministic fallback guarantees a result for any seed.
+ * Kids assignment order/RNG use matches the original 5-difference code.
  */
 function selectDifferences(
   objects: SpotObject[],
   emptyCells: Cell[],
+  plan: readonly SpotDifferenceType[],
+  movedMinDistance: number,
   rng: () => number,
 ): Selection {
-  const scoreOf = (anchors: Cell[], movedDistance: number): number => {
+  const scoreOf = (anchors: Cell[], movedDistance: number): { score: number; minPair: number } => {
     let minPair = Infinity;
     let cappedSum = 0;
     for (let i = 0; i < anchors.length; i++) {
@@ -213,98 +301,93 @@ function selectDifferences(
         cappedSum += Math.min(d, 30);
       }
     }
-    return minPair * 1000 + cappedSum + Math.min(movedDistance, 45) * 0.1;
+    return {
+      score: minPair * 1000 + cappedSum + Math.min(movedDistance, 45) * 0.1,
+      minPair,
+    };
+  };
+
+  const build = (order: number[], emptyOrder: number[]): PlannedDifference[] => {
+    let objectCursor = 0;
+    let destCursor = 0;
+    return plan.map((type) => {
+      if (type === 'extra') {
+        return { type, object: null, dest: emptyCells[emptyOrder[destCursor++] as number] as Cell };
+      }
+      const object = objects[order[objectCursor++] as number] as SpotObject;
+      const dest =
+        type === 'moved'
+          ? (emptyCells[emptyOrder[destCursor++] as number] as Cell)
+          : null;
+      return { type, object, dest };
+    });
   };
 
   let best: Selection | null = null;
   const indices = objects.map((_, i) => i);
   const emptyIndices = emptyCells.map((_, i) => i);
+  // Anchor separation that is "as good as it gets" per plan size.
+  const minPairTarget = plan.length <= 5 ? 22.5 : plan.length <= 8 ? 17 : 14;
 
   for (let attempt = 0; attempt < 600; attempt++) {
     const order = shuffleInPlace([...indices], rng);
-    const missing = objects[order[0] as number] as SpotObject;
-    const changed = objects[order[1] as number] as SpotObject;
-    const size = objects[order[2] as number] as SpotObject;
-    const moved = objects[order[3] as number] as SpotObject;
     const emptyOrder = shuffleInPlace([...emptyIndices], rng);
-    const movedDest = emptyCells[emptyOrder[0] as number] as Cell;
-    const extraCell = emptyCells[emptyOrder[1] as number] as Cell;
+    const planned = build(order, emptyOrder);
 
-    const movedDistance = scaledDistance(moved.x, moved.y, movedDest.x, movedDest.y);
-    if (movedDistance < MOVED_MIN_DISTANCE) continue;
+    let movedDistance = Infinity;
+    const anchors: Cell[] = [];
+    for (const item of planned) {
+      if (item.object) anchors.push(item.object);
+      if (item.dest) anchors.push(item.dest);
+      if (item.type === 'moved' && item.object && item.dest) {
+        movedDistance = Math.min(
+          movedDistance,
+          scaledDistance(item.object.x, item.object.y, item.dest.x, item.dest.y),
+        );
+      }
+    }
+    if (movedDistance < movedMinDistance) continue;
 
-    const anchors = [missing, changed, size, moved, movedDest, extraCell];
-    const score = scoreOf(anchors, movedDistance);
+    const { score, minPair } = scoreOf(anchors, movedDistance);
     if (best === null || score > best.score) {
-      best = { missing, changed, size, moved, movedDest, extraCell, score };
-      // Anchors this far apart are as good as it gets; stop early.
-      if (score >= 23000) break;
+      best = { planned, score };
+      if (plan.length <= 5 ? score >= 23000 : minPair >= minPairTarget) break;
     }
   }
 
   if (best !== null) return best;
-
-  // Greedy fallback (practically unreachable): farthest moved pair first,
-  // then each remaining target as far as possible from anchors so far.
-  let moved = objects[0] as SpotObject;
-  let movedDest = emptyCells[0] as Cell;
-  let extraCell = emptyCells[1] as Cell;
-  let farthest = -1;
-  for (const obj of objects) {
-    for (const cell of emptyCells) {
-      const d = scaledDistance(obj.x, obj.y, cell.x, cell.y);
-      if (d > farthest) {
-        farthest = d;
-        moved = obj;
-        movedDest = cell;
-      }
-    }
-  }
-  for (const cell of emptyCells) {
-    if (cell !== movedDest) {
-      extraCell = cell;
-      break;
-    }
-  }
-  const anchors: Cell[] = [moved, movedDest, extraCell];
-  const taken = new Set<number>([moved.id]);
-  const pickFarthest = (): SpotObject => {
-    let pick = objects.find((o) => !taken.has(o.id)) as SpotObject;
-    let pickScore = -1;
-    for (const obj of objects) {
-      if (taken.has(obj.id)) continue;
-      const nearest = Math.min(
-        ...anchors.map((a) => scaledDistance(obj.x, obj.y, a.x, a.y)),
-      );
-      if (nearest > pickScore) {
-        pickScore = nearest;
-        pick = obj;
-      }
-    }
-    taken.add(pick.id);
-    anchors.push(pick);
-    return pick;
-  };
-  const missing = pickFarthest();
-  const changed = pickFarthest();
-  const size = pickFarthest();
-  return { missing, changed, size, moved, movedDest, extraCell, score: 0 };
+  // Deterministic fallback (practically unreachable).
+  return { planned: build(indices, emptyIndices), score: 0 };
 }
 
-export function createSpotScene(seed: number, round: number): SpotScene {
-  const count = spotObjectCount(round);
-  const rng = mulberry32(mixSeed(seed, round));
+/** Original (pre-difficulty) pool sizes; kids shuffles only these so
+ * scenes for existing seeds stay identical. */
+const KIDS_POOL_SIZES: Record<string, number> = {
+  garden: 26, beach: 26, space: 26, farm: 26, winter: 27,
+};
+
+export function createSpotScene(
+  seed: number,
+  round: number,
+  difficulty: SpotDifficulty = 'kids',
+): SpotScene {
+  const grid = SPOT_GRIDS[difficulty];
+  const plan = SPOT_TYPE_PLANS[difficulty];
+  const count = spotObjectCount(round, difficulty);
+  const difficultySalt =
+    difficulty === 'kids' ? 0 : difficulty === 'family' ? 0x51ab3 : 0x9e377;
+  const rng = mulberry32(mixSeed(seed, round) ^ difficultySalt);
 
   const theme = SPOT_THEMES[Math.floor(rng() * SPOT_THEMES.length)] as SpotTheme;
 
   // Jittered position for every grid cell; occupied and empty alike, so
   // "moved"/"extra" destinations obey the same separation as panel A.
   const cells: Cell[] = [];
-  for (let row = 0; row < ROWS; row++) {
-    for (let col = 0; col < COLS; col++) {
+  for (let row = 0; row < grid.rows; row++) {
+    for (let col = 0; col < grid.cols; col++) {
       cells.push({
-        x: round2(COL_X0 + col * COL_DX + (rng() * 2 - 1) * JITTER_X),
-        y: round2(ROW_Y0 + row * ROW_DY + (rng() * 2 - 1) * JITTER_Y),
+        x: round2(grid.x0 + col * grid.dx + (rng() * 2 - 1) * grid.jitterX),
+        y: round2(grid.y0 + row * grid.dy + (rng() * 2 - 1) * grid.jitterY),
       });
     }
   }
@@ -312,7 +395,11 @@ export function createSpotScene(seed: number, round: number): SpotScene {
   const occupiedCells = shuffledCells.slice(0, count);
   const emptyCells = shuffledCells.slice(count);
 
-  const shuffledPool = shuffleInPlace([...theme.pool], rng);
+  const pool =
+    difficulty === 'kids'
+      ? theme.pool.slice(0, KIDS_POOL_SIZES[theme.id] ?? theme.pool.length)
+      : theme.pool;
+  const shuffledPool = shuffleInPlace([...pool], rng);
   const usedEmoji = shuffledPool.slice(0, count);
   const unusedEmoji = shuffledPool.slice(count);
 
@@ -321,88 +408,107 @@ export function createSpotScene(seed: number, round: number): SpotScene {
     emoji: usedEmoji[i] as string,
     x: cell.x,
     y: cell.y,
-    size: round2(9.2 + rng() * 2.0),
+    size: round2(grid.sizeMin + rng() * grid.sizeSpan),
   }));
 
-  const sel = selectDifferences(objectsA, emptyCells, rng);
+  const sel = selectDifferences(objectsA, emptyCells, plan, grid.movedMinDistance, rng);
 
-  // "changed" and "extra" emoji come from the unused pool entries: never
-  // present elsewhere in the scene, and different from each other.
-  const changedEmoji = unusedEmoji[0] as string;
-  const extraEmoji = unusedEmoji[1] as string;
+  // "changed"/"extra" emoji come from the unused pool entries, in plan
+  // order: never present elsewhere in the scene, all different.
+  let unusedCursor = 0;
+  const nextUnusedEmoji = (): string => unusedEmoji[unusedCursor++] as string;
 
   // "size": grow by 1.6x when the object is small enough and the bigger
   // glyph still fits inside the panel, otherwise shrink to 0.55x. Either
-  // way the change is unmistakable next to 9.2-11.2 sized neighbours.
-  const sizeTarget = sel.size;
-  const enlarged = round2(sizeTarget.size * 1.6);
-  const canEnlarge =
-    sizeTarget.size <= 10.2 &&
-    sizeTarget.x - enlarged / 2 >= 0.5 &&
-    sizeTarget.x + enlarged / 2 <= 99.5 &&
-    sizeTarget.y * ASPECT_Y - enlarged / 2 >= 0.5 &&
-    (100 - sizeTarget.y) * ASPECT_Y - enlarged / 2 >= 0.5;
-  const newSize = canEnlarge ? enlarged : round2(sizeTarget.size * 0.55);
+  // way the change is unmistakable next to same-sized neighbours.
+  const resizedSize = (target: SpotObject): number => {
+    const enlarged = round2(target.size * 1.6);
+    const canEnlarge =
+      target.size <= grid.sizeMin + 1.0 &&
+      target.x - enlarged / 2 >= 0.5 &&
+      target.x + enlarged / 2 <= 99.5 &&
+      target.y * ASPECT_Y - enlarged / 2 >= 0.5 &&
+      (100 - target.y) * ASPECT_Y - enlarged / 2 >= 0.5;
+    return canEnlarge ? enlarged : round2(target.size * 0.55);
+  };
+
+  const missingIds = new Set<number>();
+  const changedEmojiById = new Map<number, string>();
+  const newSizeById = new Map<number, number>();
+  const movedDestById = new Map<number, Cell>();
+  const extraObjects: SpotObject[] = [];
+  const rawDifferences: Array<Omit<SpotDifference, 'index'>> = [];
+
+  for (const item of sel.planned) {
+    const obj = item.object;
+    switch (item.type) {
+      case 'missing':
+        missingIds.add((obj as SpotObject).id);
+        rawDifferences.push({
+          type: 'missing',
+          xA: (obj as SpotObject).x, yA: (obj as SpotObject).y,
+          xB: (obj as SpotObject).x, yB: (obj as SpotObject).y,
+        });
+        break;
+      case 'changed':
+        changedEmojiById.set((obj as SpotObject).id, nextUnusedEmoji());
+        rawDifferences.push({
+          type: 'changed',
+          xA: (obj as SpotObject).x, yA: (obj as SpotObject).y,
+          xB: (obj as SpotObject).x, yB: (obj as SpotObject).y,
+        });
+        break;
+      case 'size':
+        newSizeById.set((obj as SpotObject).id, resizedSize(obj as SpotObject));
+        rawDifferences.push({
+          type: 'size',
+          xA: (obj as SpotObject).x, yA: (obj as SpotObject).y,
+          xB: (obj as SpotObject).x, yB: (obj as SpotObject).y,
+        });
+        break;
+      case 'moved': {
+        const dest = item.dest as Cell;
+        movedDestById.set((obj as SpotObject).id, dest);
+        rawDifferences.push({
+          type: 'moved',
+          xA: (obj as SpotObject).x, yA: (obj as SpotObject).y,
+          xB: dest.x, yB: dest.y,
+        });
+        break;
+      }
+      case 'extra': {
+        const dest = item.dest as Cell;
+        const extraObject: SpotObject = {
+          id: count + extraObjects.length,
+          emoji: nextUnusedEmoji(),
+          x: dest.x,
+          y: dest.y,
+          size: round2(grid.sizeMin + rng() * grid.sizeSpan),
+        };
+        extraObjects.push(extraObject);
+        rawDifferences.push({
+          type: 'extra',
+          xA: extraObject.x, yA: extraObject.y,
+          xB: extraObject.x, yB: extraObject.y,
+        });
+        break;
+      }
+    }
+  }
 
   const objectsB: SpotObject[] = [];
   for (const obj of objectsA) {
-    if (obj.id === sel.missing.id) continue;
-    if (obj.id === sel.changed.id) {
-      objectsB.push({ ...obj, emoji: changedEmoji });
-    } else if (obj.id === sel.size.id) {
-      objectsB.push({ ...obj, size: newSize });
-    } else if (obj.id === sel.moved.id) {
-      objectsB.push({ ...obj, x: sel.movedDest.x, y: sel.movedDest.y });
-    } else {
-      objectsB.push({ ...obj });
-    }
+    if (missingIds.has(obj.id)) continue;
+    const changedEmoji = changedEmojiById.get(obj.id);
+    const newSize = newSizeById.get(obj.id);
+    const movedDest = movedDestById.get(obj.id);
+    if (changedEmoji !== undefined) objectsB.push({ ...obj, emoji: changedEmoji });
+    else if (newSize !== undefined) objectsB.push({ ...obj, size: newSize });
+    else if (movedDest) objectsB.push({ ...obj, x: movedDest.x, y: movedDest.y });
+    else objectsB.push({ ...obj });
   }
-  const extraObject: SpotObject = {
-    id: count,
-    emoji: extraEmoji,
-    x: sel.extraCell.x,
-    y: sel.extraCell.y,
-    size: round2(9.2 + rng() * 2.0),
-  };
-  objectsB.push(extraObject);
+  objectsB.push(...extraObjects);
 
-  const rawDifferences: Array<Omit<SpotDifference, 'index'>> = [
-    {
-      type: 'missing',
-      xA: sel.missing.x,
-      yA: sel.missing.y,
-      xB: sel.missing.x,
-      yB: sel.missing.y,
-    },
-    {
-      type: 'changed',
-      xA: sel.changed.x,
-      yA: sel.changed.y,
-      xB: sel.changed.x,
-      yB: sel.changed.y,
-    },
-    {
-      type: 'size',
-      xA: sel.size.x,
-      yA: sel.size.y,
-      xB: sel.size.x,
-      yB: sel.size.y,
-    },
-    {
-      type: 'moved',
-      xA: sel.moved.x,
-      yA: sel.moved.y,
-      xB: sel.movedDest.x,
-      yB: sel.movedDest.y,
-    },
-    {
-      type: 'extra',
-      xA: extraObject.x,
-      yA: extraObject.y,
-      xB: extraObject.x,
-      yB: extraObject.y,
-    },
-  ];
   // Shuffle so an index never reveals the difference type.
   const differences: SpotDifference[] = shuffleInPlace(rawDifferences, rng).map(
     (diff, index) => ({ ...diff, index }),
@@ -410,6 +516,9 @@ export function createSpotScene(seed: number, round: number): SpotScene {
 
   return {
     seed,
+    difficulty,
+    differenceCount: differences.length,
+    hitRadius: spotDifficultyConfig(difficulty).hitRadius,
     themeId: theme.id,
     themeLabel: theme.label,
     themeIcon: theme.icon,
@@ -422,7 +531,7 @@ export function createSpotScene(seed: number, round: number): SpotScene {
 /**
  * Which difference did a tap at (x, y) percentages on the given panel hit?
  * Returns the index of the nearest not-yet-found difference within
- * {@link SPOT_HIT_RADIUS}, or null for a miss. Distances correct for the
+ * the scene's hit radius (smaller on harder difficulties), or null. Distances correct for the
  * ~4:3 panel aspect (dy scaled by 0.75) so the tap target is a circle on
  * screen, not an ellipse.
  */
@@ -432,6 +541,7 @@ export function hitDifference(
   x: number,
   y: number,
   alreadyFound: ReadonlySet<number>,
+  radius: number = scene.hitRadius ?? SPOT_HIT_RADIUS,
 ): number | null {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   let bestIndex: number | null = null;
@@ -441,7 +551,7 @@ export function hitDifference(
     const anchorX = panel === 'A' ? diff.xA : diff.xB;
     const anchorY = panel === 'A' ? diff.yA : diff.yB;
     const distance = scaledDistance(x, y, anchorX, anchorY);
-    if (distance <= SPOT_HIT_RADIUS && distance < bestDistance) {
+    if (distance <= radius && distance < bestDistance) {
       bestDistance = distance;
       bestIndex = diff.index;
     }

@@ -26,6 +26,13 @@ describe('normalizeSpotBattle', () => {
     expect(battle.roundStartsAt).toBe('2026-12-24T17:01:00Z');
   });
 
+  it('keeps a valid difference_count and defaults old rows to 5', () => {
+    expect(normalizeSpotBattle({ id: 'b1', difference_count: 12 }).differenceCount).toBe(12);
+    expect(normalizeSpotBattle({ id: 'b1', difference_count: 8 }).differenceCount).toBe(8);
+    expect(normalizeSpotBattle({ id: 'b1' }).differenceCount).toBe(5);
+    expect(normalizeSpotBattle({ id: 'b1', difference_count: 7 }).differenceCount).toBe(5);
+  });
+
   it('falls back safely on unknown status and clamps the round', () => {
     const battle = normalizeSpotBattle({ id: 'b1', status: 'weird', current_round: 9 });
     expect(battle.status).toBe('waiting');

@@ -6,7 +6,9 @@ import {
   createSpotScene,
   hitDifference,
   rankSpotPlayers,
+  spotDifficultyForCount,
   spotObjectCount,
+  type SpotDifficulty,
   type SpotDifference,
   type SpotObject,
   type SpotScene,
@@ -51,7 +53,7 @@ describe('spotObjectCount', () => {
 });
 
 describe('SPOT_THEMES', () => {
-  it('has the five themes, each with a Greek label, icon and >=20 distinct emoji', () => {
+  it('has the five themes, each with a Greek label, icon and >=38 distinct emoji', () => {
     expect(SPOT_THEMES.map((t) => t.id)).toEqual([
       'garden',
       'beach',
@@ -62,7 +64,7 @@ describe('SPOT_THEMES', () => {
     for (const theme of SPOT_THEMES) {
       expect(theme.label.length).toBeGreaterThan(0);
       expect(theme.icon.length).toBeGreaterThan(0);
-      expect(theme.pool.length).toBeGreaterThanOrEqual(20);
+      expect(theme.pool.length).toBeGreaterThanOrEqual(38);
       expect(new Set(theme.pool).size).toBe(theme.pool.length);
     }
   });
@@ -206,7 +208,9 @@ function checkDifferenceSemantics(scene: SpotScene): void {
       expect(b?.emoji).toBe(a?.emoji);
       expect(b?.size).toBe(a?.size);
       // Clearly a different place, and the old spot is empty in B.
-      expect(scaledDistance(diff.xA, diff.yA, diff.xB, diff.yB)).toBeGreaterThanOrEqual(25);
+      expect(scaledDistance(diff.xA, diff.yA, diff.xB, diff.yB)).toBeGreaterThanOrEqual(
+        scene.difficulty === 'kids' ? 25 : scene.difficulty === 'family' ? 23 : 21,
+      );
       expect(objectAt(scene.objectsB, diff.xA, diff.yA)).toBeUndefined();
       expect(objectAt(scene.objectsA, diff.xB, diff.yB)).toBeUndefined();
     }
@@ -231,6 +235,9 @@ function checkDifferenceSemantics(scene: SpotScene): void {
 function syntheticScene(differences: SpotDifference[]): SpotScene {
   return {
     seed: 0,
+    difficulty: 'kids',
+    differenceCount: differences.length,
+    hitRadius: SPOT_HIT_RADIUS,
     themeId: 'garden',
     themeLabel: 'Κήπος',
     themeIcon: '🌻',
@@ -239,6 +246,95 @@ function syntheticScene(differences: SpotDifference[]): SpotScene {
     differences,
   };
 }
+
+
+describe('spot difficulties', () => {
+  const cases: Array<{
+    difficulty: SpotDifficulty;
+    differences: number;
+    types: Record<string, number>;
+    objects: [number, number, number];
+    hitRadius: number;
+    minSeparation: number;
+  }> = [
+    {
+      difficulty: 'kids', differences: 5,
+      types: { missing: 1, changed: 1, size: 1, moved: 1, extra: 1 },
+      objects: [15, 17, 19], hitRadius: 11, minSeparation: 11.5,
+    },
+    {
+      difficulty: 'family', differences: 8,
+      types: { missing: 2, changed: 2, size: 1, moved: 1, extra: 2 },
+      objects: [21, 23, 24], hitRadius: 9.5, minSeparation: 10,
+    },
+    {
+      difficulty: 'hard', differences: 12,
+      types: { missing: 3, changed: 3, size: 2, moved: 2, extra: 2 },
+      objects: [25, 26, 27], hitRadius: 8.5, minSeparation: 9,
+    },
+  ];
+
+  it('maps difference counts back to difficulties', () => {
+    expect(spotDifficultyForCount(5)).toBe('kids');
+    expect(spotDifficultyForCount(8)).toBe('family');
+    expect(spotDifficultyForCount(12)).toBe('hard');
+    expect(spotDifficultyForCount(7)).toBe('kids');
+  });
+
+  for (const c of cases) {
+    it(`${c.difficulty}: ${c.differences} clear differences, enough props`, () => {
+      for (const round of [1, 2, 3]) {
+        expect(spotObjectCount(round, c.difficulty)).toBe(c.objects[round - 1]);
+      }
+      for (let seed = 0; seed < 60; seed++) {
+        for (const round of [1, 2, 3]) {
+          const scene = createSpotScene(seed, round, c.difficulty);
+          expect(scene.difficulty).toBe(c.difficulty);
+          expect(scene.differenceCount).toBe(c.differences);
+          expect(scene.hitRadius).toBe(c.hitRadius);
+          expect(scene.differences).toHaveLength(c.differences);
+          expect(scene.differences.map((d) => d.index).sort((a, b) => a - b)).toEqual(
+            Array.from({ length: c.differences }, (_, i) => i),
+          );
+          const typeCounts: Record<string, number> = {};
+          for (const d of scene.differences) typeCounts[d.type] = (typeCounts[d.type] ?? 0) + 1;
+          expect(typeCounts).toEqual(c.types);
+          expect(scene.objectsA).toHaveLength(spotObjectCount(round, c.difficulty));
+          // B = A - missing + extra.
+          expect(scene.objectsB).toHaveLength(
+            scene.objectsA.length - (c.types.missing as number) + (c.types.extra as number),
+          );
+          for (const objects of [scene.objectsA, scene.objectsB]) {
+            expect(new Set(objects.map((o) => o.id)).size).toBe(objects.length);
+            expect(new Set(objects.map((o) => o.emoji)).size).toBe(objects.length);
+            expect(minSeparation(objects)).toBeGreaterThanOrEqual(c.minSeparation);
+            for (const obj of objects) {
+              expect(obj.x).toBeGreaterThanOrEqual(5);
+              expect(obj.x).toBeLessThanOrEqual(95);
+              expect(obj.y).toBeGreaterThanOrEqual(7);
+              expect(obj.y).toBeLessThanOrEqual(93);
+            }
+          }
+          checkDifferenceSemantics(scene);
+          // Every anchor hits its own difference (anchors are separated
+          // enough that the nearest hit is the right one).
+          for (const diff of scene.differences) {
+            expect(hitDifference(scene, 'A', diff.xA, diff.yA, new Set())).toBe(diff.index);
+            expect(hitDifference(scene, 'B', diff.xB, diff.yB, new Set())).toBe(diff.index);
+          }
+        }
+      }
+    });
+  }
+
+  it('is deterministic per difficulty and differs between difficulties', () => {
+    for (const difficulty of ['kids', 'family', 'hard'] as const) {
+      expect(createSpotScene(7, 2, difficulty)).toEqual(createSpotScene(7, 2, difficulty));
+    }
+    expect(createSpotScene(7, 2, 'family')).not.toEqual(createSpotScene(7, 2, 'kids'));
+    expect(createSpotScene(7, 2, 'hard')).not.toEqual(createSpotScene(7, 2, 'family'));
+  });
+});
 
 describe('hitDifference', () => {
   const scene = syntheticScene([

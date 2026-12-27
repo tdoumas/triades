@@ -321,6 +321,11 @@ export class CloudUi {
     return !this.overlay.hidden;
   }
 
+  /** Lobby/profile/leaderboard modal visible (music gate). */
+  get isModalOpen(): boolean {
+    return this.modalOpen;
+  }
+
   /** Android back button: close the cloud modal if one is open. */
   closeModalIfOpen(): boolean {
     if (!this.modalOpen) return false;

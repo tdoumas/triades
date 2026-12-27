@@ -43,13 +43,13 @@ export const GAMES: Record<GameId, GameInfo> = {
     id: 'spot',
     art: '🔍🌻🦋',
     name: 'Βρες τη Διαφορά',
-    sub: 'Βρες τις 5 διαφορές',
+    sub: 'Βρες τις διαφορές',
     cardClass: 'home-card-spot',
     help: [
-      { icon: '🖼️🖼️', text: 'Δύο εικόνες μοιάζουν πολύ… αλλά κρύβουν 5 διαφορές!' },
-      { icon: '👆', text: 'Πάτα εκεί που βλέπεις κάτι διαφορετικό, σε όποια εικόνα θέλεις.' },
-      { icon: '⭐', text: 'Κάθε διαφορά που βρίσκεις κερδίζει αστέρι και πόντους.' },
-      { icon: '💡', text: 'Αν κολλήσεις, πάτα τη λάμπα για βοήθεια.' },
+      { icon: '🖼️🖼️', text: 'Δύο εικόνες μοιάζουν πολύ… αλλά κρύβουν διαφορές!' },
+      { icon: '🟢🟡🔴', text: 'Διάλεξε δυσκολία: Παιδιά 5, Οικογενειακό 8, Δύσκολο 12 διαφορές.' },
+      { icon: '👆', text: 'Πάτα εκεί που βλέπεις κάτι διαφορετικό, σε όποια εικόνα θέλεις. Με δύο δάχτυλα κάνεις ζουμ!' },
+      { icon: '💡', text: 'Αν κολλήσεις, πάτα τη μεγάλη λάμπα για βοήθεια.' },
       { icon: '⚔️', text: 'Στη μάχη παίζετε 3 γύρους μαζί: όποιος πατήσει πρώτος τη διαφορά, την παίρνει!' },
     ],
   },
@@ -184,13 +184,36 @@ export function mergeSpotBest(
   };
 }
 
-export function spotRecordRows(best: SpotBest): RecordRow[] {
-  return [
-    { label: '⏱️ Γρηγορότερος γύρος', value: best.bestTimeMs !== null ? formatMs(best.bestTimeMs) : DASH },
-    { label: '❌ Λιγότερα λάθη', value: best.fewestMistakes !== null ? String(best.fewestMistakes) : DASH },
-    { label: '🌟 Τέλειοι γύροι (0 λάθη)', value: best.rounds > 0 ? String(best.perfectRounds) : DASH },
-    { label: '🖼️ Γύροι που ολοκλήρωσες', value: best.rounds > 0 ? String(best.rounds) : DASH },
-  ];
+export type SpotBests = Record<'kids' | 'family' | 'hard', SpotBest>;
+
+export function emptySpotBests(): SpotBests {
+  return { kids: emptySpotBest(), family: emptySpotBest(), hard: emptySpotBest() };
+}
+
+const SPOT_DIFFICULTY_LABELS: Array<[keyof SpotBests, string]> = [
+  ['kids', '🟢 Παιδιά (5)'],
+  ['family', '🟡 Οικογενειακό (8)'],
+  ['hard', '🔴 Δύσκολο (12)'],
+];
+
+export function spotRecordRows(bests: SpotBests): RecordRow[] {
+  const rows: RecordRow[] = SPOT_DIFFICULTY_LABELS.map(([key, label]) => {
+    const best = bests[key];
+    return {
+      label: `${label} · γρηγορότερος γύρος`,
+      value:
+        best.bestTimeMs !== null
+          ? `${formatMs(best.bestTimeMs)} · ${best.rounds} γύροι`
+          : DASH,
+    };
+  });
+  const perfect = Object.values(bests).reduce((sum, b) => sum + b.perfectRounds, 0);
+  const rounds = Object.values(bests).reduce((sum, b) => sum + b.rounds, 0);
+  rows.push({
+    label: '🌟 Τέλειοι γύροι (0 λάθη)',
+    value: rounds > 0 ? String(perfect) : DASH,
+  });
+  return rows;
 }
 
 export function drawRecordRows(): RecordRow[] {

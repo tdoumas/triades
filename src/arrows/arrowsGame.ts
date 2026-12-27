@@ -231,6 +231,11 @@ export class ArrowsGame {
     return status === 'countdown' || status === 'playing';
   }
 
+  /** Actual gameplay (not setup/menu/lobby/result): music gate. */
+  get isPlaying(): boolean {
+    return this.mode === 'solo' || this.battleActive;
+  }
+
   show(): void {
     this.visible = true;
     this.lastProfileId = this.deps.getProfile()?.id ?? null;

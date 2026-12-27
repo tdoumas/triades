@@ -116,6 +116,8 @@ export interface SpotBattle {
   seeds: number[];
   status: SpotBattleStatus;
   currentRound: number;
+  /** Differences per round chosen by the host: 5, 8 or 12. */
+  differenceCount: number;
   createdBy: string;
   startsAt: string | null;
   roundStartsAt: string | null;

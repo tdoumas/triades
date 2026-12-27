@@ -3,6 +3,7 @@ import {
   GAMES,
   arrowsRecordRows,
   emptySpotBest,
+  emptySpotBests,
   formatMs,
   lingoRecordRows,
   mergeSpotBest,
@@ -76,13 +77,16 @@ describe('spot bests', () => {
       perfectRounds: 1,
       rounds: 3,
     });
-    const rows = spotRecordRows(best);
-    expect(rows[0]?.value).toBe('1:00');
-    expect(rows[2]?.value).toBe('1');
+    const bests = emptySpotBests();
+    bests.kids = best;
+    const rows = spotRecordRows(bests);
+    expect(rows[0]?.value).toBe('1:00 · 3 γύροι');
+    expect(rows[1]?.value).toBe('—');
+    expect(rows[3]?.value).toBe('1');
   });
 
   it('shows dashes before any round', () => {
-    for (const row of spotRecordRows(emptySpotBest())) {
+    for (const row of spotRecordRows(emptySpotBests())) {
       expect(row.value).toBe('—');
     }
   });

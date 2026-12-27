@@ -10,14 +10,15 @@ import type {
 } from './types';
 
 /**
- * «Βρες τη Διαφορά» family battles: 2-4 players, 3 rounds, 5 differences
- * per round. Each difference is claimed by exactly one player; the server
+ * «Βρες τη Διαφορά» family battles: 2-4 players, 3 rounds, 5/8/12
+ * differences per round (host-chosen difficulty, kept on rematch).
+ * Each difference is claimed by exactly one player; the server
  * (claim_spot_difference) arbitrates races. All RPCs return the uniform
  * { battle, players, claims } state; claim additionally returns `claimed`.
  */
 
 export const SPOT_ROUNDS = 3;
-export const SPOT_DIFFERENCES_PER_ROUND = 5;
+export const SPOT_DIFFERENCE_COUNTS = [5, 8, 12] as const;
 
 const SPOT_STATUSES = ['waiting', 'countdown', 'playing', 'finished', 'cancelled', 'expired'];
 const SPOT_PLAYER_STATUSES = ['joined', 'ready', 'playing', 'finished', 'left'];
@@ -67,6 +68,11 @@ export function normalizeSpotBattle(value: unknown): SpotBattle {
     seeds,
     status: (SPOT_STATUSES.includes(status) ? status : 'waiting') as SpotBattle['status'],
     currentRound: Math.min(SPOT_ROUNDS, Math.max(1, Math.round(num(r, 'current_round', 'currentRound')) || 1)),
+    differenceCount: (SPOT_DIFFERENCE_COUNTS as readonly number[]).includes(
+      Math.round(num(r, 'difference_count', 'differenceCount')),
+    )
+      ? Math.round(num(r, 'difference_count', 'differenceCount'))
+      : 5,
     createdBy: str(r, 'created_by', 'createdBy'),
     startsAt: nullableStr(r, 'starts_at', 'startsAt'),
     roundStartsAt: nullableStr(r, 'round_starts_at', 'roundStartsAt'),
@@ -150,8 +156,8 @@ async function rpcSpotState(
   return state;
 }
 
-export function createSpotBattle(): Promise<SpotBattleState> {
-  return rpcSpotState('create_spot_battle', {});
+export function createSpotBattle(differenceCount = 5): Promise<SpotBattleState> {
+  return rpcSpotState('create_spot_battle', { p_difference_count: differenceCount });
 }
 
 export function joinSpotBattle(code: string): Promise<SpotBattleState> {
@@ -214,7 +220,7 @@ export async function fetchSpotBattleState(
   const { data: battleRow, error: battleError } = await supabase
     .from('spot_battles')
     .select(
-      'id,family_id,code,seeds,status,current_round,created_by,starts_at,round_starts_at,finished_at,winner_profile_id,expires_at,created_at',
+      'id,family_id,code,seeds,status,current_round,difference_count,created_by,starts_at,round_starts_at,finished_at,winner_profile_id,expires_at,created_at',
     )
     .eq('id', battleId)
     .maybeSingle();
