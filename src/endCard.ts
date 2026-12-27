@@ -2,7 +2,7 @@
  * Shared solo end-of-game card: a centered cream card over a
  * semi-transparent backdrop (the final board stays partly visible),
  * big title, performance stars, key stats and big touch buttons.
- * Used by Τριάδες, Βρες τη Διαφορά, Βέλη, Κουίζ and Lingo solo modes so
+ * Used by Τριάδες, Βρες τη Διαφορά, Βέλη, Κουίζ, Lingo and Μπλοκάκια solo modes so
  * every game ends the same way. Battle end screens are separate.
  *
  * Buttons carry a caller-supplied attribute string (e.g.
@@ -78,6 +78,21 @@ export function lingoStars(
   if (attemptsUsed * 3 <= maxAttempts) return 3;
   if (attemptsUsed * 3 <= maxAttempts * 2) return 2;
   return 1;
+}
+
+/**
+ * Μπλοκάκια: stars by final score, with gentler thresholds for kids.
+ * kids ⭐150 ⭐⭐350 ⭐⭐⭐600 · family/hard ⭐250 ⭐⭐550 ⭐⭐⭐950.
+ */
+export function blocksStars(
+  score: number,
+  difficulty: 'kids' | 'family' | 'hard',
+): number {
+  const thresholds = difficulty === 'kids' ? [150, 350, 600] : [250, 550, 950];
+  if (score >= (thresholds[2] as number)) return 3;
+  if (score >= (thresholds[1] as number)) return 2;
+  if (score >= (thresholds[0] as number)) return 1;
+  return 0;
 }
 
 export function starsHtml(stars: number): string {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   arrowsStars,
+  blocksStars,
   endCardHtml,
   quizStars,
   spotStars,
@@ -43,6 +44,18 @@ describe('tilesStars', () => {
     expect(tilesStars(4, 8)).toBe(2);
     expect(tilesStars(5, 8)).toBe(1);
     expect(tilesStars(8, 8)).toBe(1);
+  });
+});
+
+describe('blocksStars', () => {
+  it('uses gentler thresholds for kids', () => {
+    expect(blocksStars(149, 'kids')).toBe(0);
+    expect(blocksStars(150, 'kids')).toBe(1);
+    expect(blocksStars(350, 'kids')).toBe(2);
+    expect(blocksStars(600, 'kids')).toBe(3);
+    expect(blocksStars(249, 'family')).toBe(0);
+    expect(blocksStars(550, 'hard')).toBe(2);
+    expect(blocksStars(950, 'hard')).toBe(3);
   });
 });
 

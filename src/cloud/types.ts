@@ -456,3 +456,63 @@ export interface LingoBattleState {
   /** The secret word, only once the battle is finished. */
   word: string | null;
 }
+
+// --- «🧱 Μπλοκάκια» (block puzzle) battles -------------------------------
+
+export type BlocksBattleStatus =
+  | 'waiting'
+  | 'countdown'
+  | 'playing'
+  | 'finished'
+  | 'cancelled'
+  | 'expired';
+
+export type BlocksPlayerStatus =
+  | 'joined'
+  | 'ready'
+  | 'playing'
+  | 'finished'
+  | 'left';
+
+export interface BlocksBattle {
+  id: string;
+  familyId: string;
+  code: string;
+  difficulty: 'kids' | 'family' | 'hard';
+  /**
+   * Server seed for the shared piece sequence. Secret until the
+   * countdown starts: null while waiting (and never in the table the
+   * client can select from — it lives in blocks_secrets).
+   */
+  seed: number | null;
+  status: BlocksBattleStatus;
+  createdBy: string;
+  startsAt: string | null;
+  finishedAt: string | null;
+  winnerProfileId: string | null;
+  expiresAt: string | null;
+  createdAt: string | null;
+}
+
+export interface BlocksPlayer {
+  battleId: string;
+  profileId: string;
+  slot: number;
+  isHost: boolean;
+  ready: boolean;
+  status: BlocksPlayerStatus;
+  /** Live/final score; ranking is by score descending, ties share rank. */
+  score: number;
+  moves: number;
+  unitsCleared: number;
+  elapsedMs: number | null;
+  finishedAt: string | null;
+  rank: number | null;
+  displayName?: string;
+  avatar?: string;
+}
+
+export interface BlocksBattleState {
+  battle: BlocksBattle;
+  players: BlocksPlayer[];
+}

@@ -6,7 +6,7 @@
 
 import { speakGreek, stopSpeaking } from './speech';
 
-export type GameId = 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo';
+export type GameId = 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo' | 'blocks';
 
 export interface HelpLine {
   icon: string;
@@ -107,6 +107,20 @@ export const GAMES: Record<GameId, GameInfo> = {
       { icon: '🟨', text: 'Κίτρινο: το γράμμα υπάρχει, αλλά αλλού. ⬜ Γκρι: δεν υπάρχει.' },
       { icon: '🟢', text: 'Τα παιδιά παίζουν με 4 ή 5 γράμματα (🧒 Παιδιά 5), 10 προσπάθειες και βοήθεια 💡.' },
       { icon: '📅', text: 'Υπάρχει και η Λέξη της ημέρας, ίδια για όλους! Στη μάχη όλοι μαντεύουν την ίδια λέξη.' },
+    ],
+  },
+  blocks: {
+    id: 'blocks',
+    art: '🧱🟧🟦',
+    name: 'Μπλοκάκια',
+    sub: 'Γέμισε γραμμές και κουτιά',
+    cardClass: 'home-card-blocks',
+    help: [
+      { icon: '🧱', text: 'Σύρε τα 3 κομμάτια από κάτω στον πίνακα 9×9. Μπορείς και να πατήσεις κομμάτι και μετά θέση!' },
+      { icon: '✨', text: 'Γέμισε μια γραμμή, στήλη ή κουτί 3×3 και θα καθαρίσει. Πολλά μαζί = περισσότεροι πόντοι!' },
+      { icon: '🔥', text: 'Καθάρισε σε συνεχόμενες κινήσεις για σερί και έξτρα πόντους.' },
+      { icon: '🟢', text: 'Στα παιδιά τα κομμάτια είναι μικρά και έχεις 3 αναίρεσεις ↩️.' },
+      { icon: '⚔️', text: 'Στη μάχη όλοι παίρνουν τα ίδια κομμάτια με την ίδια σειρά. Κερδίζει το μεγαλύτερο σκορ!' },
     ],
   },
 };
@@ -307,4 +321,38 @@ export function lingoRecordRows(summary: LingoSummary): RecordRow[] {
     value: dailyRecord > 0 ? `🔥 σερί ${dailyBest} ημερών (καλύτερο ${dailyRecord})` : DASH,
   });
   return rows;
+}
+
+export interface BlocksBest {
+  bestScore: number;
+  games: number;
+}
+
+export type BlocksBests = Record<'kids' | 'family' | 'hard', BlocksBest>;
+
+export function emptyBlocksBests(): BlocksBests {
+  return {
+    kids: { bestScore: 0, games: 0 },
+    family: { bestScore: 0, games: 0 },
+    hard: { bestScore: 0, games: 0 },
+  };
+}
+
+const BLOCKS_DIFFICULTY_LABELS: Array<[keyof BlocksBests, string]> = [
+  ['kids', '🟢 Παιδιά'],
+  ['family', '🟡 Οικογενειακό'],
+  ['hard', '🔴 Δύσκολο'],
+];
+
+export function blocksRecordRows(bests: BlocksBests): RecordRow[] {
+  return BLOCKS_DIFFICULTY_LABELS.map(([key, label]) => {
+    const best = bests[key];
+    return {
+      label: `${label} · ρεκόρ`,
+      value:
+        best.games > 0
+          ? `${best.bestScore} · ${best.games} ${best.games === 1 ? 'παιχνίδι' : 'παιχνίδια'}`
+          : DASH,
+    };
+  });
 }

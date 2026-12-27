@@ -31,6 +31,13 @@ No secret keys belong in this repository or in the frontend.
   battles: `arrows_battles`/`arrows_players`, same seeded board,
   client-reported progress, finish-order ranking; mutual exclusion
   redefined across all four games. Apply after the draw migrations.
+- `migrations/20261227110000_blocks_game.sql` — «🧱 Μπλοκάκια» block
+  puzzle battles: `blocks_battles`/`blocks_players` plus
+  `blocks_secrets` (server-secret seed, RLS on with no client policies
+  or grants; revealed in RPC state only from countdown, fresh seed per
+  countdown), host-chosen difficulty, same seeded piece sequence,
+  score-descending ranking with shared ranks on ties; mutual exclusion
+  redefined across all seven games. Apply after the Lingo migrations.
 - `functions/family-auth/index.ts` — Edge Function, no external
   imports (REST + WebCrypto only).
 - `config.toml` — sets `verify_jwt = false` for `family-auth`.

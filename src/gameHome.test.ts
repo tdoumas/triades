@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   GAMES,
   arrowsRecordRows,
+  blocksRecordRows,
+  emptyBlocksBests,
   emptySpotBest,
   emptySpotBests,
   formatMs,
@@ -14,9 +16,9 @@ import {
 } from './gameHome';
 
 describe('game home metadata', () => {
-  it('covers all six games with help lines', () => {
+  it('covers all seven games with help lines', () => {
     expect(Object.keys(GAMES).sort()).toEqual(
-      ['arrows', 'draw', 'lingo', 'quiz', 'spot', 'tiles'].sort(),
+      ['arrows', 'blocks', 'draw', 'lingo', 'quiz', 'spot', 'tiles'].sort(),
     );
     for (const game of Object.values(GAMES)) {
       expect(game.help.length).toBeGreaterThanOrEqual(4);
@@ -130,5 +132,22 @@ describe('lingoRecordRows', () => {
     expect(rows[2]?.value).toBe('—');
     expect(rows[4]?.value).toContain('σερί 2');
     expect(rows[4]?.value).toContain('καλύτερο 4');
+  });
+});
+
+describe('blocksRecordRows', () => {
+  it('shows best score and games per difficulty, dashes when fresh', () => {
+    expect(blocksRecordRows(emptyBlocksBests()).map((r) => r.value)).toEqual([
+      '—',
+      '—',
+      '—',
+    ]);
+    const bests = emptyBlocksBests();
+    bests.kids = { bestScore: 420, games: 3 };
+    bests.hard = { bestScore: 980, games: 1 };
+    const rows = blocksRecordRows(bests);
+    expect(rows[0]?.value).toBe('420 · 3 παιχνίδια');
+    expect(rows[1]?.value).toBe('—');
+    expect(rows[2]?.value).toBe('980 · 1 παιχνίδι');
   });
 });

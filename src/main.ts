@@ -31,10 +31,13 @@ import { activeQuizRef, pendingQuizCode, setActiveQuizRef, setPendingQuizCode } 
 import { QuizGame, bindQuizJoinForm, loadQuizBest } from './quiz/quizGame';
 import { activeLingoRef, pendingLingoCode, setActiveLingoRef, setPendingLingoCode } from './cloud/lingoBattle';
 import { LingoGame, bindLingoJoinForm, lingoStatsSummary } from './lingo/lingoGame';
+import { activeBlocksRef, pendingBlocksCode, setActiveBlocksRef, setPendingBlocksCode } from './cloud/blocksBattle';
+import { BlocksGame, bindBlocksJoinForm, loadBlocksBests } from './blocks/blocksGame';
 import { endCardHtml, tilesStars, type EndCardOptions } from './endCard';
 import {
   GAMES,
   arrowsRecordRows,
+  blocksRecordRows,
   drawRecordRows,
   lingoRecordRows,
   quizRecordRows,
@@ -102,6 +105,12 @@ app.innerHTML = `
         <span class="home-card-name">Lingo</span>
         <span class="home-card-sub">Μάντεψε τη λέξη</span>
       </button>
+      <button id="homeBlocksBtn" class="home-card home-card-blocks home-card-wide" type="button">
+        <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
+        <span class="home-card-art" aria-hidden="true">🧱🟧🟦</span>
+        <span class="home-card-name">Μπλοκάκια</span>
+        <span class="home-card-sub">Γέμισε γραμμές και κουτιά</span>
+      </button>
       </div>
     </section>
 
@@ -147,6 +156,8 @@ app.innerHTML = `
     <section id="quizGame" class="quiz-game" hidden aria-label="Κουίζ"></section>
 
     <section id="lingoGame" class="lingo-game" hidden aria-label="Lingo"></section>
+
+    <section id="blocksGame" class="blocks-game" hidden aria-label="Μπλοκάκια"></section>
   </div>
 
   <div id="overlay" class="overlay" hidden>
@@ -189,7 +200,7 @@ interface BattleMode {
 let battleMode: BattleMode | null = null;
 
 /** Which top-level screen is visible: home picker or one of the games. */
-type Screen = 'home' | 'gameHome' | 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo';
+type Screen = 'home' | 'gameHome' | 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo' | 'blocks';
 let activeScreen: Screen = 'home';
 /** Game whose home page is shown (screen === 'gameHome'). */
 let currentGameHome: GameId = 'tiles';
@@ -199,6 +210,7 @@ let drawGame: DrawGame | null = null;
 let arrowsGame: ArrowsGame | null = null;
 let quizGame: QuizGame | null = null;
 let lingoGame: LingoGame | null = null;
+let blocksGame: BlocksGame | null = null;
 let applyingCloudProgress = false;
 
 function currentTheme() {
@@ -1054,6 +1066,8 @@ function gameplayActive(): boolean {
       return quizGame?.isPlaying ?? false;
     case 'lingo':
       return lingoGame?.isPlaying ?? false;
+    case 'blocks':
+      return blocksGame?.isPlaying ?? false;
     default:
       return false; // home hub + per-game pages
   }
@@ -1156,7 +1170,8 @@ function battleLocked(): boolean {
     (drawGame?.battleActive ?? false) ||
     (arrowsGame?.battleActive ?? false) ||
     (quizGame?.battleActive ?? false) ||
-    (lingoGame?.battleActive ?? false)
+    (lingoGame?.battleActive ?? false) ||
+    (blocksGame?.battleActive ?? false)
   );
 }
 
@@ -1222,6 +1237,9 @@ async function requestLeaveCurrentBattle(): Promise<void> {
       break;
     case 'lingo':
       await lingoGame?.requestLeaveBattle();
+      break;
+    case 'blocks':
+      await blocksGame?.requestLeaveBattle();
       break;
     default:
       break;
@@ -1307,6 +1325,7 @@ function showScreen(screen: Screen, force = false): void {
   document.body.classList.toggle('screen-arrows', screen === 'arrows');
   document.body.classList.toggle('screen-quiz', screen === 'quiz');
   document.body.classList.toggle('screen-lingo', screen === 'lingo');
+  document.body.classList.toggle('screen-blocks', screen === 'blocks');
   $('homeScreen').hidden = screen !== 'home';
   $('gameHomeScreen').hidden = screen !== 'gameHome';
   $('tileGame').hidden = screen !== 'tiles';
@@ -1315,6 +1334,7 @@ function showScreen(screen: Screen, force = false): void {
   $('arrowsGame').hidden = screen !== 'arrows';
   $('quizGame').hidden = screen !== 'quiz';
   $('lingoGame').hidden = screen !== 'lingo';
+  $('blocksGame').hidden = screen !== 'blocks';
   if (screen !== 'tiles') $('battleBar').hidden = true;
   else if (battleMode) $('battleBar').hidden = false;
   if (screen === 'spot') spotGame?.show();
@@ -1327,6 +1347,8 @@ function showScreen(screen: Screen, force = false): void {
   else quizGame?.hide();
   if (screen === 'lingo') lingoGame?.show();
   else lingoGame?.hide();
+  if (screen === 'blocks') blocksGame?.show();
+  else blocksGame?.hide();
   if (screen === 'home') renderHomeResume();
   if (screen === 'gameHome') renderGameHome();
   syncMusic();
@@ -1383,6 +1405,10 @@ $<HTMLButtonElement>('homeLingoBtn').addEventListener('click', () => {
   play('button');
   openGameHome('lingo');
 });
+$<HTMLButtonElement>('homeBlocksBtn').addEventListener('click', () => {
+  play('button');
+  openGameHome('blocks');
+});
 
 
 // --- Per-game home pages -------------------------------------------------
@@ -1412,6 +1438,8 @@ function gameRecordRows(game: GameId): RecordRow[] {
       return quizRecordRows(loadQuizBest(profileId));
     case 'lingo':
       return lingoRecordRows(lingoStatsSummary(profileId));
+    case 'blocks':
+      return blocksRecordRows(loadBlocksBests(profileId));
   }
 }
 
@@ -1478,6 +1506,10 @@ function playFromGameHome(): void {
       showScreen('lingo');
       lingoGame?.openSolo();
       break;
+    case 'blocks':
+      showScreen('blocks');
+      blocksGame?.openSolo();
+      break;
   }
 }
 
@@ -1507,6 +1539,10 @@ function battleFromGameHome(): void {
     case 'lingo':
       showScreen('lingo');
       lingoGame?.openBattle();
+      break;
+    case 'blocks':
+      showScreen('blocks');
+      blocksGame?.openBattle();
       break;
   }
 }
@@ -1626,6 +1662,14 @@ if (lingoParam) {
   window.history.replaceState(null, '', url.toString());
 }
 
+const blocksParam = new URLSearchParams(window.location.search).get('blocks');
+if (blocksParam) {
+  setPendingBlocksCode(normalizeCode(blocksParam));
+  const url = new URL(window.location.href);
+  url.searchParams.delete('blocks');
+  window.history.replaceState(null, '', url.toString());
+}
+
 const cloudUi = new CloudUi({
   getProgress: () => progress,
   applyProgress: (merged) => {
@@ -1714,6 +1758,17 @@ lingoGame = new LingoGame($('lingoGame'), {
 });
 bindLingoJoinForm($('lingoGame'), lingoGame);
 
+blocksGame = new BlocksGame($('blocksGame'), {
+  getProfile: () => cloudUi.currentProfile,
+  openProfile: () => cloudUi.openProfile(),
+  toast: (message) => showToast(message),
+  play,
+  vibrate: (pattern) => vibrate(pattern, progress.vibration),
+  onBattleActiveChange: () => updateNav(),
+  goHome: () => showScreen('home'),
+});
+bindBlocksJoinForm($('blocksGame'), blocksGame);
+
 // Landing screen: always the home game-picker, except when an invite
 // link was opened in this load (goes straight to its game). A pending
 // code or active battle from an earlier session only shows a resume
@@ -1730,7 +1785,9 @@ const inviteScreen: Screen | null = battleParam
           ? 'quiz'
           : lingoParam
             ? 'lingo'
-            : null;
+            : blocksParam
+              ? 'blocks'
+              : null;
 
 interface ResumeEntry {
   screen: Screen;
@@ -1787,6 +1844,9 @@ function resumeEntries(): ResumeEntry[] {
   add('lingo', '🔤 Lingo', activeLingoRef(), pendingLingoCode(), Boolean(lingoParam),
     () => { setActiveLingoRef(null); setPendingLingoCode(null); },
     (code) => lingoGame?.handlePendingCode(code));
+  add('blocks', '🧱 Μπλοκάκια', activeBlocksRef(), pendingBlocksCode(), Boolean(blocksParam),
+    () => { setActiveBlocksRef(null); setPendingBlocksCode(null); },
+    (code) => blocksGame?.handlePendingCode(code));
   return entries;
 }
 
@@ -1832,3 +1892,4 @@ if (drawParam) drawGame.handlePendingCode(normalizeCode(drawParam));
 if (arrowsParam) arrowsGame.handlePendingCode(normalizeCode(arrowsParam));
 if (quizParam) quizGame.handlePendingCode(normalizeCode(quizParam));
 if (lingoParam) lingoGame.handlePendingCode(normalizeCode(lingoParam));
+if (blocksParam) blocksGame.handlePendingCode(normalizeCode(blocksParam));

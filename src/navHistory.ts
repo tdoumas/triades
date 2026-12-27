@@ -17,7 +17,8 @@ export type NavScreen =
   | 'draw'
   | 'arrows'
   | 'quiz'
-  | 'lingo';
+  | 'lingo'
+  | 'blocks';
 
 export function navDepth(screen: NavScreen): number {
   if (screen === 'home') return 0;
