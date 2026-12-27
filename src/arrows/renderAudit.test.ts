@@ -61,4 +61,17 @@ describe('arrows render audit (giant oval regression)', () => {
     expect(game).not.toContain('modeChipsHtml');
     expect(css).not.toContain('mode-chip');
   });
+
+  it('board stretches vertically up to 1.35× instead of staying square', () => {
+    expect(game).toContain('preserveAspectRatio="none"');
+    expect(css).toMatch(
+      /\.arrows-board\s*\{[^}]*height:\s*min\(100cqh, calc\(min\(100cqw, 620px\) \* 1\.35\)\)/,
+    );
+  });
+
+  it('level picker selects are explicitly light (readable number)', () => {
+    expect(css).toMatch(
+      /\.tiles-level-label select\s*\{[^}]*background:\s*#fff[^}]*color-scheme:\s*light/,
+    );
+  });
 });

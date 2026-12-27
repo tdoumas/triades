@@ -166,6 +166,46 @@ function randomSeed(): number {
 }
 
 /**
+ * Nearest arrow body to a tap, measured in *rendered pixels*: the board
+ * may stretch vertically (up to 1.35×), so one grid cell is cellW px
+ * wide but cellH px tall. Ranking by pixel distance picks the line the
+ * finger actually sees as closest; the acceptance threshold scales with
+ * the larger cell side so midway taps between lines still count.
+ * (px, py) are grid coordinates of the tap.
+ */
+export function pickNearestArrow(
+  arrows: readonly Arrow[],
+  px: number,
+  py: number,
+  cellW: number,
+  cellH: number,
+): number | null {
+  let bestId: number | null = null;
+  let bestDist = 0.55 * Math.max(cellW, cellH);
+  for (const arrow of arrows) {
+    for (let i = 1; i < arrow.cells.length; i++) {
+      const [ax, ay] = arrow.cells[i - 1] as [number, number];
+      const [bx, by] = arrow.cells[i] as [number, number];
+      const x1 = (ax + 0.5) * cellW;
+      const y1 = (ay + 0.5) * cellH;
+      const dx = (bx - ax) * cellW;
+      const dy = (by - ay) * cellH;
+      const lenSq = dx * dx + dy * dy || 1;
+      const t = Math.min(
+        1,
+        Math.max(0, ((px * cellW - x1) * dx + (py * cellH - y1) * dy) / lenSq),
+      );
+      const dist = Math.hypot(px * cellW - (x1 + dx * t), py * cellH - (y1 + dy * t));
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestId = arrow.id;
+      }
+    }
+  }
+  return bestId;
+}
+
+/**
  * «🏹 Βέλη» — dense maze of long winding arrows filling a shape;
  * tap an arrow with a clear lane and it slithers off the grid;
  * a blocked tap costs a drop. Solo levels work for guests/offline;
@@ -481,6 +521,7 @@ export class ArrowsGame {
     return `<div class="arrows-stage">
       <div class="arrows-board" role="group" aria-label="Πλέγμα βελών">
         <svg class="arrows-svg" viewBox="-0.35 -0.35 ${size + 0.7} ${size + 0.7}"
+          preserveAspectRatio="none"
           data-arrows-interactive="${interactive ? '1' : '0'}"
           aria-hidden="false">
           ${maskCells}
@@ -794,35 +835,19 @@ export class ArrowsGame {
       this.mode === 'solo' ? this.solo : this.session?.board ?? null;
     if (!board) return null;
     const rect = svg.getBoundingClientRect();
-    if (rect.width === 0) return null;
+    if (rect.width === 0 || rect.height === 0) return null;
+    // The board stretches vertically (preserveAspectRatio="none"), so
+    // width and height map to the grid independently.
     const span = board.size + 0.7;
     const px = ((event.clientX - rect.left) / rect.width) * span - 0.35;
     const py = ((event.clientY - rect.top) / rect.height) * span - 0.35;
-    let bestId: number | null = null;
-    let bestDist = 0.55;
-    for (const arrow of board.arrows) {
-      for (let i = 1; i < arrow.cells.length; i++) {
-        const [ax, ay] = arrow.cells[i - 1] as [number, number];
-        const [bx, by] = arrow.cells[i] as [number, number];
-        const x1 = ax + 0.5;
-        const y1 = ay + 0.5;
-        const x2 = bx + 0.5;
-        const y2 = by + 0.5;
-        const dx = x2 - x1;
-        const dy = y2 - y1;
-        const lenSq = dx * dx + dy * dy || 1;
-        const t = Math.min(
-          1,
-          Math.max(0, ((px - x1) * dx + (py - y1) * dy) / lenSq),
-        );
-        const dist = Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestId = arrow.id;
-        }
-      }
-    }
-    return bestId;
+    return pickNearestArrow(
+      board.arrows,
+      px,
+      py,
+      rect.width / span,
+      rect.height / span,
+    );
   }
 
   private onKeyDown(event: KeyboardEvent): void {

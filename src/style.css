@@ -3137,10 +3137,26 @@ body.spot-mode .cloudbar {
 .arrows-game {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/* Arrows play screen: reclaim every pixel for the board — tighter app
+   padding/gaps and a shorter topbar, scoped to this screen only. */
+body.screen-arrows .app {
+  gap: 5px;
+  padding:
+    calc(6px + env(safe-area-inset-top))
+    calc(10px + env(safe-area-inset-right))
+    calc(6px + env(safe-area-inset-bottom))
+    calc(10px + env(safe-area-inset-left));
+}
+
+body.screen-arrows .topbar .icon-btn {
+  height: 38px;
+  min-width: 38px;
 }
 
 .arrows-game.arrows-scroll {
@@ -3151,10 +3167,10 @@ body.spot-mode .cloudbar {
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 5px;
-  min-height: 38px;
+  gap: 4px;
+  min-height: 30px;
   font-weight: 800;
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .arrows-pill {
@@ -3162,7 +3178,7 @@ body.spot-mode .cloudbar {
   align-items: center;
   gap: 3px;
   flex: none;
-  padding: 5px 9px;
+  padding: 3px 8px;
   border: 2px solid var(--accent-border);
   border-radius: 999px;
   background: var(--panel);
@@ -3185,6 +3201,14 @@ body.spot-mode .cloudbar {
 .arrows-leave-btn {
   margin-left: auto;
   flex: none;
+}
+
+.arrows-toolbar .arrows-icon-btn {
+  min-width: 34px;
+  min-height: 30px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 15px;
 }
 
 .arrows-icon-btn {
@@ -3218,11 +3242,15 @@ body.spot-mode .cloudbar {
   container-type: size;
 }
 
-/* Cream paper board; the silhouette is drawn by the arrow mass itself. */
+/* Cream paper board; the silhouette is drawn by the arrow mass itself.
+   Not square any more: the board takes the full stage width and grows
+   taller with the available height, stretching the grid vertically by
+   at most 1.35× (SVG preserveAspectRatio="none"). Height-limited
+   (landscape) stages fall back to a square, never a squashed board. */
 .arrows-board {
   position: relative;
   width: min(100cqw, 100cqh, 620px);
-  aspect-ratio: 1;
+  height: min(100cqh, calc(min(100cqw, 620px) * 1.35));
   border-radius: 18px;
   background: #f7efdd;
   box-shadow:
@@ -3373,12 +3401,12 @@ body.spot-mode .cloudbar {
   display: flex;
   justify-content: center;
   gap: 18px;
-  padding: 2px 0 4px;
+  padding: 0;
 }
 
 .arrows-round-btn {
-  width: 56px;
-  height: 56px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   border: 2px solid rgba(160, 125, 75, 0.45);
   background: #fbf5e6;
@@ -3590,19 +3618,19 @@ body.spot-mode .cloudbar {
 .arrows-scoreboard {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 4px;
   justify-content: center;
 }
 
 .arrows-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 10px;
+  gap: 4px;
+  padding: 2px 8px;
   border: 2px solid var(--accent-border);
   border-radius: 999px;
   background: var(--panel);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   max-width: 100%;
 }
@@ -5772,17 +5800,25 @@ body.screen-tiles .logo { color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35
   gap: 8px;
   font-size: 17px;
 }
-#tilesLevelSelect {
+/* Both pickers (Τριάδες + Βέλη): explicit light select so the number
+   stays readable even when the OS/browser is in dark mode. */
+.tiles-level-label select {
   height: 42px;
   min-width: 70px;
-  border: 2px solid rgba(38, 50, 56, 0.2);
+  border: 2px solid rgba(38, 50, 56, 0.35);
   border-radius: 12px;
   background: #fff;
-  color: #263238;
+  color: #16294d;
+  color-scheme: light;
   font-size: 19px;
   font-weight: 900;
   text-align: center;
   cursor: pointer;
+}
+.tiles-level-label select:disabled {
+  background: #eceff1;
+  color: #546e7a;
+  opacity: 1;
 }
 .tiles-level-unlocked {
   font-size: 12.5px;
