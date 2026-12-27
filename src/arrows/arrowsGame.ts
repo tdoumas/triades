@@ -273,6 +273,28 @@ export class ArrowsGame {
     this.render(true);
   }
 
+  /** Solo level shown on the game-page picker. */
+  get soloLevel(): number {
+    return this.solo.level;
+  }
+
+  get soloUnlockedLevel(): number {
+    return this.soloProgress.unlockedLevel;
+  }
+
+  /** Game-page level picker: jump to an unlocked solo level. */
+  selectSoloLevel(level: number): void {
+    if (this.battleActive) return;
+    this.reloadSoloForProfile();
+    const target = Math.min(
+      this.soloProgress.unlockedLevel,
+      Math.max(1, Math.round(level) || 1),
+    );
+    if (target === this.solo.level && this.solo.status === 'playing') return;
+    this.mode = 'solo';
+    this.startSoloLevel(target, randomSeed());
+  }
+
   /** From the game home page: battle creation/join menu (or live battle). */
   openBattle(): void {
     this.mode = this.session ? 'battle' : 'menu';
@@ -380,16 +402,6 @@ export class ArrowsGame {
     ].join('|');
   }
 
-  private modeChipsHtml(): string {
-    return `<span class="arrows-mode-chips" role="group" aria-label="Τρόπος παιχνιδιού">
-      <button type="button" class="arrows-mode-chip${this.mode === 'solo' ? ' active' : ''}"
-        data-arrows-action="mode-solo" aria-pressed="${this.mode === 'solo'}"
-        aria-label="Μόνος μου" title="Μόνος μου">👤</button>
-      <button type="button" class="arrows-mode-chip${this.mode !== 'solo' ? ' active' : ''}"
-        data-arrows-action="mode-battle" aria-pressed="${this.mode !== 'solo'}"
-        aria-label="Μάχη" title="Μάχη">⚔️</button>
-    </span>`;
-  }
 
   private heartsHtml(hearts: number): string {
     const icons = Array.from({ length: ARROWS_HEARTS }, (_, i) => {
@@ -397,7 +409,7 @@ export class ArrowsGame {
       const empty = i >= hearts;
       return `<span class="arrows-heart${lost ? ' heart-lost' : ''}${empty ? ' drop-empty' : ''}" aria-hidden="true">💧</span>`;
     }).join('');
-    return `<span class="arrows-hearts" data-arrows-hearts aria-label="Σταγόνες ${hearts} από ${ARROWS_HEARTS}">${icons}</span>`;
+    return `<span class="arrows-pill arrows-hearts" data-arrows-hearts aria-label="Σταγόνες ${hearts} από ${ARROWS_HEARTS}">${icons}</span>`;
   }
 
   private arrowSvg(board: ArrowsState, arrow: Arrow, interactive: boolean): string {
@@ -417,8 +429,7 @@ export class ArrowsGame {
       .join(' ');
     return `<g class="${classes}" data-arrows-arrow="${arrow.id}"
         ${interactive ? 'role="button" tabindex="0"' : ''} aria-label="Βέλος ${ARROW_DIR_LABEL[arrow.dir]}">
-      <polyline class="arrows-hit" points="${points}" />
-      <polyline class="arrows-body" points="${points}" />
+      <polyline class="arrows-body" fill="none" points="${points}" />
       <polygon class="arrows-head" points="${headPoints}" />
     </g>`;
   }
@@ -528,17 +539,12 @@ export class ArrowsGame {
   private soloHtml(): string {
     const s = this.solo;
     return `
-      <div class="arrows-toolbar">
-        <button type="button" class="arrows-icon-btn" data-arrows-action="solo-prev"
-          ${s.level <= 1 ? 'disabled' : ''} aria-label="Προηγούμενο επίπεδο">‹</button>
-        <span class="arrows-level" aria-label="Επίπεδο ${s.level}">🏹 ${s.level}${s.shape ? ` ${s.shape.emoji} ${s.shape.name}` : ''}</span>
-        <button type="button" class="arrows-icon-btn" data-arrows-action="solo-next-level"
-          ${s.level >= this.soloProgress.unlockedLevel ? 'disabled' : ''}
-          aria-label="Επόμενο επίπεδο">›</button>
+      <div class="arrows-toolbar" aria-label="Κατάσταση παιχνιδιού">
+        <span class="arrows-pill arrows-pill-level" aria-label="Επίπεδο ${s.level}">🏹 ${s.level}</span>
+        ${s.shape ? `<span class="arrows-pill arrows-pill-shape">${s.shape.emoji} ${s.shape.name}</span>` : ''}
         ${this.heartsHtml(s.hearts)}
-        <span class="arrows-remaining" data-arrows-remaining aria-label="Μένουν ${s.arrows.length} βέλη">🎯 ${s.arrows.length}</span>
-        <span class="arrows-timer" data-arrows-timer>⏱️ ${formatTime(this.soloElapsedMs)}</span>
-        ${this.modeChipsHtml()}
+        <span class="arrows-pill" data-arrows-remaining aria-label="Μένουν ${s.arrows.length} βέλη">🎯 ${s.arrows.length}</span>
+        <span class="arrows-pill" data-arrows-timer>⏱️ ${formatTime(this.soloElapsedMs)}</span>
       </div>
       ${this.boardHtml(s, s.status === 'playing')}
       <div class="arrows-round-btns">
@@ -554,14 +560,12 @@ export class ArrowsGame {
 
   private menuHtml(profile: Profile | null): string {
     if (!isCloudConfigured()) {
-      return `<div class="arrows-toolbar">${this.modeChipsHtml()}</div>
-        <p class="arrows-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
+      return `        <p class="arrows-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
     }
     if (!profile) {
       const pending = pendingArrowsCode();
       return `
-        <div class="arrows-toolbar">${this.modeChipsHtml()}</div>
-        <p class="arrows-prompt">⚔️ Οι μάχες παίζονται με προφίλ, με όλη την οικογένεια!</p>
+                <p class="arrows-prompt">⚔️ Οι μάχες παίζονται με προφίλ, με όλη την οικογένεια!</p>
         ${pending ? `<p class="arrows-note">Ο κωδικός <strong>${escapeHtml(pending)}</strong> κρατήθηκε· θα μπεις μόλις συνδεθείς.</p>` : ''}
         <div class="arrows-controls">
           <button type="button" class="arrows-big-btn primary" data-arrows-action="open-profile">👤 Προφίλ</button>
@@ -577,8 +581,7 @@ export class ArrowsGame {
       )
       .join('');
     return `
-      <div class="arrows-toolbar">${this.modeChipsHtml()}</div>
-      <p class="arrows-prompt">⚔️ 2–4 παίκτες · ίδια πίστα · ποιος θα διώξει όλα τα βέλη πρώτος;</p>
+            <p class="arrows-prompt">⚔️ 2–4 παίκτες · ίδια πίστα · ποιος θα διώξει όλα τα βέλη πρώτος;</p>
       ${
         active && active.profileId === profile.id
           ? `<div class="arrows-controls">
@@ -660,8 +663,7 @@ export class ArrowsGame {
   private battleHtml(profile: Profile | null): string {
     const session = this.session;
     if (!session?.state) {
-      return `<div class="arrows-toolbar">${this.modeChipsHtml()}</div>
-        <p class="arrows-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
+      return `        <p class="arrows-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
     }
     const { battle, players } = session.state;
     const me = players.find((player) => player.profileId === profile?.id) ?? null;
@@ -676,8 +678,7 @@ export class ArrowsGame {
 
     if (battle.status === 'waiting') {
       return `
-        <div class="arrows-toolbar">${this.modeChipsHtml()}</div>
-        <p class="arrows-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
+                <p class="arrows-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
         <p class="arrows-note">🏹 Επίπεδο ${battle.level}${arrowsLevelParams(battle.level).shape ? ` · ${arrowsLevelParams(battle.level).shape?.emoji} ${arrowsLevelParams(battle.level).shape?.name}` : ''} · ${battle.totalArrows} βέλη · 💧💧💧</p>
         <p class="arrows-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
         <div class="arrows-controls">
@@ -714,8 +715,7 @@ export class ArrowsGame {
       const ranked = rankArrowsPlayers(players);
       const myRank = ranked.find((player) => player.profileId === profile?.id)?.rank;
       return `
-        <div class="arrows-toolbar">${this.modeChipsHtml()}</div>
-        <p class="arrows-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
+                <p class="arrows-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
         ${this.resultListHtml(session.state, profile)}
         <div class="arrows-controls">
           <button type="button" class="arrows-big-btn primary" data-arrows-action="rematch" ${this.busy ? 'disabled' : ''}>🔁 Ρεβάνς για όλους</button>
@@ -732,13 +732,12 @@ export class ArrowsGame {
         ? Math.max(0, Date.now() - Date.parse(battle.startsAt))
         : 0;
     return `
-      <div class="arrows-toolbar">
-        <span class="arrows-level" aria-label="Επίπεδο ${battle.level}">🏹 ${battle.level}${board?.shape ? ` ${board.shape.emoji} ${board.shape.name}` : ''}</span>
+      <div class="arrows-toolbar" aria-label="Κατάσταση μάχης">
+        <span class="arrows-pill arrows-pill-level" aria-label="Επίπεδο ${battle.level}">🏹 ${battle.level}</span>
         ${board ? this.heartsHtml(board.hearts) : ''}
-        <span class="arrows-remaining" data-arrows-remaining>🎯 ${board?.arrows.length ?? battle.totalArrows}</span>
-        <span class="arrows-timer" data-arrows-timer>⏱️ ${formatTime(elapsedMs)}</span>
-        ${this.modeChipsHtml()}
-        <button type="button" class="arrows-icon-btn" data-arrows-action="leave"
+        <span class="arrows-pill" data-arrows-remaining>🎯 ${board?.arrows.length ?? battle.totalArrows}</span>
+        <span class="arrows-pill" data-arrows-timer>⏱️ ${formatTime(elapsedMs)}</span>
+        <button type="button" class="arrows-icon-btn arrows-leave-btn" data-arrows-action="leave"
           aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
       </div>
       ${this.scoreboardHtml(session.state, profile)}
@@ -988,22 +987,6 @@ export class ArrowsGame {
       el.classList.toggle('shake', id === arrowId);
       el.classList.toggle('blocker', this.blockerIds.has(id));
     }
-    const el = this.root.querySelector<SVGGElement>(
-      `[data-arrows-arrow="${arrowId}"]`,
-    );
-    if (el && !reducedMotion()) {
-      el.animate(
-        [
-          { transform: 'translate(0px, 0px)' },
-          { transform: 'translate(-0.09px, 0px)' },
-          { transform: 'translate(0.09px, 0px)' },
-          { transform: 'translate(-0.06px, 0px)' },
-          { transform: 'translate(0.04px, 0px)' },
-          { transform: 'translate(0px, 0px)' },
-        ],
-        { duration: 420, easing: 'ease-in-out' },
-      );
-    }
     if (this.shakeTimer !== null) window.clearTimeout(this.shakeTimer);
     this.shakeTimer = window.setTimeout(() => {
       this.shakeId = null;
@@ -1212,7 +1195,6 @@ export class ArrowsGame {
           const win = snakeWindow(track, body, snakeEase(t) * maxTravel, 0.12);
           const pts = win.points.map(([x, y]) => `${x},${y}`).join(' ');
           el.querySelector('.arrows-body')?.setAttribute('points', pts);
-          el.querySelector('.arrows-hit')?.setAttribute('points', pts);
           el.querySelector('.arrows-head')?.setAttribute(
             'points',
             headPolygon(win.head, win.headDir),

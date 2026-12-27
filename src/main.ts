@@ -438,6 +438,32 @@ function tilesLevelPickerHtml(): string {
     </div>`;
 }
 
+
+/** Level selector lives on the Βέλη game page, not over the board. */
+function arrowsLevelPickerHtml(): string {
+  const profileId = cloudUi?.currentProfile?.id ?? null;
+  const progress = loadArrowsSoloProgress(profileId);
+  const current = arrowsGame?.soloLevel ?? progress.currentLevel;
+  const unlocked = Math.max(progress.unlockedLevel, arrowsGame?.soloUnlockedLevel ?? 1);
+  const options: string[] = [];
+  for (let level = 1; level <= unlocked; level++) {
+    options.push(
+      `<option value="${level}"${level === current ? ' selected' : ''}>${level}</option>`,
+    );
+  }
+  const locked = arrowsGame?.battleActive ?? false;
+  return `<div class="tiles-level-picker">
+      <button type="button" class="tiles-level-nav" data-game-home="arrows-level-prev"
+        aria-label="Προηγούμενο επίπεδο" ${locked || current <= 1 ? 'disabled' : ''}>‹</button>
+      <label class="tiles-level-label">🏹 Επίπεδο
+        <select id="arrowsLevelSelect" aria-label="Επιλογή επιπέδου" ${locked ? 'disabled' : ''}>${options.join('')}</select>
+      </label>
+      <button type="button" class="tiles-level-nav" data-game-home="arrows-level-next"
+        aria-label="Επόμενο επίπεδο" ${locked || current >= unlocked ? 'disabled' : ''}>›</button>
+      <span class="tiles-level-unlocked">ξεκλείδωτο έως ${unlocked}</span>
+    </div>`;
+}
+
 let themeSelectorSignature = '';
 
 function renderThemeSelector(): void {
@@ -1416,6 +1442,7 @@ function renderGameHome(): void {
     <button type="button" class="game-home-play" data-game-home="play">▶️ Παίξε</button>
     <button type="button" class="game-home-battle" data-game-home="battle">⚔️ Μάχη</button>
     ${currentGameHome === 'tiles' ? tilesLevelPickerHtml() : ''}
+    ${currentGameHome === 'arrows' ? arrowsLevelPickerHtml() : ''}
     <div class="game-home-row">
       <button type="button" class="game-home-tab${gameHomePanel === 'help' ? ' active' : ''}"
         data-game-home="help" aria-pressed="${gameHomePanel === 'help'}">📖 Πώς παίζεται</button>
@@ -1522,14 +1549,29 @@ $('gameHomeScreen').addEventListener('click', (event) => {
         renderGameHome();
       }
       break;
+    case 'arrows-level-prev':
+      arrowsGame?.selectSoloLevel((arrowsGame?.soloLevel ?? 1) - 1);
+      renderGameHome();
+      break;
+    case 'arrows-level-next':
+      arrowsGame?.selectSoloLevel((arrowsGame?.soloLevel ?? 1) + 1);
+      renderGameHome();
+      break;
   }
 });
 
 $('gameHomeScreen').addEventListener('change', (event) => {
-  const select = (event.target as HTMLElement).closest<HTMLSelectElement>('#tilesLevelSelect');
-  if (!select) return;
+  const tilesSelect = (event.target as HTMLElement).closest<HTMLSelectElement>('#tilesLevelSelect');
+  if (tilesSelect) {
+    play('button');
+    startLevel(Number(tilesSelect.value));
+    renderGameHome();
+    return;
+  }
+  const arrowsSelect = (event.target as HTMLElement).closest<HTMLSelectElement>('#arrowsLevelSelect');
+  if (!arrowsSelect) return;
   play('button');
-  startLevel(Number(select.value));
+  arrowsGame?.selectSoloLevel(Number(arrowsSelect.value));
   renderGameHome();
 });
 

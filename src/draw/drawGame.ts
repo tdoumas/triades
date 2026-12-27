@@ -322,16 +322,6 @@ export class DrawGame {
     );
   }
 
-  private modeChipsHtml(): string {
-    return `<span class="draw-mode-chips" role="group" aria-label="Τρόπος παιχνιδιού">
-      <button type="button" class="draw-mode-chip${this.mode === 'practice' ? ' active' : ''}"
-        data-draw-action="mode-practice" aria-pressed="${this.mode === 'practice'}"
-        aria-label="Ζωγραφική μόνος μου" title="Ζωγραφική μόνος μου">🎨</button>
-      <button type="button" class="draw-mode-chip${this.mode !== 'practice' ? ' active' : ''}"
-        data-draw-action="mode-battle" aria-pressed="${this.mode !== 'practice'}"
-        aria-label="Μάχη" title="Μάχη">⚔️</button>
-    </span>`;
-  }
 
   private difficultyChipsHtml(
     selected: DrawDifficulty,
@@ -406,7 +396,6 @@ export class DrawGame {
     return `
       <div class="draw-toolbar">
         <span class="draw-round">🎨 Ζωγράφισε!</span>
-        ${this.modeChipsHtml()}
         <button type="button" class="draw-icon-btn" data-draw-action="practice-new"
           aria-label="Νέο θέμα" title="Νέο θέμα">🔀</button>
       </div>
@@ -418,14 +407,12 @@ export class DrawGame {
 
   private menuHtml(profile: Profile | null): string {
     if (!isCloudConfigured()) {
-      return `<div class="draw-toolbar">${this.modeChipsHtml()}</div>
-        <p class="draw-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
+      return `        <p class="draw-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
     }
     if (!profile) {
       const pending = pendingDrawCode();
       return `
-        <div class="draw-toolbar">${this.modeChipsHtml()}</div>
-        <p class="draw-prompt">🎨 Οι μάχες παίζονται με προφίλ, με όλη την οικογένεια!</p>
+                <p class="draw-prompt">🎨 Οι μάχες παίζονται με προφίλ, με όλη την οικογένεια!</p>
         ${pending ? `<p class="draw-note">Ο κωδικός <strong>${escapeHtml(pending)}</strong> κρατήθηκε· θα μπεις μόλις συνδεθείς.</p>` : ''}
         <div class="draw-controls">
           <button type="button" class="draw-big-btn primary" data-draw-action="open-profile">👤 Προφίλ</button>
@@ -434,8 +421,7 @@ export class DrawGame {
     const pending = pendingDrawCode();
     const active = activeDrawRef();
     return `
-      <div class="draw-toolbar">${this.modeChipsHtml()}</div>
-      <p class="draw-prompt">🎨 2–4 παίκτες · όλοι ζωγραφίζουν από μία φορά · μάντεψε Ποιος, Τι, Πού!</p>
+            <p class="draw-prompt">🎨 2–4 παίκτες · όλοι ζωγραφίζουν από μία φορά · μάντεψε Ποιος, Τι, Πού!</p>
       ${
         active && active.profileId === profile.id
           ? `<div class="draw-controls">
@@ -539,8 +525,7 @@ export class DrawGame {
   private battleHtml(profile: Profile | null): string {
     const session = this.session;
     if (!session?.state) {
-      return `<div class="draw-toolbar">${this.modeChipsHtml()}</div>
-        <p class="draw-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
+      return `        <p class="draw-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
     }
     const state = session.state;
     const { battle, players, round } = state;
@@ -555,8 +540,7 @@ export class DrawGame {
 
     if (battle.status === 'waiting') {
       return `
-        <div class="draw-toolbar">${this.modeChipsHtml()}</div>
-        <p class="draw-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
+                <p class="draw-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
         <p class="draw-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
         <p class="draw-note">${DIFFICULTY_ICON[battle.difficulty]} Δυσκολία: ${DIFFICULTY_LABEL[battle.difficulty]}</p>
         <div class="draw-controls">
@@ -592,8 +576,7 @@ export class DrawGame {
     if (battle.status === 'finished') {
       const myRank = players.find((player) => player.profileId === profile?.id)?.rank;
       return `
-        <div class="draw-toolbar">${this.modeChipsHtml()}</div>
-        <p class="draw-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
+                <p class="draw-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
         ${this.scoreboardHtml(state, profile)}
         ${this.revealHtml(state, profile)}
         <div class="draw-controls">
@@ -617,7 +600,6 @@ export class DrawGame {
       <div class="draw-toolbar">
         <span class="draw-round" aria-label="Γύρος ${battle.currentRound} από ${battle.roundsTotal}">🎨 ${battle.currentRound}/${battle.roundsTotal}</span>
         <span class="draw-timer" data-draw-timer aria-live="off">⏱️</span>
-        ${this.modeChipsHtml()}
         <button type="button" class="draw-icon-btn" data-draw-action="leave"
           aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
       </div>

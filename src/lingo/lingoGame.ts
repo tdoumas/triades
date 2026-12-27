@@ -429,16 +429,6 @@ export class LingoGame {
     ].join('|');
   }
 
-  private modeChipsHtml(): string {
-    return `<span class="lingo-mode-chips" role="group" aria-label="Τρόπος παιχνιδιού">
-      <button type="button" class="lingo-mode-chip${this.mode === 'solo' ? ' active' : ''}"
-        data-lingo-action="mode-solo" aria-pressed="${this.mode === 'solo'}"
-        aria-label="Μόνος μου" title="Μόνος μου">👤</button>
-      <button type="button" class="lingo-mode-chip${this.mode !== 'solo' ? ' active' : ''}"
-        data-lingo-action="mode-battle" aria-pressed="${this.mode !== 'solo'}"
-        aria-label="Μάχη" title="Μάχη">⚔️</button>
-    </span>`;
-  }
 
   private difficultyChipsHtml(
     selected: LingoDifficulty,
@@ -661,8 +651,7 @@ export class LingoGame {
     const info = lingoDifficultyInfo(this.soloDifficulty);
     if (this.soloPhase === 'setup') {
       return `
-        <div class="lingo-toolbar">${this.modeChipsHtml()}</div>
-        <p class="lingo-prompt">🔤 Μάντεψε τη λέξη με ${info.wordLength} γράμματα σε ${info.maxAttempts} προσπάθειες!</p>
+                <p class="lingo-prompt">🔤 Μάντεψε τη λέξη με ${info.wordLength} γράμματα σε ${info.maxAttempts} προσπάθειες!</p>
         <p class="lingo-legend"><span class="lingo-legend-tile green">Α</span> σωστή θέση
           <span class="lingo-legend-tile yellow">Β</span> υπάρχει αλλού
           <span class="lingo-legend-tile gray">Γ</span> δεν υπάρχει</p>
@@ -734,7 +723,6 @@ export class LingoGame {
     return `
       <div class="lingo-toolbar">
         <span class="lingo-progress">${headerLabel}${category ? ` · ${category}` : ''}</span>
-        ${this.modeChipsHtml()}
       </div>
       <div class="lingo-board-wrap">
         ${board}
@@ -1001,14 +989,12 @@ export class LingoGame {
 
   private menuHtml(profile: Profile | null): string {
     if (!isCloudConfigured()) {
-      return `<div class="lingo-toolbar">${this.modeChipsHtml()}</div>
-        <p class="lingo-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
+      return `        <p class="lingo-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
     }
     if (!profile) {
       const pending = pendingLingoCode();
       return `
-        <div class="lingo-toolbar">${this.modeChipsHtml()}</div>
-        <p class="lingo-prompt">⚔️ Οι μάχες παίζονται με προφίλ, με όλη την οικογένεια!</p>
+                <p class="lingo-prompt">⚔️ Οι μάχες παίζονται με προφίλ, με όλη την οικογένεια!</p>
         ${pending ? `<p class="lingo-note">Ο κωδικός <strong>${escapeHtml(pending)}</strong> κρατήθηκε· θα μπεις μόλις συνδεθείς.</p>` : ''}
         <div class="lingo-controls">
           <button type="button" class="lingo-big-btn primary" data-lingo-action="open-profile">👤 Προφίλ</button>
@@ -1018,8 +1004,7 @@ export class LingoGame {
     const active = activeLingoRef();
     const info = lingoDifficultyInfo(this.battleDifficulty);
     return `
-      <div class="lingo-toolbar">${this.modeChipsHtml()}</div>
-      <p class="lingo-prompt">⚔️ 2–4 παίκτες · ίδια μυστική λέξη · κερδίζει όποιος τη βρει με λιγότερες προσπάθειες!</p>
+            <p class="lingo-prompt">⚔️ 2–4 παίκτες · ίδια μυστική λέξη · κερδίζει όποιος τη βρει με λιγότερες προσπάθειες!</p>
       ${
         active && active.profileId === profile.id
           ? `<div class="lingo-controls">
@@ -1101,8 +1086,7 @@ export class LingoGame {
   private battleHtml(profile: Profile | null): string {
     const session = this.session;
     if (!session?.state) {
-      return `<div class="lingo-toolbar">${this.modeChipsHtml()}</div>
-        <p class="lingo-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
+      return `        <p class="lingo-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
     }
     const { battle, players } = session.state;
     const me = players.find((player) => player.profileId === profile?.id) ?? null;
@@ -1117,8 +1101,7 @@ export class LingoGame {
 
     if (battle.status === 'waiting') {
       return `
-        <div class="lingo-toolbar">${this.modeChipsHtml()}</div>
-        <p class="lingo-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
+                <p class="lingo-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
         <p class="lingo-note">🔤 ${lingoDifficultyLabel(battle.difficulty)} · ${battle.wordLength} γράμματα · ${battle.maxAttempts} προσπάθειες · ${lingoVariantLabel(battle.variant)}${battle.hardMode ? ' · 🔥 Σκληρός κανόνας' : ''}</p>
         <p class="lingo-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
         <div class="lingo-controls">
@@ -1160,8 +1143,7 @@ export class LingoGame {
       const ranked = rankLingoPlayers(players);
       const myRank = ranked.find((player) => player.profileId === profile?.id)?.rank;
       return `
-        <div class="lingo-toolbar">${this.modeChipsHtml()}</div>
-        <p class="lingo-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
+                <p class="lingo-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
         <p class="lingo-note">Η λέξη ήταν <strong>${escapeHtml(session.state.word ?? '')}</strong>${session.state.categoryEmoji ? ` ${session.state.categoryEmoji}` : ''} · ${lingoDifficultyLabel(battle.difficulty)} · ${lingoVariantLabel(battle.variant)}${battle.hardMode ? ' · 🔥' : ''}</p>
         ${this.boardHtml(myGuesses, '', battle.wordLength, battle.maxAttempts, false, session.state.firstLetter)}
         ${this.resultListHtml(session.state, profile)}

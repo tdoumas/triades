@@ -2434,18 +2434,6 @@ body.spot-mode .cloudbar {
   white-space: nowrap;
 }
 
-.spot-mode-chips {
-  display: inline-flex;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.spot-toolbar .spot-stars + .spot-score + .spot-mode-chips,
-.spot-toolbar .spot-stars + .spot-mode-chips {
-  margin-left: 0;
-}
-
-.spot-mode-chip,
 .spot-icon-btn {
   width: 36px;
   height: 36px;
@@ -2461,17 +2449,11 @@ body.spot-mode .cloudbar {
   box-shadow: 0 3px 10px var(--shadow-color);
 }
 
-.spot-mode-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
 .spot-icon-btn.primary {
   background: var(--accent);
   border-color: var(--accent);
 }
 
-.spot-mode-chip:active,
 .spot-icon-btn:active {
   transform: scale(0.94);
 }
@@ -2679,13 +2661,6 @@ body.spot-mode .cloudbar {
   color: #e03131;
 }
 
-.draw-mode-chips {
-  display: inline-flex;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.draw-mode-chip,
 .draw-icon-btn {
   width: 36px;
   height: 36px;
@@ -2701,13 +2676,11 @@ body.spot-mode .cloudbar {
   box-shadow: 0 3px 10px var(--shadow-color);
 }
 
-.draw-mode-chip.active,
 .draw-icon-btn.active {
   background: var(--accent);
   border-color: var(--accent);
 }
 
-.draw-mode-chip:active,
 .draw-icon-btn:active {
   transform: scale(0.94);
 }
@@ -3177,31 +3150,43 @@ body.spot-mode .cloudbar {
 .arrows-toolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
+  flex-wrap: nowrap;
+  gap: 5px;
   min-height: 38px;
   font-weight: 800;
-  font-size: 16px;
+  font-size: 15px;
 }
 
-.arrows-level,
-.arrows-remaining,
-.arrows-timer,
-.arrows-hearts {
+.arrows-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 5px 9px;
+  border: 2px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.arrows-pill-shape {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .arrows-hearts {
   letter-spacing: 1px;
 }
 
-.arrows-mode-chips {
-  display: inline-flex;
-  gap: 4px;
+.arrows-leave-btn {
   margin-left: auto;
+  flex: none;
 }
 
-.arrows-mode-chip,
 .arrows-icon-btn {
   min-width: 38px;
   min-height: 38px;
@@ -3215,12 +3200,6 @@ body.spot-mode .cloudbar {
   font-weight: 800;
   cursor: pointer;
   touch-action: manipulation;
-}
-
-.arrows-mode-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
 }
 
 .arrows-icon-btn:disabled {
@@ -3256,7 +3235,7 @@ body.spot-mode .cloudbar {
   display: block;
   width: 100%;
   height: 100%;
-  overflow: visible;
+  overflow: hidden;
   -webkit-tap-highlight-color: transparent;
   /* Taps land instantly: no scroll/zoom gesture delay on the board. */
   touch-action: none;
@@ -3271,15 +3250,6 @@ body.spot-mode .cloudbar {
 
 .arrows-arrow {
   cursor: pointer;
-}
-
-.arrows-hit {
-  fill: none;
-  stroke: transparent;
-  stroke-width: 0.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  pointer-events: stroke;
 }
 
 /* Thin monochrome labyrinth lines, square-ish corners. */
@@ -3327,10 +3297,10 @@ body.spot-mode .cloudbar {
 }
 
 @keyframes arrows-head-flash {
-  0%, 100% { }
+  0%, 100% { opacity: 1; }
   50% {
     stroke: #e03131;
-    fill: #e03131;
+    opacity: 0.45;
   }
 }
 
@@ -3339,9 +3309,37 @@ body.spot-mode .cloudbar {
   animation-name: arrows-head-flash;
 }
 
-.arrows-arrow.shake .arrows-body,
-.arrows-arrow.shake .arrows-head {
+.arrows-arrow.shake .arrows-body {
   animation: arrows-blocker-flash 0.45s ease-in-out 2;
+}
+
+.arrows-arrow.shake .arrows-head {
+  animation: arrows-head-flash 0.45s ease-in-out 2;
+}
+
+.arrows-arrow.shake {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: arrows-shake 0.42s ease-in-out;
+}
+
+@keyframes arrows-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-0.09px); }
+  50% { transform: translateX(0.09px); }
+  75% { transform: translateX(-0.05px); }
+}
+
+/* Tapping an arrow focuses its group; never draw a browser focus ring
+   around the whole arrow bounding box. Keyboard focus highlights the
+   line itself instead. */
+.arrows-arrow:focus {
+  outline: none;
+}
+
+.arrows-arrow:focus-visible .arrows-body {
+  stroke: #1971c2;
+  stroke-width: 0.3;
 }
 
 /* Hint arrow turns blue, like the reference highlight. */
@@ -3355,14 +3353,10 @@ body.spot-mode .cloudbar {
 }
 
 .arrows-hint-lane {
-  fill: rgba(25, 113, 194, 0.18);
-  animation: arrows-lane-pulse 0.55s ease-in-out infinite alternate;
+  fill: rgba(25, 113, 194, 0.16);
+  stroke: rgba(25, 113, 194, 0.55);
+  stroke-width: 0.06;
   pointer-events: none;
-}
-
-@keyframes arrows-lane-pulse {
-  from { opacity: 0.45; }
-  to { opacity: 1; }
 }
 
 .arrows-heart {
@@ -3652,12 +3646,17 @@ body.spot-mode .cloudbar {
   }
 
   .arrows-toolbar {
-    font-size: 15px;
+    font-size: 12.5px;
+    gap: 4px;
+  }
+
+  .arrows-pill {
+    padding: 4px 6px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .arrows-hint-lane,
+  .arrows-arrow.shake,
   .arrows-arrow.blocker .arrows-body,
   .arrows-arrow.blocker .arrows-head,
   .arrows-arrow.shake .arrows-body,
@@ -3725,13 +3724,6 @@ body.spot-mode .cloudbar {
   white-space: nowrap;
 }
 
-.quiz-mode-chips {
-  display: inline-flex;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.quiz-mode-chip,
 .quiz-icon-btn {
   min-width: 38px;
   min-height: 38px;
@@ -3745,12 +3737,6 @@ body.spot-mode .cloudbar {
   font-weight: 800;
   cursor: pointer;
   touch-action: manipulation;
-}
-
-.quiz-mode-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
 }
 
 .quiz-prompt {
@@ -4238,13 +4224,6 @@ body.spot-mode .cloudbar {
   white-space: nowrap;
 }
 
-.lingo-mode-chips {
-  display: inline-flex;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.lingo-mode-chip,
 .lingo-icon-btn {
   min-width: 38px;
   min-height: 38px;
@@ -4258,12 +4237,6 @@ body.spot-mode .cloudbar {
   font-weight: 800;
   cursor: pointer;
   touch-action: manipulation;
-}
-
-.lingo-mode-chip.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
 }
 
 .lingo-prompt {
@@ -4958,7 +4931,6 @@ body.spot-mode .cloudbar {
     text-overflow: ellipsis;
   }
 
-  .lingo-mode-chip,
   .lingo-icon-btn {
     min-width: 36px;
     min-height: 36px;

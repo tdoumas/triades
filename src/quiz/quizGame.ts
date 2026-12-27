@@ -319,16 +319,6 @@ export class QuizGame {
     ].join('|');
   }
 
-  private modeChipsHtml(): string {
-    return `<span class="quiz-mode-chips" role="group" aria-label="Τρόπος παιχνιδιού">
-      <button type="button" class="quiz-mode-chip${this.mode === 'solo' ? ' active' : ''}"
-        data-quiz-action="mode-solo" aria-pressed="${this.mode === 'solo'}"
-        aria-label="Μόνος μου" title="Μόνος μου">👤</button>
-      <button type="button" class="quiz-mode-chip${this.mode !== 'solo' ? ' active' : ''}"
-        data-quiz-action="mode-battle" aria-pressed="${this.mode !== 'solo'}"
-        aria-label="Μάχη" title="Μάχη">⚔️</button>
-    </span>`;
-  }
 
   private categoryChipsHtml(
     selected: QuizCategoryChoice,
@@ -476,8 +466,7 @@ export class QuizGame {
           `${this.soloCategory}-${this.soloDifficulty}`
         ] ?? 0;
       return `
-        <div class="quiz-toolbar">${this.modeChipsHtml()}</div>
-        <p class="quiz-prompt">❓ ${QUIZ_QUESTIONS_PER_MATCH} ερωτήσεις · γρήγορη απάντηση = περισσότεροι πόντοι!</p>
+                <p class="quiz-prompt">❓ ${QUIZ_QUESTIONS_PER_MATCH} ερωτήσεις · γρήγορη απάντηση = περισσότεροι πόντοι!</p>
         ${this.categoryChipsHtml(this.soloCategory, 'solo-category')}
         ${this.difficultyChipsHtml(this.soloDifficulty, 'solo-difficulty')}
         ${best > 0 ? `<p class="quiz-note">⭐ Ρεκόρ σου εδώ: <strong>${best}</strong></p>` : ''}
@@ -497,8 +486,7 @@ export class QuizGame {
               ? '👏 Καλή προσπάθεια!'
               : '💪 Την επόμενη φορά καλύτερα!';
       return `
-        <div class="quiz-toolbar">${this.modeChipsHtml()}</div>
-        <p class="quiz-note">${categoryLabel(this.soloCategory)} · ${difficultyLabel(this.soloDifficulty)}</p>
+                <p class="quiz-note">${categoryLabel(this.soloCategory)} · ${difficultyLabel(this.soloDifficulty)}</p>
         ${endCardHtml({
           title: praise,
           stars: quizStars(this.soloCorrect, total),
@@ -528,7 +516,6 @@ export class QuizGame {
       <div class="quiz-stage">
         <div class="quiz-toolbar quiz-stage-toolbar">
           ${this.soloStreak >= 2 ? `<span class="quiz-streak">🔥 ${this.soloStreak}</span>` : '<span></span>'}
-          ${this.modeChipsHtml()}
         </div>
         ${this.stagePillHtml(this.soloIndex + 1, this.soloPicks.length, this.soloScore)}
         ${this.timerBarHtml()}
@@ -792,14 +779,12 @@ export class QuizGame {
 
   private menuHtml(profile: Profile | null): string {
     if (!isCloudConfigured()) {
-      return `<div class="quiz-toolbar">${this.modeChipsHtml()}</div>
-        <p class="quiz-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
+      return `        <p class="quiz-prompt">Οι μάχες δεν είναι διαθέσιμες αυτή τη στιγμή.</p>`;
     }
     if (!profile) {
       const pending = pendingQuizCode();
       return `
-        <div class="quiz-toolbar">${this.modeChipsHtml()}</div>
-        <p class="quiz-prompt">⚔️ Οι μάχες παίζονται με προφίλ, με όλη την οικογένεια!</p>
+                <p class="quiz-prompt">⚔️ Οι μάχες παίζονται με προφίλ, με όλη την οικογένεια!</p>
         ${pending ? `<p class="quiz-note">Ο κωδικός <strong>${escapeHtml(pending)}</strong> κρατήθηκε· θα μπεις μόλις συνδεθείς.</p>` : ''}
         <div class="quiz-controls">
           <button type="button" class="quiz-big-btn primary" data-quiz-action="open-profile">👤 Προφίλ</button>
@@ -808,8 +793,7 @@ export class QuizGame {
     const pending = pendingQuizCode();
     const active = activeQuizRef();
     return `
-      <div class="quiz-toolbar">${this.modeChipsHtml()}</div>
-      <p class="quiz-prompt">⚔️ 2–4 παίκτες · ίδιες ${QUIZ_QUESTIONS_PER_MATCH} ερωτήσεις · γρήγορη απάντηση = περισσότεροι πόντοι!</p>
+            <p class="quiz-prompt">⚔️ 2–4 παίκτες · ίδιες ${QUIZ_QUESTIONS_PER_MATCH} ερωτήσεις · γρήγορη απάντηση = περισσότεροι πόντοι!</p>
       ${
         active && active.profileId === profile.id
           ? `<div class="quiz-controls">
@@ -876,8 +860,7 @@ export class QuizGame {
   private battleHtml(profile: Profile | null): string {
     const session = this.session;
     if (!session?.state) {
-      return `<div class="quiz-toolbar">${this.modeChipsHtml()}</div>
-        <p class="quiz-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
+      return `        <p class="quiz-prompt" aria-live="polite">⏳ Φόρτωση μάχης…</p>`;
     }
     const { battle, players, question } = session.state;
     const me = players.find((player) => player.profileId === profile?.id) ?? null;
@@ -892,8 +875,7 @@ export class QuizGame {
 
     if (battle.status === 'waiting') {
       return `
-        <div class="quiz-toolbar">${this.modeChipsHtml()}</div>
-        <p class="quiz-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
+                <p class="quiz-prompt">${active.length < 2 ? '👥 Περιμένουμε παίκτες (2–4)!' : me?.ready ? '⏳ Περιμένουμε τους υπόλοιπους…' : '✅ Πάτα «Έτοιμος» όταν είστε όλοι εδώ!'}</p>
         <p class="quiz-note">❓ ${categoryLabel(battle.category as QuizCategoryChoice)} · ${difficultyLabel(battle.difficulty)} · ${battle.questionsTotal} ερωτήσεις · ⏱️ ${quizSecondsPerQuestion(battle.difficulty)}″ η καθεμία</p>
         <p class="quiz-code" aria-label="Κωδικός μάχης">${escapeHtml(battle.code)}</p>
         <div class="quiz-controls">
@@ -930,8 +912,7 @@ export class QuizGame {
       const ranked = rankQuizPlayers(players);
       const myRank = ranked.find((player) => player.profileId === profile?.id)?.rank;
       return `
-        <div class="quiz-toolbar">${this.modeChipsHtml()}</div>
-        <p class="quiz-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
+                <p class="quiz-result">${myRank === 1 ? '🏆 Κέρδισες!' : `${medalForRank(myRank ?? null)} Θέση ${myRank ?? '—'}`}</p>
         <p class="quiz-note">❓ ${categoryLabel(battle.category as QuizCategoryChoice)} · ${difficultyLabel(battle.difficulty)}</p>
         ${this.resultListHtml(session.state, profile)}
         <div class="quiz-controls">
@@ -981,7 +962,6 @@ export class QuizGame {
       <div class="quiz-stage">
       <div class="quiz-toolbar quiz-stage-toolbar">
         <span></span>
-        ${this.modeChipsHtml()}
         <button type="button" class="quiz-icon-btn" data-quiz-action="leave"
           aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
       </div>
