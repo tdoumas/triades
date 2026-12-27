@@ -105,7 +105,7 @@ export const GAMES: Record<GameId, GameInfo> = {
       { icon: '🔤', text: 'Μάντεψε την κρυφή λέξη γράφοντας λέξεις στο πληκτρολόγιο.' },
       { icon: '🟩', text: 'Πράσινο: σωστό γράμμα, σωστή θέση!' },
       { icon: '🟨', text: 'Κίτρινο: το γράμμα υπάρχει, αλλά αλλού. ⬜ Γκρι: δεν υπάρχει.' },
-      { icon: '🟢', text: 'Τα παιδιά παίζουν με 4 γράμματα, 10 προσπάθειες και βοήθεια 💡.' },
+      { icon: '🟢', text: 'Τα παιδιά παίζουν με 4 ή 5 γράμματα (🧒 Παιδιά 5), 10 προσπάθειες και βοήθεια 💡.' },
       { icon: '📅', text: 'Υπάρχει και η Λέξη της ημέρας, ίδια για όλους! Στη μάχη όλοι μαντεύουν την ίδια λέξη.' },
     ],
   },
@@ -273,10 +273,14 @@ export interface LingoDifficultySummary {
   dailyBestStreak: number;
 }
 
-export type LingoSummary = Record<'kids' | 'family' | 'hard', LingoDifficultySummary>;
+export type LingoSummary = Record<
+  'kids' | 'kids5' | 'family' | 'hard',
+  LingoDifficultySummary
+>;
 
 const LINGO_LABELS: Array<[keyof LingoSummary, string]> = [
   ['kids', '🟢 Παιδιά'],
+  ['kids5', '🧒 Παιδιά 5'],
   ['family', '🟡 Οικογενειακό'],
   ['hard', '🔴 Δύσκολο'],
 ];
@@ -293,14 +297,10 @@ export function lingoRecordRows(summary: LingoSummary): RecordRow[] {
     };
   });
   const dailyBest = Math.max(
-    summary.kids.dailyStreak,
-    summary.family.dailyStreak,
-    summary.hard.dailyStreak,
+    ...Object.values(summary).map((s) => s.dailyStreak),
   );
   const dailyRecord = Math.max(
-    summary.kids.dailyBestStreak,
-    summary.family.dailyBestStreak,
-    summary.hard.dailyBestStreak,
+    ...Object.values(summary).map((s) => s.dailyBestStreak),
   );
   rows.push({
     label: '📅 Λέξη της ημέρας',

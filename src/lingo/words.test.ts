@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  KIDS5_EASY_ANSWERS,
+  KIDS5_EASY_INDICES,
   KIDS_EASY_ANSWERS,
   KIDS_EASY_INDICES,
   LINGO_DIFFICULTIES,
@@ -14,6 +16,7 @@ import {
 import { dictionaryWords } from './dictionary';
 import { KIDS_FREQUENCY_RANK } from './kids-frequency';
 import { KIDS_ANSWERS, KIDS_EXTRA } from './words-kids';
+import { KIDS5_ANSWERS, KIDS5_EXTRA } from './words-kids5';
 import { FAMILY_ANSWERS, FAMILY_EXTRA } from './words-family';
 import { HARD_ANSWERS, HARD_EXTRA } from './words-hard';
 
@@ -26,6 +29,11 @@ const POOLS: Record<
     extra: KIDS_EXTRA,
     min: 150,
   },
+  kids5: {
+    answers: KIDS5_ANSWERS.map(([word]) => word),
+    extra: KIDS5_EXTRA,
+    min: 90,
+  },
   family: { answers: FAMILY_ANSWERS, extra: FAMILY_EXTRA, min: 300 },
   hard: { answers: HARD_ANSWERS, extra: HARD_EXTRA, min: 250 },
 };
@@ -36,7 +44,7 @@ describe('word lists', () => {
 
     it(`${info.id}: enough answers of the right length`, () => {
       expect(pool.answers.length).toBeGreaterThanOrEqual(pool.min);
-      if (info.id !== 'kids') {
+      if (info.id !== 'kids' && info.id !== 'kids5') {
         expect(lingoAnswers(info.id)).toEqual(pool.answers);
       }
       for (const word of [...pool.answers, ...pool.extra]) {
@@ -96,6 +104,38 @@ describe('word lists', () => {
       expect(emoji).not.toBe('💭');
     }
     expect(lingoDifficultyAttempts()).toBe(10);
+  });
+
+  it('kids5 answers are the easy subset chosen by the rubric', () => {
+    expect(KIDS5_EASY_ANSWERS.length).toBe(57);
+    expect(lingoAnswers('kids5')).toEqual(
+      KIDS5_EASY_ANSWERS.map(([word]) => word),
+    );
+    expect([...KIDS5_EASY_INDICES]).toEqual(
+      [...KIDS5_EASY_INDICES].sort((a, b) => a - b),
+    );
+    const easy = new Set(lingoAnswers('kids5'));
+    for (const word of ['ΑΛΟΓΟ', 'ΣΠΙΤΙ', 'ΠΑΙΔΙ', 'ΗΛΙΟΣ', 'ΜΠΑΛΑ']) {
+      expect(easy.has(word)).toBe(true);
+    }
+    // Rare / opaque: out of rotation, still guessable.
+    for (const word of ['ΙΠΠΟΣ', 'ΣΦΗΚΑ', 'ΦΑΚΕΣ', 'ΖΕΛΕΣ']) {
+      expect(easy.has(word)).toBe(false);
+      expect(isAllowedGuess('kids5', word)).toBe(true);
+    }
+    // Category hint resolves per difficulty.
+    expect(lingoKidsCategory('ΑΛΟΓΟ', 'kids5')).toBe('🐾');
+    expect(lingoKidsCategory('ΑΛΟΓΟ', 'kids')).toBeNull();
+    const info = LINGO_DIFFICULTIES.find((entry) => entry.id === 'kids5')!;
+    expect(info.wordLength).toBe(5);
+    expect(info.maxAttempts).toBe(10);
+    // Placed between kids and family in selectors.
+    expect(LINGO_DIFFICULTIES.map((entry) => entry.id)).toEqual([
+      'kids',
+      'kids5',
+      'family',
+      'hard',
+    ]);
   });
 
   it('rubric scores match the documented examples', () => {

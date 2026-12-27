@@ -120,13 +120,15 @@ describe('lingoRecordRows', () => {
   it('shows per-difficulty stats and daily streak', () => {
     const summary: LingoSummary = {
       kids: { played: 10, won: 7, streak: 3, bestStreak: 5, dailyStreak: 2, dailyBestStreak: 4 },
+      kids5: { played: 4, won: 3, streak: 1, bestStreak: 2, dailyStreak: 0, dailyBestStreak: 0 },
       family: { played: 0, won: 0, streak: 0, bestStreak: 0, dailyStreak: 0, dailyBestStreak: 0 },
       hard: { played: 2, won: 1, streak: 0, bestStreak: 1, dailyStreak: 0, dailyBestStreak: 0 },
     };
     const rows = lingoRecordRows(summary);
     expect(rows[0]?.value).toContain('7/10');
-    expect(rows[1]?.value).toBe('—');
-    expect(rows[3]?.value).toContain('σερί 2');
-    expect(rows[3]?.value).toContain('καλύτερο 4');
+    expect(rows[1]?.value).toContain('3/4');
+    expect(rows[2]?.value).toBe('—');
+    expect(rows[4]?.value).toContain('σερί 2');
+    expect(rows[4]?.value).toContain('καλύτερο 4');
   });
 });

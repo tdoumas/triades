@@ -62,6 +62,7 @@ import {
 import {
   LINGO_DIFFICULTIES,
   isAllowedGuess,
+  isKidsLingoDifficulty,
   isLingoDifficulty,
   lingoDifficultyInfo,
   lingoDifficultyLabel,
@@ -676,7 +677,9 @@ export class LingoGame {
     }
 
     const category =
-      this.soloDifficulty === 'kids' ? lingoKidsCategory(this.soloAnswer) : null;
+      isKidsLingoDifficulty(this.soloDifficulty)
+        ? lingoKidsCategory(this.soloAnswer, this.soloDifficulty)
+        : null;
     const done = this.soloPhase === 'done';
     const firstLetter =
       !this.soloDaily && lingoVariantInfo(this.soloVariant).firstLetter
@@ -704,7 +707,7 @@ export class LingoGame {
           <span class="lingo-progress">${headerLabel}${category ? ` · ${category}` : ''}</span>
           ${this.soloDeadlineMs !== null ? this.timerHtml(this.soloDeadlineMs) : ''}
           <span class="lingo-progress">${this.soloGuesses.length}/${info.maxAttempts}</span>
-          ${this.soloDifficulty === 'kids' && !this.soloDaily ? this.hintButtonHtml('solo-hint', this.soloHints.length, this.flippingRow >= 0) : ''}
+          ${isKidsLingoDifficulty(this.soloDifficulty) && !this.soloDaily ? this.hintButtonHtml('solo-hint', this.soloHints.length, this.flippingRow >= 0) : ''}
           <button type="button" class="lingo-icon-btn lingo-exit-btn" data-lingo-action="solo-setup"
             aria-label="Έξοδος από το παιχνίδι" title="Έξοδος">🚪 Έξοδος</button>
         </div>
@@ -887,7 +890,7 @@ export class LingoGame {
     }
     this.deps.play(solved ? 'fanfare' : 'lose');
     this.deps.vibrate(solved ? [60, 40, 60, 40, 120] : 80);
-    if (this.soloDifficulty === 'kids') speakLingoWord(this.soloAnswer);
+    if (isKidsLingoDifficulty(this.soloDifficulty)) speakLingoWord(this.soloAnswer);
     this.render(true);
   }
 
@@ -895,7 +898,7 @@ export class LingoGame {
   private useSoloHint(): void {
     if (
       this.soloPhase !== 'playing' ||
-      this.soloDifficulty !== 'kids' ||
+      !isKidsLingoDifficulty(this.soloDifficulty) ||
       this.soloDaily ||
       this.soloHints.length >= LINGO_MAX_HINTS ||
       this.flippingRow >= 0
@@ -1164,7 +1167,7 @@ export class LingoGame {
         ${this.resultListHtml(session.state, profile)}
         <div class="lingo-controls">
           <button type="button" class="lingo-big-btn primary" data-lingo-action="rematch" ${this.busy ? 'disabled' : ''}>🔁 Ρεβάνς για όλους</button>
-          ${battle.difficulty === 'kids' ? '<button type="button" class="lingo-big-btn" data-lingo-action="speak-word">🔊 Άκου τη λέξη</button>' : ''}
+          ${isKidsLingoDifficulty(battle.difficulty) ? '<button type="button" class="lingo-big-btn" data-lingo-action="speak-word">🔊 Άκου τη λέξη</button>' : ''}
           <button type="button" class="lingo-big-btn" data-lingo-action="close-battle">🏠 Τέλος</button>
         </div>
         ${this.menuError ? `<p class="lingo-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
@@ -1198,7 +1201,7 @@ export class LingoGame {
         <span class="lingo-progress">🔤 ${lingoDifficultyLabel(battle.difficulty)} · ${lingoVariantLabel(battle.variant)}${battle.hardMode ? ' · 🔥' : ''}${session.state.categoryEmoji ? ` · ${session.state.categoryEmoji}` : ''}</span>
         ${deadlineMs !== null && !countingDown ? this.timerHtml(deadlineMs) : ''}
         <span class="lingo-progress">${me?.attemptsUsed ?? 0}/${battle.maxAttempts}</span>
-        ${battle.difficulty === 'kids' && !iAmDone ? this.hintButtonHtml('battle-hint', session.state.myHints.length, !canType || this.busy) : ''}
+        ${isKidsLingoDifficulty(battle.difficulty) && !iAmDone ? this.hintButtonHtml('battle-hint', session.state.myHints.length, !canType || this.busy) : ''}
         <button type="button" class="lingo-icon-btn lingo-exit-btn" data-lingo-action="leave"
           aria-label="Αποχώρηση από τη μάχη" title="Αποχώρηση">🚪 Έξοδος</button>
       </div>
@@ -1731,7 +1734,7 @@ export class LingoGame {
         const myRank = ranked.find((player) => player.profileId === profile.id)?.rank;
         this.deps.play(myRank === 1 ? 'fanfare' : 'lose');
         this.deps.vibrate(myRank === 1 ? [60, 40, 60, 40, 120] : 80);
-        if (battle.difficulty === 'kids' && state.word) {
+        if (isKidsLingoDifficulty(battle.difficulty) && state.word) {
           speakLingoWord(state.word);
         }
       }

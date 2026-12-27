@@ -395,7 +395,7 @@ export interface LingoBattle {
   id: string;
   familyId: string;
   code: string;
-  difficulty: 'kids' | 'family' | 'hard';
+  difficulty: 'kids' | 'kids5' | 'family' | 'hard';
   /** classic / first letter + 2:00 clock / first letter, no clock. */
   variant: 'classic' | 'first-timed' | 'first';
   /** 🔥 guesses must use revealed hints. */

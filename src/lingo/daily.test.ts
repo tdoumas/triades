@@ -51,6 +51,10 @@ describe('dailyLingoWord', () => {
 
   it('gives the right word length per difficulty', () => {
     expect(dailyLingoWord('2026-12-25', 'kids')).toHaveLength(4);
+    expect(dailyLingoWord('2026-12-25', 'kids5')).toHaveLength(5);
+    expect(lingoAnswers('kids5')).toContain(
+      dailyLingoWord('2026-12-25', 'kids5'),
+    );
     expect(dailyLingoWord('2026-12-25', 'hard')).toHaveLength(6);
   });
 
