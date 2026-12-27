@@ -1,5 +1,5 @@
 import type { SoundEffect } from '../audio';
-import { stopSpeaking } from '../speech';
+import { speakGreek, stopSpeaking } from '../speech';
 import { endCardHtml, quizStars } from '../endCard';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
@@ -19,6 +19,7 @@ import {
   setQuizReady,
   submitQuizAnswer,
   subscribeQuizBattle,
+  useQuizFiftyFifty,
 } from '../cloud/quizBattle';
 import type { Profile, QuizBattleState } from '../cloud/types';
 import {
@@ -39,6 +40,14 @@ import {
   type QuizDifficulty,
   type QuizPick,
 } from './questions';
+import {
+  QUIZ_LIFELINES,
+  audiencePercents,
+  fiftyFiftyRemoved,
+  lifelineUses,
+  phoneHint,
+  type QuizLifelineId,
+} from './lifelines';
 
 export interface QuizGameDeps {
   getProfile(): Profile | null;
@@ -134,6 +143,16 @@ export class QuizGame {
   private soloRevealTimer: number | null = null;
   private soloLastTickSecond = -1;
   private soloNewBest = false;
+  private soloSpares: QuizPick[] = [];
+  private lifelineLeft: Record<QuizLifelineId, number> = {
+    fifty: 0,
+    swap: 0,
+    audience: 0,
+    phone: 0,
+  };
+  private soloRemoved = new Set<number>();
+  private soloAudience: number[] | null = null;
+  private soloPhone: string | null = null;
   private soloBestStreak = 0;
   private soloBestScore = 0;
 
@@ -269,6 +288,10 @@ export class QuizGame {
         this.soloStreak,
         this.soloSelected ?? '',
         this.soloPicks[this.soloIndex]?.question.id ?? '',
+        Object.values(this.lifelineLeft).join(','),
+        [...this.soloRemoved].join(','),
+        this.soloAudience?.join(',') ?? '',
+        this.soloPhone ?? '',
       ].join('|');
     }
     if (this.mode === 'menu') {
@@ -291,7 +314,7 @@ export class QuizGame {
         )
         .join(','),
       question
-        ? `${question.questionNo}:${question.questionId}:${question.phase}:${question.myAnswer ?? ''}:${question.answeredCount}:${question.correctDisplayIndex ?? ''}`
+        ? `${question.questionNo}:${question.questionId}:${question.phase}:${question.myAnswer ?? ''}:${question.answeredCount}:${question.correctDisplayIndex ?? ''}:${question.myRemoved.join(',')}:${question.fiftyFiftyLeft}`
         : 'noquestion',
     ].join('|');
   }
@@ -342,16 +365,52 @@ export class QuizGame {
     <span class="quiz-timer-label" data-quiz-timer-label></span>`;
   }
 
+  /** Gold prize pill: question x/10, points at stake, current score. */
+  private stagePillHtml(questionNo: number, total: number, score: number): string {
+    return `<div class="quiz-stage-pill" aria-label="Ερώτηση ${questionNo} από ${total}, σκορ ${score}">
+      <span class="quiz-stage-pill-q">Ερώτηση ${questionNo}/${total}</span>
+      <span class="quiz-stage-pill-prize">⭐ έως 200 πόντοι</span>
+      <span class="quiz-stage-pill-score">${score}</span>
+    </div>`;
+  }
+
+  /** Lifeline diamonds row (solo: all four; battle: 50:50 only). */
+  private lifelinesHtml(
+    left: Record<QuizLifelineId, number>,
+    enabled: boolean,
+    battle: boolean,
+  ): string {
+    const diamonds = QUIZ_LIFELINES.map((lifeline) => {
+      const uses = left[lifeline.id];
+      const battleLocked = battle && lifeline.id !== 'fifty';
+      const disabled = !enabled || uses <= 0 || battleLocked;
+      const title = battleLocked
+        ? `${lifeline.label} (μόνο solo)`
+        : `${lifeline.label}${uses > 1 ? ` · ${uses} χρήσεις` : ''}`;
+      return `<button type="button" class="quiz-lifeline${uses <= 0 || battleLocked ? ' used' : ''}"
+        data-quiz-action="lifeline-${lifeline.id}" ${disabled ? 'disabled' : ''}
+        aria-label="${escapeHtml(title)}" title="${escapeHtml(title)}">
+        <span class="quiz-lifeline-icon" aria-hidden="true">${lifeline.icon}</span>
+        ${uses > 1 ? `<span class="quiz-lifeline-count" aria-hidden="true">${uses}</span>` : ''}
+      </button>`;
+    }).join('');
+    return `<div class="quiz-lifelines" role="group" aria-label="Βοήθειες">${diamonds}</div>`;
+  }
+
   private answersHtml(
     pick: QuizPick,
     selected: number | null,
     correctDisplayIndex: number | null,
     locked: boolean,
+    removed: ReadonlySet<number> = new Set(),
+    audience: number[] | null = null,
   ): string {
     return `<div class="quiz-answers" role="group" aria-label="Απαντήσεις">
       ${pick.optionOrder
         .map((optionIndex, displayIndex) => {
           const classes = ['quiz-answer'];
+          const isRemoved = removed.has(displayIndex) && correctDisplayIndex === null;
+          if (isRemoved) classes.push('removed');
           if (correctDisplayIndex !== null && displayIndex === correctDisplayIndex) {
             classes.push('correct');
           } else if (
@@ -371,13 +430,18 @@ export class QuizGame {
                   displayIndex !== correctDisplayIndex
                 ? ' ❌'
                 : '';
+          const audienceBar =
+            audience && !isRemoved
+              ? `<span class="quiz-audience-bar" aria-hidden="true"><span style="width:${audience[displayIndex] ?? 0}%"></span></span>
+                 <span class="quiz-audience-pct" aria-hidden="true">${audience[displayIndex] ?? 0}%</span>`
+              : '';
           return `<button type="button" class="${classes.join(' ')}"
-            style="--quiz-answer-color:${OPTION_COLORS[displayIndex]}"
             data-quiz-action="answer" data-quiz-value="${displayIndex}"
-            ${locked ? 'disabled' : ''}
-            aria-label="Απάντηση ${OPTION_LETTERS[displayIndex]}: ${escapeHtml(pick.question.options[optionIndex] ?? '')}">
-            <span class="quiz-answer-letter" aria-hidden="true">${OPTION_LETTERS[displayIndex]}</span>
-            <span class="quiz-answer-text">${escapeHtml(pick.question.options[optionIndex] ?? '')}${mark}</span>
+            ${locked || isRemoved ? 'disabled' : ''}
+            aria-label="Απάντηση ${OPTION_LETTERS[displayIndex]}: ${escapeHtml(pick.question.options[optionIndex] ?? '')}${audience ? `, κοινό ${audience[displayIndex] ?? 0}%` : ''}">
+            <span class="quiz-answer-letter" aria-hidden="true">${OPTION_LETTERS[displayIndex]}:</span>
+            <span class="quiz-answer-text">${isRemoved ? '✕' : `${escapeHtml(pick.question.options[optionIndex] ?? '')}${mark}`}</span>
+            ${audienceBar}
           </button>`;
         })
         .join('')}
@@ -461,34 +525,38 @@ export class QuizGame {
           : `<p class="quiz-feedback bad" role="status">❌ Όχι αυτή.</p>`
       : `<p class="quiz-feedback" aria-hidden="true">&nbsp;</p>`;
     return `
-      <div class="quiz-toolbar">
-        <span class="quiz-progress">❓ ${this.soloIndex + 1}/${this.soloPicks.length}</span>
-        <span class="quiz-score">⭐ ${this.soloScore}</span>
-        ${this.soloStreak >= 2 ? `<span class="quiz-streak">🔥 ${this.soloStreak}</span>` : ''}
-        ${this.modeChipsHtml()}
-      </div>
-      ${this.timerBarHtml()}
-      ${this.questionCardHtml(
-        pick,
-        `${categoryLabel(pick.question.category)} · ${difficultyLabel(this.soloDifficulty)}`,
-        this.soloDifficulty === 'kids',
-      )}
-      ${this.answersHtml(
-        pick,
-        this.soloSelected,
-        revealing ? pick.correctDisplayIndex : null,
-        revealing || this.soloSelected !== null,
-      )}
-      ${feedback}
-      ${
-        revealing
-          ? `<div class="quiz-controls">
-               <button type="button" class="quiz-big-btn primary" data-quiz-action="solo-next">
-                 ${this.soloIndex + 1 >= this.soloPicks.length ? '🏁 Αποτέλεσμα' : '▶️ Επόμενη'}
-               </button>
-             </div>`
-          : ''
-      }`;
+      <div class="quiz-stage">
+        <div class="quiz-toolbar quiz-stage-toolbar">
+          ${this.soloStreak >= 2 ? `<span class="quiz-streak">🔥 ${this.soloStreak}</span>` : '<span></span>'}
+          ${this.modeChipsHtml()}
+        </div>
+        ${this.stagePillHtml(this.soloIndex + 1, this.soloPicks.length, this.soloScore)}
+        ${this.timerBarHtml()}
+        ${this.questionCardHtml(
+          pick,
+          `${categoryLabel(pick.question.category)} · ${difficultyLabel(this.soloDifficulty)}`,
+          this.soloDifficulty === 'kids',
+        )}
+        ${this.answersHtml(
+          pick,
+          this.soloSelected,
+          revealing ? pick.correctDisplayIndex : null,
+          revealing || this.soloSelected !== null,
+          this.soloRemoved,
+          revealing ? null : this.soloAudience,
+        )}
+        ${this.soloPhone && !revealing ? `<p class="quiz-phone-hint" role="status">📞 ${escapeHtml(this.soloPhone)}</p>` : ''}
+        ${feedback}
+        ${
+          revealing
+            ? `<div class="quiz-controls">
+                 <button type="button" class="quiz-big-btn primary" data-quiz-action="solo-next">
+                   ${this.soloIndex + 1 >= this.soloPicks.length ? '🏁 Αποτέλεσμα' : '▶️ Επόμενη'}
+                 </button>
+               </div>`
+            : this.lifelinesHtml(this.lifelineLeft, this.soloSelected === null, false)
+        }
+      </div>`;
   }
 
   /** End any in-progress solo run and silence the narrator. */
@@ -501,11 +569,16 @@ export class QuizGame {
   }
 
   private startSolo(): void {
-    this.soloPicks = pickQuizQuestions(
+    const picks = pickQuizQuestions(
       this.soloCategory,
       this.soloDifficulty,
       randomSeed(),
+      QUIZ_QUESTIONS_PER_MATCH + 4,
     );
+    this.soloPicks = picks.slice(0, QUIZ_QUESTIONS_PER_MATCH);
+    this.soloSpares = picks.slice(QUIZ_QUESTIONS_PER_MATCH);
+    const uses = lifelineUses(this.soloDifficulty);
+    this.lifelineLeft = { fifty: uses, swap: uses, audience: uses, phone: uses };
     this.soloIndex = 0;
     this.soloScore = 0;
     this.soloStreak = 0;
@@ -519,6 +592,9 @@ export class QuizGame {
   private beginSoloQuestion(): void {
     this.soloPhase = 'answering';
     this.soloSelected = null;
+    this.soloRemoved = new Set();
+    this.soloAudience = null;
+    this.soloPhone = null;
     this.soloLastPoints = 0;
     this.soloLastTickSecond = -1;
     const seconds = quizSecondsPerQuestion(this.soloDifficulty);
@@ -580,6 +656,82 @@ export class QuizGame {
   private answerSolo(displayIndex: number): void {
     if (this.soloPhase !== 'answering' || this.soloSelected !== null) return;
     this.revealSolo(displayIndex);
+  }
+
+  /** Solo lifeline tap (50:50 / swap / audience / phone). */
+  private useSoloLifeline(id: QuizLifelineId): void {
+    if (this.mode !== 'solo' || this.soloPhase !== 'answering') return;
+    if (this.soloSelected !== null || this.lifelineLeft[id] <= 0) return;
+    const pick = this.soloPicks[this.soloIndex];
+    if (!pick) return;
+    if (id === 'swap' && this.soloSpares.length === 0) {
+      this.deps.toast('🔄 Δεν υπάρχουν άλλες ερωτήσεις για αλλαγή!');
+      return;
+    }
+    this.lifelineLeft[id] -= 1;
+    this.deps.play('pick');
+    switch (id) {
+      case 'fifty':
+        for (const index of fiftyFiftyRemoved(pick.correctDisplayIndex)) {
+          this.soloRemoved.add(index);
+        }
+        if (this.soloAudience) {
+          this.soloAudience = audiencePercents(
+            pick.correctDisplayIndex,
+            this.soloRemoved,
+          );
+        }
+        break;
+      case 'swap': {
+        const spare = this.soloSpares.shift() as QuizPick;
+        this.soloPicks[this.soloIndex] = spare;
+        this.soloRemoved = new Set();
+        this.soloAudience = null;
+        this.soloPhone = null;
+        // Fresh question, fresh clock.
+        this.soloDeadline =
+          Date.now() + quizSecondsPerQuestion(this.soloDifficulty) * 1000;
+        this.soloLastTickSecond = -1;
+        stopSpeaking();
+        if (this.soloDifficulty === 'kids') speakQuestion(spare);
+        break;
+      }
+      case 'audience':
+        this.soloAudience = audiencePercents(
+          pick.correctDisplayIndex,
+          this.soloRemoved,
+        );
+        break;
+      case 'phone':
+        this.soloPhone = phoneHint(pick, this.soloDifficulty);
+        speakGreek(this.soloPhone, 0.95);
+        break;
+    }
+    this.render(true);
+    const totalMs = quizSecondsPerQuestion(this.soloDifficulty) * 1000;
+    this.paintTimer(Math.max(0, this.soloDeadline - Date.now()), totalMs);
+  }
+
+  /** Battle 50:50: server picks the removals, correct index never sent. */
+  private async useBattleFifty(): Promise<void> {
+    const session = this.session;
+    const question = session?.state?.question;
+    if (!session || !question || question.phase !== 'answering') return;
+    if (question.myAnswer !== null || !session.unlocked) return;
+    if (question.fiftyFiftyLeft <= 0 || question.myRemoved.length > 0) return;
+    this.deps.play('pick');
+    try {
+      const state = await useQuizFiftyFifty(session.battleId, question.questionNo);
+      if (this.session !== session) return;
+      this.mergeKnownPlayers(state);
+      this.handleState(state);
+      this.render(true);
+    } catch (error) {
+      if (this.session !== session) return;
+      this.menuError = friendlyError(error);
+      void this.refreshBattle();
+      this.render(true);
+    }
   }
 
   private revealSolo(displayIndex: number | null): void {
@@ -826,13 +978,14 @@ export class QuizGame {
           .join('')}</div>`
       : '';
     return `
-      <div class="quiz-toolbar">
-        <span class="quiz-progress">❓ ${battle.currentQuestion}/${battle.questionsTotal}</span>
-        <span class="quiz-score">⭐ ${me?.score ?? 0}</span>
+      <div class="quiz-stage">
+      <div class="quiz-toolbar quiz-stage-toolbar">
+        <span></span>
         ${this.modeChipsHtml()}
         <button type="button" class="quiz-icon-btn" data-quiz-action="leave"
           aria-label="Αποχώρηση" title="Αποχώρηση">🚪</button>
       </div>
+      ${this.stagePillHtml(battle.currentQuestion, battle.questionsTotal, me?.score ?? 0)}
       ${this.scoreboardHtml(session.state, profile)}
       <div class="quiz-board-wrap">
         ${
@@ -849,9 +1002,26 @@ export class QuizGame {
                  myAnswer,
                  revealing ? question?.correctDisplayIndex ?? null : null,
                  revealing || myAnswer !== null || !session.unlocked,
+                 new Set(question?.myRemoved ?? []),
                )}
                ${feedback}
-               ${revealChips}`
+               ${revealChips}
+               ${
+                 revealing
+                   ? ''
+                   : this.lifelinesHtml(
+                       {
+                         fifty: question?.fiftyFiftyLeft ?? 0,
+                         swap: 0,
+                         audience: 0,
+                         phone: 0,
+                       },
+                       myAnswer === null &&
+                         session.unlocked &&
+                         (question?.myRemoved.length ?? 0) === 0,
+                       true,
+                     )
+               }`
         }
         ${
           countingDown
@@ -862,7 +1032,8 @@ export class QuizGame {
             : ''
         }
       </div>
-      ${this.menuError ? `<p class="quiz-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
+      ${this.menuError ? `<p class="quiz-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}
+      </div>`;
   }
 
   // -------------------------------------------------------------- actions
@@ -934,6 +1105,18 @@ export class QuizGame {
         const displayIndex = Number(value);
         if (this.mode === 'solo') this.answerSolo(displayIndex);
         else if (this.mode === 'battle') void this.answerBattle(displayIndex);
+        break;
+      }
+      case 'lifeline-fifty':
+      case 'lifeline-swap':
+      case 'lifeline-audience':
+      case 'lifeline-phone': {
+        const id = action.slice('lifeline-'.length) as QuizLifelineId;
+        if (this.mode === 'battle') {
+          if (id === 'fifty') void this.useBattleFifty();
+        } else {
+          this.useSoloLifeline(id);
+        }
         break;
       }
       case 'speak': {

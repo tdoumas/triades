@@ -419,89 +419,12 @@ export class SpotGame {
     </span>`;
   }
 
-  /** Layered original scenery behind the emoji props, per theme. */
-  private sceneryHtml(themeId: string, panel: 'A' | 'B'): string {
-    const gid = `spot-sky-${themeId}-${panel}`;
-    const palettes: Record<
-      string,
-      { sky: [string, string]; hillFar: string; hillNear: string; ground: string; extras: string }
-    > = {
-      garden: {
-        sky: ['#8fd8ff', '#e6fbff'], hillFar: '#8fe388', hillNear: '#5cc46a', ground: '#43a047',
-        extras:
-          '<circle cx="52" cy="48" r="26" fill="#ffd93b"/><g fill="#ffffff" opacity="0.9"><ellipse cx="120" cy="52" rx="42" ry="15"/><ellipse cx="300" cy="40" rx="52" ry="17"/></g>' +
-          '<g stroke="#a9744f" stroke-width="5"><path d="M0 238h400M20 224v28M80 224v28M140 224v28M200 224v28M260 224v28M320 224v28M380 224v28"/></g>' +
-          '<g><circle cx="40" cy="282" r="6" fill="#ff6b9d"/><circle cx="120" cy="292" r="6" fill="#ffd93b"/><circle cx="250" cy="284" r="6" fill="#ff8a5c"/><circle cx="350" cy="292" r="6" fill="#c77dff"/></g>',
-      },
-      beach: {
-        sky: ['#7fd4ff', '#e0f7ff'], hillFar: '#38b6e8', hillNear: '#1e9bd8', ground: '#ffe3a3',
-        extras:
-          '<circle cx="348" cy="46" r="27" fill="#ffd93b"/><g fill="#ffffff" opacity="0.9"><ellipse cx="90" cy="48" rx="46" ry="15"/><ellipse cx="220" cy="34" rx="36" ry="12"/></g>' +
-          '<g fill="none" stroke="#ffffff" stroke-width="4" opacity="0.75"><path d="M0 196q25-12 50 0t50 0 50 0 50 0 50 0 50 0 50 0 50 0"/><path d="M0 226q25-12 50 0t50 0 50 0 50 0 50 0 50 0 50 0 50 0"/></g>' +
-          '<path d="M318 150l26-38v38z" fill="#ffffff"/><path d="M348 150l-20-30v30z" fill="#ff8a5c"/><path d="M306 152h54l-8 12h-38z" fill="#8a5a33"/>',
-      },
-      space: {
-        sky: ['#10163d', '#2b2d6b'], hillFar: '#3d3f7d', hillNear: '#2e2f5e', ground: '#23234a',
-        extras:
-          '<g fill="#ffffff"><circle cx="40" cy="40" r="3"/><circle cx="120" cy="80" r="2.4"/><circle cx="200" cy="34" r="3"/><circle cx="280" cy="90" r="2.4"/><circle cx="360" cy="52" r="3"/><circle cx="80" cy="130" r="2"/><circle cx="330" cy="140" r="2"/><circle cx="170" cy="120" r="2.2"/></g>' +
-          '<circle cx="52" cy="56" r="24" fill="#f4f1de"/><circle cx="44" cy="48" r="5" fill="#ddd8c4"/><circle cx="60" cy="64" r="4" fill="#ddd8c4"/>' +
-          '<circle cx="330" cy="86" r="30" fill="#c77dff"/><ellipse cx="330" cy="86" rx="52" ry="13" fill="none" stroke="#ffd93b" stroke-width="6" transform="rotate(-14 330 86)"/>' +
-          '<g fill="#191940"><ellipse cx="90" cy="282" rx="34" ry="9"/><ellipse cx="280" cy="292" rx="44" ry="10"/></g>',
-      },
-      farm: {
-        sky: ['#9fe0ff', '#fff6d8'], hillFar: '#a5dd7a', hillNear: '#7cc24f', ground: '#e8c85a',
-        extras:
-          '<circle cx="52" cy="48" r="26" fill="#ffd93b"/><g fill="#ffffff" opacity="0.9"><ellipse cx="150" cy="46" rx="48" ry="15"/><ellipse cx="320" cy="60" rx="40" ry="13"/></g>' +
-          '<g><rect x="292" y="150" width="84" height="66" fill="#c0392b"/><path d="M284 152l50-34 50 34z" fill="#8e2f24"/><rect x="322" y="180" width="26" height="36" fill="#7a4a21"/><path d="M322 180l26 36M348 180l-26 36" stroke="#ffffff" stroke-width="4"/></g>' +
-          '<g stroke="#b98a2e" stroke-width="5"><path d="M0 268l400-14M0 288l400-14"/></g>',
-      },
-      winter: {
-        sky: ['#bfe3ff', '#f2faff'], hillFar: '#dcefff', hillNear: '#ffffff', ground: '#eef7ff',
-        extras:
-          '<circle cx="348" cy="44" r="24" fill="#fff3b0"/><g fill="#ffffff"><circle cx="50" cy="50" r="3.4"/><circle cx="130" cy="90" r="3"/><circle cx="220" cy="44" r="3.4"/><circle cx="300" cy="110" r="3"/><circle cx="90" cy="150" r="2.6"/><circle cx="370" cy="150" r="2.6"/></g>' +
-          '<g fill="#2e7d5b"><path d="M36 218l22-58 22 58z"/><path d="M44 188l14-38 14 38z"/><path d="M330 224l20-52 20 52z"/><path d="M337 198l13-34 13 34z"/></g>' +
-          '<g fill="#ffffff"><path d="M36 218l22-58 22 58h-10l-12-32-12 32z" opacity="0.55"/></g>',
-      },
-    };
-    const palette = palettes[themeId] ?? (palettes.garden as (typeof palettes)['garden']);
-    return `<svg class="spot-scenery" viewBox="0 0 400 300" preserveAspectRatio="none" aria-hidden="true">
-      <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="${palette.sky[0]}"/>
-        <stop offset="1" stop-color="${palette.sky[1]}"/>
-      </linearGradient></defs>
-      <rect width="400" height="300" fill="url(#${gid})"/>
-      ${palette.extras}
-      <path d="M0 205 Q100 160 210 198 T400 190 V300 H0 Z" fill="${palette.hillFar}" opacity="0.85"/>
-      <path d="M0 242 Q120 205 240 238 T400 232 V300 H0 Z" fill="${palette.hillNear}"/>
-      <path d="M0 272 Q140 248 400 266 V300 H0 Z" fill="${palette.ground}"/>
-    </svg>`;
-  }
-
   private panelHtml(
     scene: SpotScene,
     panel: 'A' | 'B',
     found: Map<number, { color: string; badge: string }>,
     hintIndex: number | null,
   ): string {
-    const objects = panel === 'A' ? scene.objectsA : scene.objectsB;
-    const objectHtml = objects
-      .map((object) => {
-        // Composed-scene depth: props lower in the picture are nearer,
-        // so they render bigger, in front, with a ground shadow; props
-        // near the horizon are smaller. Same object = same depth in both
-        // panels, so a "size" difference keeps its clear ratio.
-        const depth = 0.84 + (object.y / 100) * 0.4;
-        const size = Math.min(21, object.size * depth);
-        const tilt = ((object.id * 37) % 9) - 4;
-        const shadow =
-          object.y > 52
-            ? `<span class="spot-object-shadow" aria-hidden="true"
-                style="left:${object.x}%;top:${object.y + size * 0.42}%;width:${size * 0.95}cqw;z-index:${Math.round(object.y) - 1}"></span>`
-            : '';
-        return `${shadow}<span class="spot-object" aria-hidden="true"
-            style="left:${object.x}%;top:${object.y}%;font-size:${size.toFixed(2)}cqw;z-index:${Math.round(object.y)};transform:translate(-50%,-50%) rotate(${tilt}deg)">${object.emoji}</span>`;
-      })
-      .join('');
     const circleHtml = scene.differences
       .filter((difference) => found.has(difference.index))
       .map((difference) => {
@@ -539,8 +462,8 @@ export class SpotGame {
       data-spot-panel="${panel}" role="button" tabindex="0"
       aria-label="Εικόνα ${panel === 'A' ? '1' : '2'}: πάτα εκεί που βλέπεις διαφορά">
       <div class="spot-scene" data-spot-scene style="transform:${transform}">
-        ${this.sceneryHtml(scene.themeId, panel)}
-        ${objectHtml}${circleHtml}${hint}${wrong}
+        ${panel === 'A' ? scene.svgA : scene.svgB}
+        ${circleHtml}${hint}${wrong}
       </div>
     </div>`;
   }

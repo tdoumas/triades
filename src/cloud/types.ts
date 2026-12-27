@@ -364,6 +364,10 @@ export interface QuizQuestionInfo {
   correctDisplayIndex: number | null;
   /** Per-player results, only present during reveal. */
   answers: QuizAnswerInfo[];
+  /** Caller's own 50:50 removals for this question (display indices). */
+  myRemoved: number[];
+  /** 50:50 uses the caller has left in this battle. */
+  fiftyFiftyLeft: number;
 }
 
 export interface QuizBattleState {

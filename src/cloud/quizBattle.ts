@@ -155,6 +155,16 @@ export function normalizeQuizQuestion(value: unknown): QuizQuestionInfo | null {
         ? nullableIndex(r.correct_display_index ?? r.correctDisplayIndex)
         : null,
     answers: phase === 'reveal' ? answers : [],
+    myRemoved: (Array.isArray(r.my_removed ?? r.myRemoved)
+      ? ((r.my_removed ?? r.myRemoved) as unknown[])
+      : []
+    )
+      .map((entry) => nullableIndex(entry))
+      .filter((entry): entry is number => entry !== null),
+    fiftyFiftyLeft: Math.max(
+      0,
+      Math.round(num(r, 'fifty_fifty_left', 'fiftyFiftyLeft')),
+    ),
   };
 }
 
@@ -230,6 +240,20 @@ export function submitQuizAnswer(
     p_battle_id: battleId,
     p_question_no: questionNo,
     p_display_index: displayIndex,
+  });
+}
+
+/**
+ * Battle 50:50 lifeline: the server picks two wrong display indices to
+ * remove for this player only (the correct index itself is never sent).
+ */
+export function useQuizFiftyFifty(
+  battleId: string,
+  questionNo: number,
+): Promise<QuizBattleState> {
+  return rpcQuizState('use_quiz_fifty_fifty', {
+    p_battle_id: battleId,
+    p_question_no: questionNo,
   });
 }
 
