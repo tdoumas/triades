@@ -9,6 +9,7 @@ import {
   type SpotBests,
 } from '../gameHome';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
+import type { GameScoreSubmission } from '../cloud/gameScores';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import {
   SPOT_ROUNDS,
@@ -55,6 +56,8 @@ export interface SpotGameDeps {
   vibrate(pattern: number | number[]): void;
   /** Lets the shell lock the game picker during a live spot battle. */
   onBattleActiveChange(active: boolean): void;
+  /** Per-game family leaderboard submission (signed-in profiles). */
+  onGameScore?(submission: GameScoreSubmission): void;
   /** Back to the home game picker (end-of-game card). */
   goHome(): void;
 }
@@ -1164,6 +1167,12 @@ export class SpotGame {
       );
       this.deps.play('win');
       this.deps.vibrate([60, 40, 60, 40, 120]);
+      this.deps.onGameScore?.({
+        game: 'spot',
+        difficulty: this.soloDifficulty,
+        score: this.soloScore,
+        won: true,
+      });
       if (this.soloCardTimer !== null) window.clearTimeout(this.soloCardTimer);
       this.soloCardTimer = window.setTimeout(() => {
         this.soloCardTimer = null;
@@ -1384,6 +1393,21 @@ export class SpotGame {
         session.resultShown = true;
         const ranked = rankSpotPlayers(players);
         const myRank = ranked.find((player) => player.profileId === profile.id)?.rank;
+        const me = players.find((player) => player.profileId === profile.id);
+        if (me && me.status !== 'left') {
+          this.deps.onGameScore?.({
+            game: 'spot',
+            difficulty:
+              battle.differenceCount >= 12
+                ? 'hard'
+                : battle.differenceCount >= 8
+                  ? 'family'
+                  : 'kids',
+            score: me.score,
+            won: myRank === 1,
+            clientEventId: `battle:spot:${battle.id}:${profile.id}`,
+          });
+        }
         this.deps.play(myRank === 1 ? 'win' : 'lose');
         this.deps.vibrate(myRank === 1 ? [60, 40, 60, 40, 120] : 80);
       }

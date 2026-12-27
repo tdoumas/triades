@@ -3,6 +3,7 @@ import { stopSpeaking } from '../speech';
 import { endCardHtml } from '../endCard';
 import type { LingoSummary } from '../gameHome';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
+import { lingoWordPoints, type GameScoreSubmission } from '../cloud/gameScores';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import {
   activeLingoRef,
@@ -79,6 +80,8 @@ export interface LingoGameDeps {
   vibrate(pattern: number | number[]): void;
   /** Lets the shell lock navigation during a live lingo battle. */
   onBattleActiveChange(active: boolean): void;
+  /** Per-game family leaderboard submission (signed-in profiles). */
+  onGameScore?(submission: GameScoreSubmission): void;
   /** Back to the home game picker (end-of-game card). */
   goHome(): void;
 }
@@ -876,6 +879,24 @@ export class LingoGame {
       all[this.soloDifficulty] = byVariant;
       saveStats(profileId, all);
     }
+    this.deps.onGameScore?.({
+      game: 'lingo',
+      difficulty: this.soloDifficulty,
+      score: lingoWordPoints(
+        solved,
+        this.soloGuesses.length,
+        lingoDifficultyInfo(this.soloDifficulty).maxAttempts,
+        this.soloHints.length,
+      ),
+      won: solved,
+      // Daily word counts once per day/profile/difficulty, even if the
+      // finished entry is re-opened on another device.
+      ...(this.soloDaily && this.soloDailyDate
+        ? {
+            clientEventId: `daily:lingo:${this.soloDailyDate}:${this.soloDifficulty}:${profileId ?? 'guest'}`,
+          }
+        : {}),
+    });
     this.deps.play(solved ? 'fanfare' : 'lose');
     this.deps.vibrate(solved ? [60, 40, 60, 40, 120] : 80);
     if (isKidsLingoDifficulty(this.soloDifficulty)) speakLingoWord(this.soloAnswer);
@@ -1714,6 +1735,21 @@ export class LingoGame {
         session.resultShown = true;
         const ranked = rankLingoPlayers(state.players);
         const myRank = ranked.find((player) => player.profileId === profile.id)?.rank;
+        const me = state.players.find((player) => player.profileId === profile.id);
+        if (me && me.status !== 'left') {
+          this.deps.onGameScore?.({
+            game: 'lingo',
+            difficulty: battle.difficulty,
+            score: lingoWordPoints(
+              me.solved,
+              me.attemptsUsed,
+              battle.maxAttempts,
+              me.hintsUsed,
+            ),
+            won: myRank === 1,
+            clientEventId: `battle:lingo:${battle.id}:${profile.id}`,
+          });
+        }
         this.deps.play(myRank === 1 ? 'fanfare' : 'lose');
         this.deps.vibrate(myRank === 1 ? [60, 40, 60, 40, 120] : 80);
         if (isKidsLingoDifficulty(battle.difficulty) && state.word) {

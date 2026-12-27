@@ -754,6 +754,12 @@ function onWin(): void {
     elapsedMs: Math.round(elapsedMs),
     moves: state.moves,
   });
+  cloudUi?.handleGameScore({
+    game: 'triades',
+    difficulty: 'solo',
+    score: Object.values(progress.bestScores).reduce((sum, value) => sum + value, 0),
+    won: true,
+  });
   render();
   const initialBoosters = levelConfig(state.level).boosters;
   const boostersTotal =
@@ -792,6 +798,12 @@ function onLose(): void {
     cloudUi?.onBattleGameEnd('lost', battleSnapshot());
     return;
   }
+  cloudUi?.handleGameScore({
+    game: 'triades',
+    difficulty: 'solo',
+    score: Object.values(progress.bestScores).reduce((sum, value) => sum + value, 0),
+    won: false,
+  });
   const actions: DialogAction[] = [
     { label: '↻ Δοκίμασε ξανά', primary: true, onClick: () => startLevel(state.level) },
   ];
@@ -1568,7 +1580,7 @@ $('gameHomeScreen').addEventListener('click', (event) => {
       renderGameHome();
       break;
     case 'leaderboard':
-      cloudUi.openLeaderboard();
+      cloudUi.openLeaderboard(currentGameHome === 'tiles' ? 'triades' : currentGameHome);
       break;
     case 'speak':
       speakHelp(GAMES[currentGameHome]);
@@ -1711,6 +1723,7 @@ spotGame = new SpotGame($('spotGame'), {
   play,
   vibrate: (pattern) => vibrate(pattern, progress.vibration),
   onBattleActiveChange: () => updateNav(),
+  onGameScore: (submission) => cloudUi.handleGameScore(submission),
   goHome: () => showScreen('home'),
 });
 bindSpotJoinForm($('spotGame'), spotGame);
@@ -1722,6 +1735,7 @@ drawGame = new DrawGame($('drawGame'), {
   play,
   vibrate: (pattern) => vibrate(pattern, progress.vibration),
   onBattleActiveChange: () => updateNav(),
+  onGameScore: (submission) => cloudUi.handleGameScore(submission),
 });
 bindDrawJoinForm($('drawGame'), drawGame);
 
@@ -1732,6 +1746,7 @@ arrowsGame = new ArrowsGame($('arrowsGame'), {
   play,
   vibrate: (pattern) => vibrate(pattern, progress.vibration),
   onBattleActiveChange: () => updateNav(),
+  onGameScore: (submission) => cloudUi.handleGameScore(submission),
   goHome: () => showScreen('home'),
 });
 bindArrowsJoinForm($('arrowsGame'), arrowsGame);
@@ -1743,6 +1758,7 @@ quizGame = new QuizGame($('quizGame'), {
   play,
   vibrate: (pattern) => vibrate(pattern, progress.vibration),
   onBattleActiveChange: () => updateNav(),
+  onGameScore: (submission) => cloudUi.handleGameScore(submission),
   goHome: () => showScreen('home'),
 });
 bindQuizJoinForm($('quizGame'), quizGame);
@@ -1754,6 +1770,7 @@ lingoGame = new LingoGame($('lingoGame'), {
   play,
   vibrate: (pattern) => vibrate(pattern, progress.vibration),
   onBattleActiveChange: () => updateNav(),
+  onGameScore: (submission) => cloudUi.handleGameScore(submission),
   goHome: () => showScreen('home'),
 });
 bindLingoJoinForm($('lingoGame'), lingoGame);
@@ -1765,6 +1782,7 @@ blocksGame = new BlocksGame($('blocksGame'), {
   play,
   vibrate: (pattern) => vibrate(pattern, progress.vibration),
   onBattleActiveChange: () => updateNav(),
+  onGameScore: (submission) => cloudUi.handleGameScore(submission),
   goHome: () => showScreen('home'),
 });
 bindBlocksJoinForm($('blocksGame'), blocksGame);

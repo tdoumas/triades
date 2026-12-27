@@ -20,6 +20,7 @@ import {
   subscribeArrowsBattle,
 } from '../cloud/arrowsBattle';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
+import type { GameScoreSubmission } from '../cloud/gameScores';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import type { ArrowsBattleState, Profile } from '../cloud/types';
 import {
@@ -58,6 +59,8 @@ export interface ArrowsGameDeps {
   vibrate(pattern: number | number[]): void;
   /** Lets the shell lock navigation during a live arrows battle. */
   onBattleActiveChange(active: boolean): void;
+  /** Per-game family leaderboard submission (signed-in profiles). */
+  onGameScore?(submission: GameScoreSubmission): void;
   /** Back to the home game picker (end-of-game card). */
   goHome(): void;
 }
@@ -229,6 +232,7 @@ export class ArrowsGame {
   private soloCardVisible = false;
   private soloCardTimer: number | null = null;
   private soloNewRecord = false;
+  private soloScoreSubmitted = false;
 
   // Shared board feedback. Exiting arrows are already removed from the
   // logical board (they no longer block lanes) and only their snake
@@ -1051,6 +1055,7 @@ export class ArrowsGame {
     this.soloElapsedMs = 0;
     this.soloCardVisible = false;
     this.soloNewRecord = false;
+    this.soloScoreSubmitted = false;
     if (this.soloCardTimer !== null) {
       window.clearTimeout(this.soloCardTimer);
       this.soloCardTimer = null;
@@ -1106,6 +1111,15 @@ export class ArrowsGame {
     } else if (this.solo.status === 'failed') {
       this.deps.play('lose');
       this.deps.vibrate(80);
+    }
+    if (!this.soloScoreSubmitted) {
+      this.soloScoreSubmitted = true;
+      this.deps.onGameScore?.({
+        game: 'arrows',
+      difficulty: 'solo',
+        score: this.solo.status === 'won' ? this.solo.level : 0,
+        won: this.solo.status === 'won',
+      });
     }
     if (this.soloCardTimer !== null) window.clearTimeout(this.soloCardTimer);
     this.soloCardTimer = window.setTimeout(
@@ -1429,6 +1443,16 @@ export class ArrowsGame {
         session.resultShown = true;
         const ranked = rankArrowsPlayers(players);
         const myRank = ranked.find((player) => player.profileId === profile.id)?.rank;
+        const me = players.find((player) => player.profileId === profile.id);
+        if (me && me.status !== 'left') {
+          this.deps.onGameScore?.({
+            game: 'arrows',
+            difficulty: 'battle',
+            score: me.status === 'finished' ? battle.level : 0,
+            won: myRank === 1,
+            clientEventId: `battle:arrows:${battle.id}:${profile.id}`,
+          });
+        }
         this.deps.play(myRank === 1 ? 'win' : 'lose');
         this.deps.vibrate(myRank === 1 ? [60, 40, 60, 40, 120] : 80);
       }

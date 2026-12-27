@@ -1,14 +1,17 @@
-import { getSupabase } from './client';
-import { normalizeLeaderboardRow, sortLeaderboard } from './helpers';
-import type { LeaderboardRow } from './types';
-
-/** Private family leaderboard via RPC; row-level security/the function
- * scope it to the signed-in profile's family only. */
-export async function fetchLeaderboard(): Promise<LeaderboardRow[]> {
-  const supabase = getSupabase();
-  if (!supabase) return [];
-  const { data, error } = await supabase.rpc('get_family_leaderboard');
-  if (error) throw error;
-  const rows = Array.isArray(data) ? data : data ? [data] : [];
-  return sortLeaderboard(rows.map((row) => normalizeLeaderboardRow(row)));
-}
+/**
+ * Family leaderboard entry point. The leaderboard is per game now
+ * (game_scores table + get_game_leaderboard RPC); see gameScores.ts for
+ * the score meaning of each game. The old Triades-only
+ * get_family_leaderboard RPC stays in the database unused, and its
+ * totals were migrated into game_scores.
+ */
+export {
+  GAME_SCORE_GAMES,
+  difficultyLabel,
+  fetchGameLeaderboard,
+  gameScoreMeta,
+  lingoWordPoints,
+  type GameLeaderboardRow,
+  type GameScoreGame,
+  type GameScoreSubmission,
+} from './gameScores';

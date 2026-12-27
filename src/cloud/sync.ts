@@ -6,6 +6,10 @@ import {
   mergeProgress,
   progressToCloudRow,
 } from './helpers';
+import {
+  submitGameScoreRpc,
+  type GameScoreSubmission,
+} from './gameScores';
 import { flushQueue, SyncQueueStore, type QueuedItem } from './queue';
 import type { Profile, ScoreEventInput } from './types';
 
@@ -97,9 +101,38 @@ export async function insertScoreEvent(
 async function handleQueuedItem(profile: Profile, item: QueuedItem): Promise<void> {
   if (item.kind === 'progress') {
     await upsertCloudProgress(profile, item.progress);
+  } else if (item.kind === 'gameScore') {
+    await submitGameScoreRpc(item.event);
   } else {
     await insertScoreEvent(profile, item.event);
   }
+}
+
+/**
+ * Records one finished run for the per-game family leaderboard: queues
+ * it (idempotent client_event_id, deterministic for battles) and tries
+ * to flush immediately. Offline it stays queued and flushes on the
+ * next login/online event, exactly like solo score events.
+ */
+export async function recordGameScore(
+  profile: Profile,
+  submission: GameScoreSubmission,
+): Promise<{ remaining: number }> {
+  syncQueue().enqueue({
+    kind: 'gameScore',
+    profileId: profile.id,
+    familyId: profile.familyId,
+    queuedAt: Date.now(),
+    event: {
+      game: submission.game,
+      difficulty: submission.difficulty,
+      score: Math.max(0, Math.round(submission.score)),
+      won: submission.won,
+      clientEventId: submission.clientEventId ?? makeClientEventId(),
+    },
+  });
+  const { remaining } = await flushSyncQueue(profile);
+  return { remaining };
 }
 
 export async function flushSyncQueue(

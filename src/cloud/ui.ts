@@ -37,14 +37,12 @@ import {
   battleOutcome,
   battleProgressRatio,
   battleShareUrl,
-  bestTimeLevels,
   countdownSeconds,
   escapeHtml,
   formatDuration,
   isResolved,
   isValidDisplayName,
   isValidPin,
-  leaderboardTotals,
   medalForRank,
   meOf,
   normalizeCode,
@@ -52,7 +50,15 @@ import {
   rankPlayers,
   sanitizeDisplayName,
 } from './helpers';
-import { fetchLeaderboard } from './leaderboard';
+import {
+  GAME_SCORE_GAMES,
+  difficultyLabel,
+  fetchGameLeaderboard,
+  gameScoreMeta,
+  type GameLeaderboardRow,
+  type GameScoreGame,
+  type GameScoreSubmission,
+} from './gameScores';
 import {
   claimGuestProgress,
   guestProgressClaimed,
@@ -65,11 +71,12 @@ import {
   flushSyncQueue,
   pendingSyncCount,
   queueProgressSync,
+  recordGameScore,
   recordSoloWin,
   syncOnLogin,
   type SoloWinEvent,
 } from './sync';
-import type { Battle, BattlePlayer, BattleState, LeaderboardRow, Profile } from './types';
+import type { Battle, BattlePlayer, BattleState, Profile } from './types';
 
 export interface BattleSnapshot {
   score: number;
@@ -269,6 +276,15 @@ export class CloudUi {
     } catch {
       // recordSoloWin queues before flushing, so the win is not lost.
     }
+  }
+
+  /** Records a finished run for the per-game family leaderboard.
+   * Guests keep local records only; signed-in profiles queue + flush. */
+  handleGameScore(submission: GameScoreSubmission): void {
+    if (!this.profile) return;
+    void recordGameScore(this.profile, submission).catch(() => {
+      // recordGameScore queues before flushing, so the result is not lost.
+    });
   }
 
   async handleOnline(): Promise<void> {
@@ -986,12 +1002,17 @@ export class CloudUi {
 
   // ---------------------------------------------------------- leaderboard
 
-  openLeaderboard(): void {
+  private leaderboardGame: GameScoreGame = 'triades';
+
+  /** Per-game family leaderboard. `game` preselects the tab (game page
+   * records button); home/settings open on Τριάδες. */
+  openLeaderboard(game: GameScoreGame = 'triades'): void {
+    this.leaderboardGame = game;
     this.openModal('🏆 Βαθμολογία οικογένειας');
     if (!this.profile) {
       this.setBody(`
-        <p>Η βαθμολογία είναι ιδιωτική για την οικογένειά σου.</p>
-        <p>Συνδέσου με προφίλ για να δεις συνολικό σκορ, ρεκόρ χρόνου και αποτελέσματα μαχών.</p>
+        <p>Η βαθμολογία είναι ιδιωτική για την οικογένειά σου, χωριστά για κάθε παιχνίδι.</p>
+        <p>Συνδέσου με προφίλ για να δεις καλύτερα σκορ, παιχνίδια και νίκες ανά παιχνίδι.</p>
         <div class="dialog-actions">
           <button type="button" class="dialog-btn primary" id="leaderboardLoginBtn">👤 Προφίλ</button>
           <button type="button" class="dialog-btn" data-close>Κλείσιμο</button>
@@ -1002,68 +1023,110 @@ export class CloudUi {
       });
       return;
     }
-    this.setBody('<p class="cloud-hint" aria-live="polite">Φόρτωση βαθμολογίας…</p>');
-    void fetchLeaderboard()
-      .then((rows) => {
-        if (this.modalOpen) this.renderLeaderboard(rows);
-      })
-      .catch((error: unknown) => {
-        if (!this.modalOpen) return;
-        this.setBody(`
-          <p>${escapeHtml(friendlyError(error))}</p>
-          <div class="dialog-actions">
-            <button type="button" class="dialog-btn primary" id="leaderboardRetryBtn">Δοκίμασε ξανά</button>
-            <button type="button" class="dialog-btn" data-close>Κλείσιμο</button>
-          </div>`);
-        this.bindCloseButtons();
-        this.q<HTMLButtonElement>('#leaderboardRetryBtn')?.addEventListener('click', () => {
-          this.openLeaderboard();
+    this.loadLeaderboard();
+  }
+
+  private leaderboardTabsHtml(): string {
+    return `<div class="leaderboard-tabs" role="tablist" aria-label="Παιχνίδι">
+      ${GAME_SCORE_GAMES.map(
+        (meta) => `<button type="button" role="tab" class="leaderboard-tab${
+          meta.game === this.leaderboardGame ? ' active' : ''
+        }" data-leaderboard-game="${meta.game}" aria-selected="${
+          meta.game === this.leaderboardGame
+        }">${meta.icon} ${meta.name}</button>`,
+      ).join('')}
+    </div>`;
+  }
+
+  private bindLeaderboardTabs(): void {
+    this.bodyEl
+      .querySelectorAll<HTMLButtonElement>('[data-leaderboard-game]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const game = btn.dataset.leaderboardGame as GameScoreGame;
+          if (game === this.leaderboardGame) return;
+          this.leaderboardGame = game;
+          this.loadLeaderboard();
         });
       });
   }
 
-  private renderLeaderboard(rows: LeaderboardRow[]): void {
-    const totals = leaderboardTotals(rows);
+  private loadLeaderboard(): void {
+    const game = this.leaderboardGame;
+    const meta = gameScoreMeta(game);
+    this.setBody(
+      `${this.leaderboardTabsHtml()}
+       <p class="cloud-hint">${meta.icon} ${meta.name} · ${meta.scoreLabel}</p>
+       <p class="cloud-hint" aria-live="polite">Φόρτωση βαθμολογίας…</p>`,
+      false,
+    );
+    this.bindLeaderboardTabs();
+    void fetchGameLeaderboard(game)
+      .then((rows) => {
+        if (this.modalOpen && this.leaderboardGame === game) {
+          this.renderLeaderboard(rows);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!this.modalOpen || this.leaderboardGame !== game) return;
+        this.setBody(`
+          ${this.leaderboardTabsHtml()}
+          <p>${escapeHtml(friendlyError(error))}</p>
+          <div class="dialog-actions">
+            <button type="button" class="dialog-btn primary" id="leaderboardRetryBtn">Δοκίμασε ξανά</button>
+            <button type="button" class="dialog-btn" data-close>Κλείσιμο</button>
+          </div>`, false);
+        this.bindLeaderboardTabs();
+        this.bindCloseButtons();
+        this.q<HTMLButtonElement>('#leaderboardRetryBtn')?.addEventListener('click', () => {
+          this.loadLeaderboard();
+        });
+      });
+  }
+
+  private renderLeaderboard(rows: GameLeaderboardRow[]): void {
+    const meta = gameScoreMeta(this.leaderboardGame);
     const medals = ['🥇', '🥈', '🥉'];
+    const anyPlayed = rows.some((row) => row.plays > 0);
     this.setBody(`
-      <p class="cloud-hint">${totals.profiles} προφίλ · συνολικό σκορ οικογένειας ${totals.totalScore}</p>
-      ${rows.length === 0 ? '<p>Δεν υπάρχουν ακόμα αποτελέσματα. Παίξε ένα επίπεδο για να ξεκινήσεις!</p>' : ''}
+      ${this.leaderboardTabsHtml()}
+      <p class="cloud-hint">${meta.icon} ${meta.name} · ${meta.scoreLabel}</p>
+      ${anyPlayed ? '' : '<p>Δεν υπάρχουν ακόμα αποτελέσματα σε αυτό το παιχνίδι. Παίξε ένα παιχνίδι για να ξεκινήσεις!</p>'}
       <ol class="leaderboard-list">
         ${rows
           .map((row, index) => {
-            const levels = bestTimeLevels(row);
             const isMe = this.profile?.id === row.profileId;
+            const rank = row.plays > 0 ? (medals[index] ?? index + 1) : '—';
+            const detail =
+              row.plays > 0
+                ? `🎮 ${row.plays} παιχνίδια · 🏆 ${row.wins} νίκες${
+                    row.bestDifficulty
+                      ? ` · καλύτερο: ${difficultyLabel(row.bestDifficulty)}`
+                      : ''
+                  }`
+                : 'Δεν έχει παίξει ακόμα';
             return `<li class="leaderboard-row${isMe ? ' me' : ''}">
-              <span class="leaderboard-rank" aria-label="Θέση ${index + 1}">${medals[index] ?? index + 1}</span>
+              <span class="leaderboard-rank" aria-label="Θέση ${index + 1}">${rank}</span>
               <span class="profile-avatar" aria-hidden="true">${escapeHtml(row.avatar)}</span>
               <span class="leaderboard-main">
                 <strong>${escapeHtml(row.displayName)}${isMe ? ' (εσύ)' : ''}</strong>
-                <span class="cloud-hint">Επίπεδο ${row.unlockedLevel} · ⚔️ ${row.battleWins}Ν/${row.battleLosses}Η/${row.battleDraws}Ι</span>
-                ${levels.length > 0
-                  ? `<details class="best-times"><summary>⏱️ Καλύτεροι χρόνοι</summary>
-                       <ul>${levels
-                         .map(
-                           (level) =>
-                             `<li>Επίπεδο ${level}: <strong>${formatDuration(row.bestTimesMs[String(level)])}</strong></li>`,
-                         )
-                         .join('')}</ul>
-                     </details>`
-                  : '<span class="cloud-hint">⏱️ Χωρίς χρόνους ακόμα</span>'}
+                <span class="cloud-hint">${detail}</span>
               </span>
-              <span class="leaderboard-score">${row.totalScore}</span>
+              <span class="leaderboard-score">${row.plays > 0 ? row.bestScore : '—'}</span>
             </li>`;
           })
           .join('')}
       </ol>
-      <p class="cloud-hint">Το συνολικό σκορ μετρά μόνο solo παιχνίδια· οι μάχες μετρούν χωριστά σε νίκες/ήττες/ισοπαλίες.</p>
+      <p class="cloud-hint">Μετράνε solo παιχνίδια και μάχες, μόνο με συνδεδεμένο προφίλ. Ως επισκέπτης τα ρεκόρ μένουν στη συσκευή.</p>
       <div class="dialog-actions">
         <button type="button" class="dialog-btn" id="leaderboardRefreshBtn">↻ Ανανέωση</button>
         <button type="button" class="dialog-btn primary" data-close>Κλείσιμο</button>
       </div>
-      ${this.errorHtml()}`);
+      ${this.errorHtml()}`, false);
+    this.bindLeaderboardTabs();
     this.bindCloseButtons();
     this.q<HTMLButtonElement>('#leaderboardRefreshBtn')?.addEventListener('click', () => {
-      this.openLeaderboard();
+      this.loadLeaderboard();
     });
   }
 
@@ -1339,6 +1402,18 @@ export class CloudUi {
       setActiveBattleRef(null);
       if (!session.resultShown) {
         session.resultShown = true;
+        const me = this.profile
+          ? meOf(players, this.profile.id)
+          : null;
+        if (this.profile && me && me.status !== 'left') {
+          this.handleGameScore({
+            game: 'triades',
+            difficulty: 'battle',
+            score: me.score,
+            won: battle.winnerProfileId === this.profile.id || me.rank === 1,
+            clientEventId: `battle:triades:${battle.id}:${this.profile.id}`,
+          });
+        }
         this.openModal('⚔️ Αποτέλεσμα μάχης');
       }
       if (this.modalOpen) this.renderBattlePanel();

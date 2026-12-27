@@ -20,6 +20,7 @@ import {
   subscribeBlocksBattle,
 } from '../cloud/blocksBattle';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
+import type { GameScoreSubmission } from '../cloud/gameScores';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import type { BlocksBattleState, Profile } from '../cloud/types';
 import {
@@ -47,6 +48,8 @@ export interface BlocksGameDeps {
   vibrate(pattern: number | number[]): void;
   /** Lets the shell lock navigation during a live blocks battle. */
   onBattleActiveChange(active: boolean): void;
+  /** Per-game family leaderboard submission (signed-in profiles). */
+  onGameScore?(submission: GameScoreSubmission): void;
   /** Back to the home game picker (end-of-game card). */
   goHome(): void;
 }
@@ -856,6 +859,12 @@ export class BlocksGame {
     entry.bestScore = Math.max(entry.bestScore, this.solo.score);
     entry.games += 1;
     saveBlocksBests(profileId, this.bests);
+    this.deps.onGameScore?.({
+      game: 'blocks',
+      difficulty: this.solo.difficulty,
+      score: this.solo.score,
+      won: blocksStars(this.solo.score, this.solo.difficulty) >= 2,
+    });
     this.deps.play(this.soloNewRecord || blocksStars(this.solo.score, this.solo.difficulty) >= 2 ? 'win' : 'lose');
     this.deps.vibrate(this.soloNewRecord ? [60, 40, 60, 40, 120] : 80);
   }
@@ -1370,6 +1379,16 @@ export class BlocksGame {
         session.resultShown = true;
         const ranked = rankBlocksPlayers(players);
         const myRank = ranked.find((player) => player.profileId === profile.id)?.rank;
+        const me = players.find((player) => player.profileId === profile.id);
+        if (me && me.status !== 'left') {
+          this.deps.onGameScore?.({
+            game: 'blocks',
+            difficulty: battle.difficulty,
+            score: me.score,
+            won: myRank === 1,
+            clientEventId: `battle:blocks:${battle.id}:${profile.id}`,
+          });
+        }
         this.deps.play(myRank === 1 ? 'win' : 'lose');
         this.deps.vibrate(myRank === 1 ? [60, 40, 60, 40, 120] : 80);
       }

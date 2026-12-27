@@ -1,6 +1,7 @@
 import type { SoundEffect } from '../audio';
 import { stopSpeaking } from '../speech';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
+import type { GameScoreSubmission } from '../cloud/gameScores';
 import {
   appendDrawStrokes,
   createDrawBattle,
@@ -60,6 +61,8 @@ export interface DrawGameDeps {
   play(effect: SoundEffect): void;
   vibrate(pattern: number | number[]): void;
   onBattleActiveChange(active: boolean): void;
+  /** Per-game family leaderboard submission (signed-in profiles). */
+  onGameScore?(submission: GameScoreSubmission): void;
 }
 
 type DrawMode = 'practice' | 'menu' | 'battle';
@@ -1478,6 +1481,16 @@ export class DrawGame {
         const myRank = state.players.find(
           (player) => player.profileId === profile.id,
         )?.rank;
+        const me = state.players.find((player) => player.profileId === profile.id);
+        if (me && me.status !== 'left') {
+          this.deps.onGameScore?.({
+            game: 'draw',
+            difficulty: battle.difficulty,
+            score: me.score,
+            won: myRank === 1,
+            clientEventId: `battle:draw:${battle.id}:${profile.id}`,
+          });
+        }
         this.deps.play(myRank === 1 ? 'win' : 'lose');
         this.deps.vibrate(myRank === 1 ? [60, 40, 60, 40, 120] : 80);
       }

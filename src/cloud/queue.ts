@@ -1,4 +1,5 @@
 import { normalizeProgress, type Progress } from '../storage';
+import type { GameScoreGame } from './gameScores';
 import type { ScoreEventInput } from './types';
 
 /**
@@ -21,6 +22,19 @@ export type QueuedItem =
       familyId: string;
       event: ScoreEventInput;
       queuedAt: number;
+    }
+  | {
+      kind: 'gameScore';
+      profileId: string;
+      familyId: string;
+      event: {
+        game: GameScoreGame;
+        difficulty: string;
+        score: number;
+        won: boolean;
+        clientEventId: string;
+      };
+      queuedAt: number;
     };
 
 export function enqueueItem(queue: QueuedItem[], item: QueuedItem): QueuedItem[] {
@@ -35,13 +49,24 @@ export function enqueueItem(queue: QueuedItem[], item: QueuedItem): QueuedItem[]
   if (
     queue.some(
       (entry) =>
-        entry.kind === 'score' && entry.event.clientEventId === item.event.clientEventId,
+        (entry.kind === 'score' || entry.kind === 'gameScore') &&
+        entry.event.clientEventId === item.event.clientEventId,
     )
   ) {
     return queue;
   }
   return [...queue, item];
 }
+
+const GAME_SCORE_GAME_SET = new Set([
+  'triades',
+  'spot',
+  'draw',
+  'arrows',
+  'quiz',
+  'lingo',
+  'blocks',
+]);
 
 export function parseQueue(raw: string | null): QueuedItem[] {
   if (!raw) return [];
@@ -63,6 +88,25 @@ export function parseQueue(raw: string | null): QueuedItem[] {
           familyId,
           progress: normalizeProgress(r.progress),
           queuedAt,
+        });
+      } else if (r.kind === 'gameScore' && r.event && typeof r.event === 'object') {
+        const e = r.event as Record<string, unknown>;
+        const clientEventId = typeof e.clientEventId === 'string' ? e.clientEventId : '';
+        const game = typeof e.game === 'string' ? e.game : '';
+        const difficulty = typeof e.difficulty === 'string' ? e.difficulty : '';
+        if (!clientEventId || !GAME_SCORE_GAME_SET.has(game) || !difficulty) continue;
+        items.push({
+          kind: 'gameScore',
+          profileId,
+          familyId,
+          queuedAt,
+          event: {
+            game: game as GameScoreGame,
+            difficulty,
+            score: Math.max(0, Math.round(Number(e.score)) || 0),
+            won: e.won === true,
+            clientEventId,
+          },
         });
       } else if (r.kind === 'score' && r.event && typeof r.event === 'object') {
         const e = r.event as Record<string, unknown>;

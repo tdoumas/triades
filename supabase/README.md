@@ -38,6 +38,13 @@ No secret keys belong in this repository or in the frontend.
   countdown), host-chosen difficulty, same seeded piece sequence,
   score-descending ranking with shared ranks on ties; mutual exclusion
   redefined across all seven games. Apply after the Lingo migrations.
+- `migrations/20261227113000_game_scores.sql` — per-game family
+  leaderboard: `game_scores` (best score + plays/wins per
+  profile/game/difficulty, family-read RLS) and
+  `game_score_submissions` (idempotency ledger, no client access);
+  `submit_game_score(...)` / `get_game_leaderboard(p_game)` RPCs.
+  Existing Τριάδες solo totals and finished tile battles are migrated
+  in; `get_family_leaderboard()` stays unused.
 - `functions/family-auth/index.ts` — Edge Function, no external
   imports (REST + WebCrypto only).
 - `config.toml` — sets `verify_jwt = false` for `family-auth`.
@@ -193,11 +200,15 @@ hint code (for example `battle_not_found`, `already_in_battle`,
   minutes after `starts_at`. A started battle past expiry with at
   least one resolved player is finalized with the current ranking
   instead of expiring.
-- `get_family_leaderboard()` — rows `{ profile_id, display_name,
-  avatar, role, total_score, current_level, unlocked_level,
-  best_scores, best_times_ms, battle_wins, battle_losses,
-  battle_draws }`, ordered by `total_score` (sum of solo best scores)
-  descending. Only finished battles count; rank 1 is a win, other places in a battle with a winner are losses, and no finisher is a draw.
+- `get_family_leaderboard()` — legacy Τριάδες-only leaderboard, no
+  longer used by the client (see per-game leaderboard below).
+- `submit_game_score(p_game, p_difficulty, p_score, p_won,
+  p_client_event_id)` — records one finished solo run / battle for the
+  caller's profile; idempotent per client event id, returns whether it
+  counted. `get_game_leaderboard(p_game)` — every family profile
+  aggregated over difficulties: `{ profile_id, display_name, avatar,
+  role, best_score, best_difficulty, plays, wins, last_played_at }`.
+  Score meaning per game is defined in `src/cloud/gameScores.ts`.
 - `health_check()` — also callable by `anon`; see keep-alive above.
 
 ### Spot-the-difference battles («Βρες τη Διαφορά»)

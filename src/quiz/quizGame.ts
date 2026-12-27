@@ -2,6 +2,7 @@ import type { SoundEffect } from '../audio';
 import { speakGreek, stopSpeaking } from '../speech';
 import { endCardHtml, quizStars } from '../endCard';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
+import type { GameScoreSubmission } from '../cloud/gameScores';
 import { countdownSeconds, escapeHtml, medalForRank, normalizeCode } from '../cloud/helpers';
 import {
   activeQuizRef,
@@ -57,6 +58,8 @@ export interface QuizGameDeps {
   vibrate(pattern: number | number[]): void;
   /** Lets the shell lock navigation during a live quiz battle. */
   onBattleActiveChange(active: boolean): void;
+  /** Per-game family leaderboard submission (signed-in profiles). */
+  onGameScore?(submission: GameScoreSubmission): void;
   /** Back to the home game picker (end-of-game card). */
   goHome(): void;
 }
@@ -766,6 +769,12 @@ export class QuizGame {
         this.soloNewBest = previousBest > 0;
       }
       this.soloBestScore = best[key] ?? 0;
+      this.deps.onGameScore?.({
+        game: 'quiz',
+        difficulty: this.soloDifficulty,
+        score: this.soloScore,
+        won: this.soloCorrect >= 7,
+      });
       this.deps.play('fanfare');
       this.deps.vibrate([60, 40, 60, 40, 120]);
       this.render(true);
@@ -1360,6 +1369,16 @@ export class QuizGame {
         session.resultShown = true;
         const ranked = rankQuizPlayers(state.players);
         const myRank = ranked.find((player) => player.profileId === profile.id)?.rank;
+        const me = state.players.find((player) => player.profileId === profile.id);
+        if (me && me.status !== 'left') {
+          this.deps.onGameScore?.({
+            game: 'quiz',
+            difficulty: battle.difficulty,
+            score: me.score,
+            won: myRank === 1,
+            clientEventId: `battle:quiz:${battle.id}:${profile.id}`,
+          });
+        }
         this.deps.play(myRank === 1 ? 'fanfare' : 'lose');
         this.deps.vibrate(myRank === 1 ? [60, 40, 60, 40, 120] : 80);
       }
