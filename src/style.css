@@ -5498,3 +5498,348 @@ body.screen-home {
     padding: 0 8px;
   }
 }
+
+/* --- «Τριάδες» play screen redesign -------------------------------------
+   Reference traits: prominent navy tray of 7 slots at the TOP, board
+   floating on a scenic per-theme gradient (original CSS scenery, no
+   copied art), chunky white/cream tiles with a 3D edge, covered tiles
+   dimmed grey, three BIG round boosters bottom-centre with count
+   badges, minimal chrome (exit in topbar, slim level/score/time pills).
+   Level selector + detailed stats live on the game page / end card.
+   Board is sized from its flex container (cqw/cqh): tray + boosters
+   always visible, no scroll, URL bar or not. */
+:root, :root[data-theme='classic'] {
+  --scene-sky-1: #2fb3f7; --scene-sky-2: #bdeaff;
+  --scene-hill-1: #8fe0a4; --scene-hill-2: #3da35d; --scene-sun: #fff3b0;
+}
+:root[data-theme='wizard'] {
+  --scene-sky-1: #1b1440; --scene-sky-2: #4a2a6e;
+  --scene-hill-1: #3a2766; --scene-hill-2: #221741; --scene-sun: #f0cf8a;
+}
+:root[data-theme='forest'] {
+  --scene-sky-1: #3fb6e8; --scene-sky-2: #d8f7dc;
+  --scene-hill-1: #7fe3a8; --scene-hill-2: #1f9d74; --scene-sun: #fff7ae;
+}
+:root[data-theme='platform'] {
+  --scene-sky-1: #25315e; --scene-sky-2: #8a4470;
+  --scene-hill-1: #3d2a5e; --scene-hill-2: #1d2440; --scene-sun: #ffd23f;
+}
+:root[data-theme='food'] {
+  --scene-sky-1: #ff9e4f; --scene-sky-2: #ffe8c7;
+  --scene-hill-1: #ffb35c; --scene-hill-2: #e8590c; --scene-sun: #fff3bf;
+}
+:root[data-theme='christmas'] {
+  --scene-sky-1: #0e3a5c; --scene-sky-2: #5f97b8;
+  --scene-hill-1: #dceef7; --scene-hill-2: #9fc6dd; --scene-sun: #fdf6e3;
+}
+:root[data-theme='chinese'] {
+  --scene-sky-1: #6e1a1e; --scene-sky-2: #e88a4a;
+  --scene-hill-1: #8c2f22; --scene-hill-2: #4a1016; --scene-sun: #ffd97a;
+}
+
+body.screen-tiles {
+  background:
+    radial-gradient(90px 90px at 84% 7%, var(--scene-sun) 0 42%, transparent 72%),
+    radial-gradient(130% 36% at 8% 110%, var(--scene-hill-1) 58%, transparent 59%),
+    radial-gradient(130% 42% at 92% 114%, var(--scene-hill-2) 58%, transparent 59%),
+    linear-gradient(180deg, var(--scene-sky-1), var(--scene-sky-2) 62%, var(--scene-hill-1) 130%);
+}
+body.screen-tiles .logo { color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+
+.tile-game { gap: 6px; }
+
+/* Slim pills row: level · score · time · remaining · restart */
+.tiles-slimbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+}
+.tiles-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(13, 27, 54, 0.88);
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+}
+.tiles-pill strong { font-variant-numeric: tabular-nums; }
+.tiles-level-pill { background: rgba(255, 255, 255, 0.94); color: #16294d; }
+.tiles-left-pill { margin-left: auto; }
+.tiles-restart-btn {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  background: rgba(13, 27, 54, 0.88);
+  color: #fff;
+  font-size: 19px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+}
+.tiles-restart-btn:active:not(:disabled) { transform: scale(0.92); }
+.tiles-restart-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* Tray: prominent navy bar at the top, white tile slots */
+.tile-game .tray {
+  height: auto;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #1d3560, #0d1b36);
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3), inset 0 2px 0 rgba(255, 255, 255, 0.25);
+}
+.tile-game .tray.danger {
+  box-shadow: 0 0 0 3px rgba(255, 82, 82, 0.9), 0 8px 18px rgba(0, 0, 0, 0.3);
+}
+.tile-game .tray-slot {
+  aspect-ratio: 1;
+  height: auto;
+  border-radius: 22%;
+  font-size: clamp(20px, 6.4vw, 32px);
+}
+.tile-game .tray-slot.empty {
+  background: #081226;
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.7), inset 0 0 0 1.5px rgba(255, 255, 255, 0.08);
+}
+.tile-game .tray-slot.filled {
+  background: linear-gradient(165deg, #ffffff, hsl(var(--hue) 75% 88%));
+  border: 2px solid hsl(var(--hue) 45% 70%);
+  box-shadow: 0 3px 0 hsl(var(--hue) 40% 58%), 0 6px 10px rgba(0, 0, 0, 0.35);
+}
+
+/* Opponent progress: compact, under the tray */
+.tile-game .battle-bar {
+  background: rgba(13, 27, 54, 0.82);
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+  border-radius: 14px;
+  padding: 5px 10px 6px;
+  gap: 3px;
+}
+.tile-game .battle-opponent-detail { color: rgba(255, 255, 255, 0.8); }
+.tile-game .battle-progress { background: rgba(255, 255, 255, 0.22); }
+.tile-game .battle-leave-btn {
+  background: rgba(255, 255, 255, 0.94);
+  color: #16294d;
+  border: none;
+}
+
+/* Board floats on the scenery; sized from the space actually left */
+.tile-game .board-wrap {
+  position: relative;
+  container-type: size;
+}
+.tile-game .board {
+  width: min(100%, 500px, calc((100dvh - 300px) * 0.7778));
+  width: min(100cqw, calc(100cqh * 0.7778), 500px);
+  min-width: 0;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+.tile-game .tile { padding: 0.7%; }
+.tile-game .tile-face {
+  background: linear-gradient(165deg, #ffffff 55%, hsl(var(--hue) 75% 88%));
+  border: 2px solid hsl(var(--hue) 45% 72%);
+  border-radius: 24%;
+  box-shadow:
+    0 calc(3px + var(--layer) * 1.4px) 0 hsl(var(--hue) 40% 60%),
+    0 calc(6px + var(--layer) * 2px) 12px rgba(0, 0, 0, 0.3);
+}
+.tile-game .tile.free .tile-face {
+  box-shadow:
+    0 calc(3px + var(--layer) * 1.4px) 0 hsl(var(--hue) 40% 60%),
+    0 0 0 1.5px rgba(255, 255, 255, 0.6),
+    0 calc(6px + var(--layer) * 2px) 12px rgba(0, 0, 0, 0.3);
+}
+.tile-game .tile.covered .tile-face {
+  background: linear-gradient(165deg, #d4d9df, #a9b2bc);
+  border-color: #8b95a1;
+  filter: saturate(0.3) brightness(0.88);
+  box-shadow:
+    0 calc(2px + var(--layer) * 1.2px) 0 #7c8794,
+    0 calc(5px + var(--layer) * 1.8px) 10px rgba(0, 0, 0, 0.28);
+}
+.tile-game .tile.hinted .tile-face {
+  border-color: #ffd43b;
+  box-shadow: 0 0 0 4px #ffd43b, 0 0 22px 6px rgba(255, 212, 59, 0.85), 0 8px 16px rgba(0, 0, 0, 0.3);
+}
+.tile-game .tile.hinted-soft {
+  animation: hint-pulse 0.55s ease-in-out infinite alternate;
+}
+.tile-game .tile.hinted-soft .tile-face {
+  border-color: #ffe066;
+  box-shadow: 0 0 0 3px rgba(255, 224, 102, 0.9), 0 0 16px 4px rgba(255, 212, 59, 0.6), 0 8px 16px rgba(0, 0, 0, 0.3);
+}
+
+/* Combo celebration popup */
+.combo-pop {
+  position: absolute;
+  left: 50%;
+  top: 36%;
+  transform: translate(-50%, -50%);
+  z-index: 900;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: clamp(26px, 8vw, 40px);
+  font-weight: 900;
+  color: #fff;
+  text-shadow:
+    0 2px 0 #7b2d8b, 0 4px 0 rgba(123, 45, 139, 0.55),
+    0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.combo-pop[hidden] { display: none; }
+.combo-pop.show { animation: combo-pop 1.1s ease forwards; }
+@keyframes combo-pop {
+  0% { transform: translate(-50%, -50%) scale(0.4) rotate(-4deg); opacity: 0; }
+  22% { transform: translate(-50%, -56%) scale(1.18) rotate(2deg); opacity: 1; }
+  38% { transform: translate(-50%, -58%) scale(1); opacity: 1; }
+  78% { transform: translate(-50%, -72%) scale(1); opacity: 1; }
+  100% { transform: translate(-50%, -92%) scale(0.94); opacity: 0; }
+}
+
+/* Three BIG round boosters, bottom centre, count badges */
+.tile-game .boosters {
+  display: flex;
+  justify-content: center;
+  gap: 26px;
+  padding: 2px 0 4px;
+}
+.tile-game .booster-btn {
+  position: relative;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  min-height: 64px;
+  border-radius: 50%;
+  border: 3px solid var(--accent);
+  background: radial-gradient(circle at 35% 28%, #4a3680, #241847 72%);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 5px 0 rgba(0, 0, 0, 0.4), 0 12px 20px rgba(0, 0, 0, 0.35);
+  transition: transform 0.1s ease, box-shadow 0.1s ease, opacity 0.15s ease, filter 0.15s ease;
+}
+.tile-game .booster-icon { font-size: 29px; line-height: 1; }
+.tile-game .booster-btn .badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0 5px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: #ffb340;
+  color: #5c3a00;
+  font-size: 13px;
+  font-weight: 900;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+}
+.tile-game .booster-btn:active:not(:disabled) {
+  transform: translateY(4px) scale(0.96);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4), 0 6px 12px rgba(0, 0, 0, 0.35);
+}
+.tile-game .booster-btn:disabled { opacity: 0.45; cursor: default; }
+.tile-game .boosters.locked .booster-btn { filter: grayscale(0.75); }
+.tile-game .boosters.locked .booster-btn::after {
+  content: '🔒';
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  font-size: 12px;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* Level picker on the Τριάδες game page */
+.tiles-level-picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #263238;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18), inset 0 1px 0 #fff;
+  font-weight: 800;
+}
+.tiles-level-nav {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: none;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #4dabf7, #1971c2);
+  color: #fff;
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #0f4c81;
+}
+.tiles-level-nav:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #0f4c81; }
+.tiles-level-nav:disabled { opacity: 0.35; cursor: default; }
+.tiles-level-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+}
+#tilesLevelSelect {
+  height: 42px;
+  min-width: 70px;
+  border: 2px solid rgba(38, 50, 56, 0.2);
+  border-radius: 12px;
+  background: #fff;
+  color: #263238;
+  font-size: 19px;
+  font-weight: 900;
+  text-align: center;
+  cursor: pointer;
+}
+.tiles-level-unlocked {
+  font-size: 12.5px;
+  font-weight: 700;
+  opacity: 0.65;
+  white-space: nowrap;
+}
+
+@media (max-width: 620px) {
+  .tile-game .booster-btn { width: 60px; height: 60px; min-height: 60px; }
+  .tile-game .booster-icon { font-size: 27px; }
+  .tiles-pill { padding: 0 9px; font-size: 13px; }
+  .tiles-level-unlocked { display: none; }
+}
+@media (max-width: 620px) and (max-height: 700px) {
+  .tile-game .booster-btn { width: 56px; height: 56px; min-height: 56px; }
+  .tile-game .booster-icon { font-size: 25px; }
+  .tile-game .tray { padding: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .combo-pop.show,
+  .tile-game .tile.hinted-soft { animation: none; }
+}
+
+/* Minimal chrome while playing Τριάδες: battle/leaderboard live on the
+   game page, so their topbar chips hide on the play screen. */
+body.screen-tiles #battleBtn,
+body.screen-tiles #leaderboardBtn { display: none; }

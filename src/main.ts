@@ -108,6 +108,17 @@ app.innerHTML = `
 
     <section id="gameHomeScreen" class="game-home-screen" hidden aria-label="Σελίδα παιχνιδιού"></section>
 
+    <div id="tileGame" class="tile-game" hidden>
+    <div class="tiles-slimbar">
+      <span class="tiles-pill tiles-level-pill" id="levelPill">🧩 Επίπεδο 1</span>
+      <span class="tiles-pill" aria-label="Σκορ">⭐ <strong id="scoreVal">0</strong></span>
+      <span class="tiles-pill" aria-label="Χρόνος">⏱️ <strong id="timeVal">0:00</strong></span>
+      <span class="tiles-pill tiles-left-pill" aria-label="Πλακίδια που μένουν">🧩 <strong id="leftVal">0</strong></span>
+      <button id="restartBtn" class="tiles-restart-btn" type="button" aria-label="Ξανά από την αρχή" title="Ξανά">↻</button>
+    </div>
+
+    <div id="tray" class="tray" aria-label="Δίσκος πλακιδίων"></div>
+
     <div id="battleBar" class="battle-bar" hidden aria-live="polite">
       <div class="battle-bar-row">
         <span class="battle-status">⚔️ <span id="battleStatusLabel"></span><span class="battle-note"> · Βοηθήματα απενεργοποιημένα</span></span>
@@ -116,35 +127,16 @@ app.innerHTML = `
       <div id="battleOpponents" class="battle-opponents"></div>
     </div>
 
-    <div id="tileGame" hidden>
-    <div class="levelbar">
-      <button id="prevLevelBtn" class="nav-btn" type="button" aria-label="Προηγούμενο επίπεδο">‹</button>
-      <label class="level-label" for="levelSelect">Επίπεδο</label>
-      <select id="levelSelect" aria-label="Επιλογή επιπέδου"></select>
-      <button id="nextLevelBtn" class="nav-btn" type="button" aria-label="Επόμενο επίπεδο">›</button>
-      <button id="restartBtn" class="restart-btn" type="button">↻ Ξανά</button>
-    </div>
-
-    <div class="stats" aria-live="off">
-      <div class="stat"><span class="stat-label">Σκορ</span><strong id="scoreVal">0</strong></div>
-      <div class="stat"><span class="stat-label">Χρόνος</span><strong id="timeVal">0:00</strong></div>
-      <div class="stat"><span class="stat-label">Κινήσεις</span><strong id="movesVal">0</strong></div>
-      <div class="stat"><span class="stat-label">Μένουν</span><strong id="leftVal">0</strong></div>
-    </div>
-
     <main class="board-wrap">
       <div id="board" class="board" role="group" aria-label="Πίνακας πλακιδίων"></div>
+      <div id="comboPop" class="combo-pop" hidden aria-hidden="true"></div>
     </main>
 
-    <div id="tray" class="tray" aria-label="Δίσκος πλακιδίων"></div>
-
-    <div class="boosters">
-      <button id="undoBtn" class="booster-btn" type="button"></button>
-      <button id="shuffleBtn" class="booster-btn" type="button"></button>
-      <button id="hintBtn" class="booster-btn" type="button"></button>
+    <div class="boosters" id="boostersBar">
+      <button id="undoBtn" class="booster-btn" type="button" title="Αναίρεση"></button>
+      <button id="hintBtn" class="booster-btn" type="button" title="Υπόδειξη"></button>
+      <button id="shuffleBtn" class="booster-btn" type="button" title="Ανακάτεμα"></button>
     </div>
-
-    <p class="tagline">Μάζεψε τρία ίδια πλακίδια για να εξαφανιστούν. Πρόσεξε μη γεμίσει ο δίσκος!</p>
     </div>
 
     <section id="spotGame" class="spot-game" hidden aria-label="Βρες τη Διαφορά"></section>
@@ -184,6 +176,8 @@ let lastPickedId: number | null = null;
 let elapsedMs = 0;
 let timerStartedAt: number | null = null;
 let clearTimer: number | null = null;
+let comboStreak = 0;
+let lastMatchAt = 0;
 
 /** Non-null while a battle board is on screen. Solo progress, boosters and
  * level controls are locked; the board is the seeded battle board. */
@@ -273,11 +267,23 @@ function tileStyle(tile: Tile): string {
 
 function renderBoard(): void {
   const freeIds = new Set(freeTiles(state.board).map((t) => t.id));
+  const hintSymbol =
+    hintTileId === null
+      ? null
+      : (state.board.find((t) => t.id === hintTileId)?.symbol ?? null);
   boardEl.innerHTML = state.board
     .map((tile) => {
       const symbol = symbolFor(tile.symbol);
       const free = freeIds.has(tile.id);
-      const classes = ['tile', free ? 'free' : 'covered', tile.id === hintTileId ? 'hinted' : '']
+      const classes = [
+        'tile',
+        free ? 'free' : 'covered',
+        tile.id === hintTileId
+          ? 'hinted'
+          : free && hintSymbol !== null && tile.symbol === hintSymbol
+            ? 'hinted-soft'
+            : '',
+      ]
         .filter(Boolean)
         .join(' ');
       const label = free
@@ -315,20 +321,22 @@ function renderTray(): void {
 }
 
 function renderStats(): void {
+  $('levelPill').textContent = `🧩 Επίπεδο ${state.level}`;
   $('scoreVal').textContent = String(state.score);
-  $('movesVal').textContent = String(state.moves);
   $('leftVal').textContent = String(state.board.length + state.tray.length);
   $('timeVal').textContent = formatTime(currentElapsed());
+  $<HTMLButtonElement>('restartBtn').disabled = battleMode !== null;
 }
 
 function renderBoosters(): void {
   const undoBtn = $<HTMLButtonElement>('undoBtn');
   const shuffleBtn = $<HTMLButtonElement>('shuffleBtn');
   const hintBtn = $<HTMLButtonElement>('hintBtn');
-  undoBtn.innerHTML = `↩️ Αναίρεση <span class="badge">${state.boosters.undo}</span>`;
-  shuffleBtn.innerHTML = `🔀 Ανακάτεμα <span class="badge">${state.boosters.shuffle}</span>`;
-  hintBtn.innerHTML = `💡 Υπόδειξη <span class="badge">${state.boosters.hint}</span>`;
+  undoBtn.innerHTML = `<span class="booster-icon" aria-hidden="true">↩️</span><span class="badge">${state.boosters.undo}</span>`;
+  shuffleBtn.innerHTML = `<span class="booster-icon" aria-hidden="true">🔀</span><span class="badge">${state.boosters.shuffle}</span>`;
+  hintBtn.innerHTML = `<span class="booster-icon" aria-hidden="true">✨</span><span class="badge">${state.boosters.hint}</span>`;
   const boostersLocked = battleMode !== null;
+  $('boostersBar').classList.toggle('locked', boostersLocked);
   undoBtn.disabled =
     boostersLocked ||
     state.boosters.undo <= 0 || state.history.length === 0 || state.status === 'clearing' || state.status === 'won';
@@ -339,23 +347,27 @@ function renderBoosters(): void {
   hintBtn.setAttribute('aria-label', `Υπόδειξη, απομένουν ${state.boosters.hint}`);
 }
 
-function renderLevelBar(): void {
-  const select = $<HTMLSelectElement>('levelSelect');
-  const options: string[] = [];
+/** Level selector lives on the Τριάδες game page now, not over the board. */
+function tilesLevelPickerHtml(): string {
   const highestShown = Math.max(progress.unlockedLevel, state.level);
+  const options: string[] = [];
   for (let level = 1; level <= highestShown; level++) {
     const unavailable = level > progress.unlockedLevel && level !== state.level;
     options.push(
       `<option value="${level}"${level === state.level ? ' selected' : ''}${unavailable ? ' disabled' : ''}>${level}</option>`,
     );
   }
-  select.innerHTML = options.join('');
-  const levelLocked = battleMode !== null;
-  select.disabled = levelLocked;
-  $<HTMLButtonElement>('prevLevelBtn').disabled = levelLocked || state.level <= 1;
-  $<HTMLButtonElement>('nextLevelBtn').disabled =
-    levelLocked || state.level >= progress.unlockedLevel;
-  $<HTMLButtonElement>('restartBtn').disabled = levelLocked;
+  const locked = battleMode !== null;
+  return `<div class="tiles-level-picker">
+      <button type="button" class="tiles-level-nav" data-game-home="level-prev"
+        aria-label="Προηγούμενο επίπεδο" ${locked || state.level <= 1 ? 'disabled' : ''}>‹</button>
+      <label class="tiles-level-label">🧩 Επίπεδο
+        <select id="tilesLevelSelect" aria-label="Επιλογή επιπέδου" ${locked ? 'disabled' : ''}>${options.join('')}</select>
+      </label>
+      <button type="button" class="tiles-level-nav" data-game-home="level-next"
+        aria-label="Επόμενο επίπεδο" ${locked || state.level >= progress.unlockedLevel ? 'disabled' : ''}>›</button>
+      <span class="tiles-level-unlocked">ξεκλείδωτο έως ${progress.unlockedLevel}</span>
+    </div>`;
 }
 
 function renderThemeSelector(): void {
@@ -404,7 +416,6 @@ function render(): void {
   renderTray();
   renderStats();
   renderBoosters();
-  renderLevelBar();
   renderToggles();
 }
 
@@ -501,6 +512,8 @@ function startLevel(level: number): void {
   state = createLevel(level);
   hintTileId = null;
   lastPickedId = null;
+  comboStreak = 0;
+  lastMatchAt = 0;
   elapsedMs = 0;
   timerStartedAt = null;
   hideDialog();
@@ -523,6 +536,8 @@ function prepareBattle(battle: Battle): void {
   };
   hintTileId = null;
   lastPickedId = null;
+  comboStreak = 0;
+  lastMatchAt = 0;
   elapsedMs = 0;
   // Approximate synchronised start: count from the server starts_at using
   // the local clock. Device clock skew shifts the effective start by the
@@ -541,6 +556,8 @@ function exitBattle(): void {
   state = createLevel(progress.currentLevel);
   hintTileId = null;
   lastPickedId = null;
+  comboStreak = 0;
+  lastMatchAt = 0;
   elapsedMs = 0;
   timerStartedAt = null;
   hideDialog();
@@ -689,6 +706,22 @@ function onLose(): void {
   );
 }
 
+let comboTimer: number | null = null;
+function showComboPop(streak: number, points: number): void {
+  const pop = $('comboPop');
+  pop.textContent =
+    streak >= 2 ? `🔥 COMBO ×${streak}! +${points}` : `✨ Τριάδα! +${points}`;
+  pop.hidden = false;
+  pop.classList.remove('show');
+  void pop.offsetWidth; // restart animation
+  pop.classList.add('show');
+  if (comboTimer !== null) window.clearTimeout(comboTimer);
+  comboTimer = window.setTimeout(() => {
+    pop.hidden = true;
+    pop.classList.remove('show');
+  }, 1100);
+}
+
 boardEl.addEventListener('click', (event) => {
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-tile-id]');
   if (!target) return;
@@ -704,6 +737,7 @@ boardEl.addEventListener('click', (event) => {
     window.setTimeout(() => target.classList.remove('invalid'), 260);
     return;
   }
+  const scoreBefore = state.score;
   state = result.state;
   hintTileId = null;
   lastPickedId = tileId;
@@ -711,6 +745,10 @@ boardEl.addEventListener('click', (event) => {
   if (battleMode) cloudUi?.reportBattleProgress(battleSnapshot());
 
   if (result.event.type === 'match') {
+    const now = Date.now();
+    comboStreak = now - lastMatchAt < 5000 ? comboStreak + 1 : 1;
+    lastMatchAt = now;
+    showComboPop(comboStreak, Math.max(0, state.score - scoreBefore));
     play('match');
     vibrate(45, progress.vibration);
     render();
@@ -786,23 +824,6 @@ $<HTMLButtonElement>('restartBtn').addEventListener('click', () => {
   play('button');
   startLevel(state.level);
 });
-$<HTMLButtonElement>('prevLevelBtn').addEventListener('click', () => {
-  if (state.level > 1) {
-    play('button');
-    startLevel(state.level - 1);
-  }
-});
-$<HTMLButtonElement>('nextLevelBtn').addEventListener('click', () => {
-  if (state.level < progress.unlockedLevel) {
-    play('button');
-    startLevel(state.level + 1);
-  }
-});
-$<HTMLSelectElement>('levelSelect').addEventListener('change', (event) => {
-  play('button');
-  startLevel(Number((event.target as HTMLSelectElement).value));
-});
-
 function showSettings(): void {
   showDialog(
     '⚙️ Ρυθμίσεις',
@@ -1261,6 +1282,7 @@ function renderGameHome(): void {
     </div>
     <button type="button" class="game-home-play" data-game-home="play">▶️ Παίξε</button>
     <button type="button" class="game-home-battle" data-game-home="battle">⚔️ Μάχη</button>
+    ${currentGameHome === 'tiles' ? tilesLevelPickerHtml() : ''}
     <div class="game-home-row">
       <button type="button" class="game-home-tab${gameHomePanel === 'help' ? ' active' : ''}"
         data-game-home="help" aria-pressed="${gameHomePanel === 'help'}">📖 Πώς παίζεται</button>
@@ -1352,7 +1374,27 @@ $('gameHomeScreen').addEventListener('click', (event) => {
     case 'speak':
       speakHelp(GAMES[currentGameHome]);
       break;
+    case 'level-prev':
+      if (state.level > 1) {
+        startLevel(state.level - 1);
+        renderGameHome();
+      }
+      break;
+    case 'level-next':
+      if (state.level < progress.unlockedLevel) {
+        startLevel(state.level + 1);
+        renderGameHome();
+      }
+      break;
   }
+});
+
+$('gameHomeScreen').addEventListener('change', (event) => {
+  const select = (event.target as HTMLElement).closest<HTMLSelectElement>('#tilesLevelSelect');
+  if (!select) return;
+  play('button');
+  startLevel(Number(select.value));
+  renderGameHome();
 });
 
 // --- Cloud profiles / leaderboard / battles ------------------------------
