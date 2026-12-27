@@ -32,6 +32,14 @@ import { QuizGame, bindQuizJoinForm, loadQuizBest } from './quiz/quizGame';
 import { activeLingoRef, pendingLingoCode, setActiveLingoRef, setPendingLingoCode } from './cloud/lingoBattle';
 import { LingoGame, bindLingoJoinForm, lingoStatsSummary } from './lingo/lingoGame';
 import { activeBlocksRef, pendingBlocksCode, setActiveBlocksRef, setPendingBlocksCode } from './cloud/blocksBattle';
+import {
+  fetchOpenFamilyBattles,
+  openBattleGameLabel,
+  openBattleInfoLabel,
+  visibleOpenBattles,
+  type OpenBattle,
+} from './cloud/openBattles';
+import type { GameScoreGame } from './cloud/gameScores';
 import { BlocksGame, bindBlocksJoinForm, loadBlocksBests } from './blocks/blocksGame';
 import { endCardHtml, tilesStars, type EndCardOptions } from './endCard';
 import {
@@ -68,6 +76,7 @@ app.innerHTML = `
 
     <section id="homeScreen" class="home-screen" aria-label="Επιλογή παιχνιδιού">
       <div id="homeResume" class="home-resume" hidden></div>
+      <div id="homeOpenBattles" class="open-battles" hidden></div>
       <div class="home-grid">
       <button id="homeTilesBtn" class="home-card home-card-tiles" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
@@ -1363,6 +1372,7 @@ function showScreen(screen: Screen, force = false): void {
   else blocksGame?.hide();
   if (screen === 'home') renderHomeResume();
   if (screen === 'gameHome') renderGameHome();
+  if (screen === 'home' || screen === 'gameHome') void refreshOpenBattles();
   syncMusic();
   syncNavHistory(screen);
   updateNav();
@@ -1481,6 +1491,7 @@ function renderGameHome(): void {
     </div>
     <button type="button" class="game-home-play" data-game-home="play">▶️ Παίξε</button>
     <button type="button" class="game-home-battle" data-game-home="battle">⚔️ Μάχη</button>
+    <div id="gameHomeOpenBattles" class="open-battles" hidden></div>
     ${currentGameHome === 'tiles' ? tilesLevelPickerHtml() : ''}
     ${currentGameHome === 'arrows' ? arrowsLevelPickerHtml() : ''}
     <div class="game-home-row">
@@ -1490,6 +1501,7 @@ function renderGameHome(): void {
         data-game-home="records" aria-pressed="${gameHomePanel === 'records'}">📊 Τα ρεκόρ μου</button>
     </div>
     <div class="game-home-panel">${panelHtml}</div>`;
+  renderOpenBattles();
 }
 
 function playFromGameHome(): void {
@@ -1895,6 +1907,128 @@ function renderHomeResume(): void {
     });
   });
 }
+
+// --- Open family battles («⚔️ Διαθέσιμες μάχες») -------------------------
+// Lobby battles created by family members, joinable with one tap (no
+// code). Shown on the home hub (all games) and on each game page
+// (filtered). Refreshed on screen entry, on focus/visibility return
+// and every 5s while home / a game page is visible. Code entry stays
+// in each game's battle menu as fallback.
+let openBattlesCache: OpenBattle[] = [];
+let openBattlesRefreshing = false;
+
+function gameScoreGameOf(game: GameId): GameScoreGame {
+  return game === 'tiles' ? 'triades' : game;
+}
+
+async function refreshOpenBattles(): Promise<void> {
+  if (openBattlesRefreshing) return;
+  if (!cloudUi?.currentProfile) {
+    openBattlesCache = [];
+    renderOpenBattles();
+    return;
+  }
+  openBattlesRefreshing = true;
+  try {
+    openBattlesCache = await fetchOpenFamilyBattles();
+  } catch {
+    // Offline / transient: keep the last known list.
+  } finally {
+    openBattlesRefreshing = false;
+  }
+  renderOpenBattles();
+}
+
+function openBattlesHtml(battles: OpenBattle[]): string {
+  if (battles.length === 0) return '';
+  const rows = battles
+    .map((battle) => {
+      const info = openBattleInfoLabel(battle);
+      return `<div class="open-battle-row">
+        <span class="open-battle-text">
+          <strong>${openBattleGameLabel(battle.game)}</strong>
+          <span>${escapeHtml(battle.hostAvatar)} ${escapeHtml(battle.hostName)} · 👥 ${battle.playersJoined}/${battle.maxPlayers}${info ? ` · ${escapeHtml(info)}` : ''}</span>
+        </span>
+        <button type="button" class="home-resume-btn primary" data-open-battle="${battle.game}:${battle.battleId}">${battle.isMine ? '▶️ Η μάχη σου' : '⚔️ Μπες'}</button>
+      </div>`;
+    })
+    .join('');
+  return `<p class="open-battles-title">⚔️ Διαθέσιμες μάχες</p>${rows}`;
+}
+
+function renderOpenBattles(): void {
+  const home = document.getElementById('homeOpenBattles');
+  if (home) {
+    const battles = visibleOpenBattles(openBattlesCache);
+    home.hidden = battles.length === 0;
+    home.innerHTML = openBattlesHtml(battles);
+  }
+  const gameHome = document.getElementById('gameHomeOpenBattles');
+  if (gameHome) {
+    const battles = visibleOpenBattles(openBattlesCache, gameScoreGameOf(currentGameHome));
+    gameHome.hidden = battles.length === 0;
+    gameHome.innerHTML = openBattlesHtml(battles);
+  }
+}
+
+function joinOpenBattle(battle: OpenBattle): void {
+  if (!battle.isMine && (battleLocked() || resumeEntries().length > 0)) {
+    showToast('⚔️ Έχεις ήδη μάχη — τελείωσέ την ή αποχώρησε πρώτα.');
+    return;
+  }
+  play('button');
+  switch (battle.game) {
+    case 'triades':
+      showScreen('tiles');
+      cloudUi.joinBattleFromDiscovery(battle.code);
+      break;
+    case 'spot':
+      showScreen('spot');
+      spotGame?.handlePendingCode(battle.code);
+      break;
+    case 'draw':
+      showScreen('draw');
+      drawGame?.handlePendingCode(battle.code);
+      break;
+    case 'arrows':
+      showScreen('arrows');
+      arrowsGame?.handlePendingCode(battle.code);
+      break;
+    case 'quiz':
+      showScreen('quiz');
+      quizGame?.handlePendingCode(battle.code);
+      break;
+    case 'lingo':
+      showScreen('lingo');
+      lingoGame?.handlePendingCode(battle.code);
+      break;
+    case 'blocks':
+      showScreen('blocks');
+      blocksGame?.handlePendingCode(battle.code);
+      break;
+  }
+}
+
+document.addEventListener('click', (event) => {
+  const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-open-battle]');
+  if (!btn) return;
+  const [game, battleId] = (btn.dataset.openBattle ?? '').split(':');
+  const battle = openBattlesCache.find((b) => b.game === game && b.battleId === battleId);
+  if (battle) joinOpenBattle(battle);
+});
+
+window.setInterval(() => {
+  if (document.hidden) return;
+  if (activeScreen === 'home' || activeScreen === 'gameHome') void refreshOpenBattles();
+}, 5000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && (activeScreen === 'home' || activeScreen === 'gameHome')) {
+    void refreshOpenBattles();
+  }
+});
+window.addEventListener('focus', () => {
+  if (activeScreen === 'home' || activeScreen === 'gameHome') void refreshOpenBattles();
+});
 
 try {
   window.history.replaceState(navState('home'), '');

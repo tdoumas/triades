@@ -5124,6 +5124,56 @@ body.screen-home {
   box-shadow: none;
 }
 
+/* «⚔️ Διαθέσιμες μάχες»: open family lobby battles, one-tap join. */
+.open-battles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.open-battles[hidden] {
+  display: none;
+}
+
+.open-battles-title {
+  margin: 2px 2px 0;
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.open-battle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #d3f9d8, #c5f6fa);
+  color: #0b3d2e;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  font-size: 14px;
+}
+
+.open-battle-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.open-battle-text span {
+  font-weight: 600;
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-battle-row .home-resume-btn {
+  flex: none;
+  min-height: 44px;
+}
+
 .home-grid {
   flex: 1;
   min-height: 0;

@@ -1132,6 +1132,13 @@ export class CloudUi {
 
   // ---------------------------------------------------------------- battle
 
+  /** One-tap join from «⚔️ Διαθέσιμες μάχες» (family discovery). */
+  joinBattleFromDiscovery(code: string): void {
+    setPendingBattleCode(code);
+    this.openBattle();
+    if (this.profile && !this.battleSession) void this.joinPendingBattle(code);
+  }
+
   openBattle(): void {
     this.openModal('⚔️ Μάχη');
     if (!this.profile) {
