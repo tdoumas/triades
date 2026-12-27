@@ -265,58 +265,127 @@ function tileStyle(tile: Tile): string {
   return `left:${left}%;top:${top}%;width:${width}%;height:${height}%;z-index:${tile.layer * 100 + tile.y};--hue:${hue};--layer:${tile.layer}`;
 }
 
+/**
+ * Keyed DOM reuse for board + tray: re-rendering must NOT recreate tile
+ * elements. Recreating ~108 shadowed/filtered buttons on every tap made
+ * the whole board flicker, and any lingering animation class on the board
+ * (e.g. the shuffle wiggle) replayed on every freshly created tile, so
+ * all tiles appeared to tremble on each pick. Only tiles whose state
+ * actually changed are touched; untouched tiles never move or re-animate.
+ */
+const tileEls = new Map<number, HTMLButtonElement>();
+
 function renderBoard(): void {
   const freeIds = new Set(freeTiles(state.board).map((t) => t.id));
   const hintSymbol =
     hintTileId === null
       ? null
       : (state.board.find((t) => t.id === hintTileId)?.symbol ?? null);
-  boardEl.innerHTML = state.board
-    .map((tile) => {
-      const symbol = symbolFor(tile.symbol);
-      const free = freeIds.has(tile.id);
-      const classes = [
-        'tile',
-        free ? 'free' : 'covered',
-        tile.id === hintTileId
-          ? 'hinted'
-          : free && hintSymbol !== null && tile.symbol === hintSymbol
-            ? 'hinted-soft'
-            : '',
-      ]
-        .filter(Boolean)
-        .join(' ');
-      const label = free
-        ? `Πλακίδιο ${symbol.name}`
-        : `Πλακίδιο ${symbol.name}, καλυμμένο`;
-      const selectable = free && state.status === 'playing';
-      return `<button type="button" class="${classes}" data-tile-id="${tile.id}" style="${tileStyle(tile)}"
-        aria-label="${label}" aria-disabled="${selectable ? 'false' : 'true'}" ${selectable ? '' : 'tabindex="-1"'}>
-        <span class="tile-face" aria-hidden="true">${symbol.emoji}</span>
-      </button>`;
-    })
-    .join('');
+  const seen = new Set<number>();
+  for (const tile of state.board) {
+    seen.add(tile.id);
+    const symbol = symbolFor(tile.symbol);
+    const free = freeIds.has(tile.id);
+    const classes = [
+      'tile',
+      free ? 'free' : 'covered',
+      tile.id === hintTileId
+        ? 'hinted'
+        : free && hintSymbol !== null && tile.symbol === hintSymbol
+          ? 'hinted-soft'
+          : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const label = free
+      ? `Πλακίδιο ${symbol.name}`
+      : `Πλακίδιο ${symbol.name}, καλυμμένο`;
+    const selectable = free && state.status === 'playing';
+    const style = tileStyle(tile);
+
+    let el = tileEls.get(tile.id);
+    if (!el) {
+      el = document.createElement('button');
+      el.type = 'button';
+      el.dataset.tileId = String(tile.id);
+      const face = document.createElement('span');
+      face.className = 'tile-face';
+      face.setAttribute('aria-hidden', 'true');
+      el.appendChild(face);
+      tileEls.set(tile.id, el);
+      boardEl.appendChild(el);
+    }
+    // Preserve a transient 'invalid' shake already running on this tile.
+    const nextClasses = el.classList.contains('invalid') ? `${classes} invalid` : classes;
+    if (el.className !== nextClasses) el.className = nextClasses;
+    if (el.getAttribute('style') !== style) el.setAttribute('style', style);
+    if (el.getAttribute('aria-label') !== label) el.setAttribute('aria-label', label);
+    const ariaDisabled = selectable ? 'false' : 'true';
+    if (el.getAttribute('aria-disabled') !== ariaDisabled) {
+      el.setAttribute('aria-disabled', ariaDisabled);
+    }
+    if (selectable) {
+      if (el.hasAttribute('tabindex')) el.removeAttribute('tabindex');
+    } else if (el.getAttribute('tabindex') !== '-1') {
+      el.setAttribute('tabindex', '-1');
+    }
+    const face = el.firstElementChild as HTMLElement;
+    if (face.textContent !== symbol.emoji) face.textContent = symbol.emoji;
+  }
+  for (const [id, el] of tileEls) {
+    if (!seen.has(id)) {
+      el.remove();
+      tileEls.delete(id);
+    }
+  }
 }
 
+const traySlotEls: HTMLDivElement[] = [];
+
 function renderTray(): void {
-  const slots: string[] = [];
+  if (traySlotEls.length === 0) {
+    for (let i = 0; i < TRAY_CAPACITY; i++) {
+      const slot = document.createElement('div');
+      const face = document.createElement('span');
+      face.setAttribute('aria-hidden', 'true');
+      slot.appendChild(face);
+      traySlotEls.push(slot);
+      trayEl.appendChild(slot);
+    }
+  }
   for (let i = 0; i < TRAY_CAPACITY; i++) {
+    const slot = traySlotEls[i] as HTMLDivElement;
+    const face = slot.firstElementChild as HTMLElement;
     const tile = state.tray[i];
     if (!tile) {
-      slots.push('<div class="tray-slot empty" aria-hidden="true"></div>');
+      if (slot.className !== 'tray-slot empty') slot.className = 'tray-slot empty';
+      if (face.textContent !== '') face.textContent = '';
+      slot.setAttribute('aria-hidden', 'true');
+      slot.removeAttribute('role');
+      slot.removeAttribute('aria-label');
+      slot.removeAttribute('style');
       continue;
     }
     const symbol = symbolFor(tile.symbol);
     const clearing = state.clearingIds.includes(tile.id);
     const justPicked = tile.id === lastPickedId;
-    slots.push(
-      `<div class="tray-slot filled${clearing ? ' clearing' : ''}${justPicked ? ' just-picked' : ''}"
-        style="--hue:${symbol.hue}" role="img" aria-label="${symbol.name}">
-        <span aria-hidden="true">${symbol.emoji}</span>
-      </div>`,
-    );
+    const classes =
+      `tray-slot filled${clearing ? ' clearing' : ''}${justPicked ? ' just-picked' : ''}`;
+    // Only a class change (re)starts the pop/clear animation, and only on
+    // the slot that actually changed.
+    if (slot.className !== classes) slot.className = classes;
+    const style = `--hue:${symbol.hue}`;
+    if (slot.getAttribute('style') !== style) slot.setAttribute('style', style);
+    if (face.textContent !== symbol.emoji) {
+      face.textContent = symbol.emoji;
+      face.setAttribute('aria-hidden', 'true');
+    }
+    slot.removeAttribute('aria-hidden');
+    slot.setAttribute('role', 'img');
+    if (slot.getAttribute('aria-label') !== symbol.name) {
+      slot.setAttribute('aria-label', symbol.name);
+    }
   }
-  trayEl.innerHTML = slots.join('');
   trayEl.classList.toggle('danger', state.tray.length >= TRAY_CAPACITY - 1 && state.status === 'playing');
 }
 
@@ -370,9 +439,18 @@ function tilesLevelPickerHtml(): string {
     </div>`;
 }
 
+let themeSelectorSignature = '';
+
 function renderThemeSelector(): void {
   const selector = document.getElementById('themeSelector');
-  if (!selector) return;
+  if (!selector) {
+    themeSelectorSignature = '';
+    return;
+  }
+  // render() runs on every tile pick; rebuilding the (hidden) selector
+  // each time is pure churn. Rebuild only when the theme actually changed.
+  if (themeSelectorSignature === progress.theme && selector.childElementCount > 0) return;
+  themeSelectorSignature = progress.theme;
   selector.innerHTML = THEMES.map((theme) => {
     const active = theme.id === progress.theme;
     return `<button type="button" class="theme-btn${active ? ' active' : ''}" data-theme-id="${theme.id}"
@@ -796,10 +874,13 @@ $<HTMLButtonElement>('shuffleBtn').addEventListener('click', () => {
   hintTileId = null;
   play('shuffle');
   vibrate(30, progress.vibration);
+  render();
+  // Wiggle once, then remove the class: leaving it on made every later
+  // re-render replay the wiggle on all tiles (the "trembling board" bug).
   boardEl.classList.remove('shuffling');
   void boardEl.offsetWidth; // restart animation
   boardEl.classList.add('shuffling');
-  render();
+  window.setTimeout(() => boardEl.classList.remove('shuffling'), 500);
 });
 
 $<HTMLButtonElement>('hintBtn').addEventListener('click', () => {
