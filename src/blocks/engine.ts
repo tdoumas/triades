@@ -59,18 +59,22 @@ export const BOARD_SIZE = 9;
 export const TRAY_SIZE = 3;
 export const KIDS_UNDOS = 3;
 
-/** Piece colours (index stored on the board). */
+/**
+ * Piece colours (index stored on the board). Deliberately only eight,
+ * widely separated hues with varied lightness — no near-duplicate
+ * orange/amber, pink/magenta, blue/indigo or green/teal/lime pairs —
+ * so neighbouring pieces stay easy to tell apart on the dark board,
+ * in the tray, and for colour-vision differences as far as possible.
+ */
 export const BLOCK_COLORS = [
-  '#e8590c', // orange
-  '#1971c2', // blue
-  '#2f9e44', // green
-  '#e64980', // pink
-  '#7048e8', // violet
-  '#f08c00', // amber
-  '#0ca678', // teal
-  '#d6336c', // magenta
-  '#4263eb', // indigo
-  '#66a80f', // lime
+  '#0066ff', // vivid blue
+  '#ff7a00', // orange
+  '#a855f7', // light purple
+  '#58cc02', // bright green
+  '#ff2e88', // hot pink
+  '#ffe600', // yellow
+  '#00a6c8', // teal-cyan
+  '#e03131', // red
 ] as const;
 
 export interface Piece {
@@ -87,28 +91,30 @@ export interface Piece {
 interface ShapeFamily {
   id: string;
   cells: Array<[number, number]>;
+  /** Fixed BLOCK_COLORS index: every rotation/draw of a family matches. */
+  color: number;
   /** Awkward shapes (S/Z, plus, U, W…) weigh more on hard. */
   awkward?: boolean;
 }
 
 const FAMILIES: ShapeFamily[] = [
-  { id: 'single', cells: [[0, 0]] },
-  { id: 'domino', cells: [[0, 0], [0, 1]] },
-  { id: 'line3', cells: [[0, 0], [0, 1], [0, 2]] },
-  { id: 'corner3', cells: [[0, 0], [1, 0], [1, 1]] },
-  { id: 'square2', cells: [[0, 0], [0, 1], [1, 0], [1, 1]] },
-  { id: 'line4', cells: [[0, 0], [0, 1], [0, 2], [0, 3]] },
-  { id: 'l4', cells: [[0, 0], [1, 0], [2, 0], [2, 1]] },
-  { id: 't4', cells: [[0, 0], [0, 1], [0, 2], [1, 1]] },
-  { id: 's4', cells: [[0, 1], [0, 2], [1, 0], [1, 1]], awkward: true },
-  { id: 'line5', cells: [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]], awkward: true },
-  { id: 'l5', cells: [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1]] },
-  { id: 'p5', cells: [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0]] },
-  { id: 't5', cells: [[0, 0], [0, 1], [0, 2], [1, 1], [2, 1]], awkward: true },
-  { id: 'u5', cells: [[0, 0], [0, 2], [1, 0], [1, 1], [1, 2]], awkward: true },
-  { id: 'v5', cells: [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]], awkward: true },
-  { id: 'w5', cells: [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2]], awkward: true },
-  { id: 'plus5', cells: [[0, 1], [1, 0], [1, 1], [1, 2], [2, 1]], awkward: true },
+  { id: 'single', cells: [[0, 0]], color: 5 },
+  { id: 'domino', cells: [[0, 0], [0, 1]], color: 0 },
+  { id: 'line3', cells: [[0, 0], [0, 1], [0, 2]], color: 1 },
+  { id: 'corner3', cells: [[0, 0], [1, 0], [1, 1]], color: 2 },
+  { id: 'square2', cells: [[0, 0], [0, 1], [1, 0], [1, 1]], color: 3 },
+  { id: 'line4', cells: [[0, 0], [0, 1], [0, 2], [0, 3]], color: 4 },
+  { id: 'l4', cells: [[0, 0], [1, 0], [2, 0], [2, 1]], color: 6 },
+  { id: 't4', cells: [[0, 0], [0, 1], [0, 2], [1, 1]], color: 7 },
+  { id: 's4', cells: [[0, 1], [0, 2], [1, 0], [1, 1]], color: 5, awkward: true },
+  { id: 'line5', cells: [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]], color: 0, awkward: true },
+  { id: 'l5', cells: [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1]], color: 1 },
+  { id: 'p5', cells: [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0]], color: 2 },
+  { id: 't5', cells: [[0, 0], [0, 1], [0, 2], [1, 1], [2, 1]], color: 3, awkward: true },
+  { id: 'u5', cells: [[0, 0], [0, 2], [1, 0], [1, 1], [1, 2]], color: 4, awkward: true },
+  { id: 'v5', cells: [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]], color: 6, awkward: true },
+  { id: 'w5', cells: [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2]], color: 7, awkward: true },
+  { id: 'plus5', cells: [[0, 1], [1, 0], [1, 1], [1, 2], [2, 1]], color: 5, awkward: true },
 ];
 
 function normalize(cells: Array<[number, number]>): Array<[number, number]> {
@@ -137,13 +143,12 @@ export const SHAPES: Shape[] = (() => {
       const key = shapeKey(cells);
       if (!seen.has(key)) {
         seen.add(key);
-        const index = shapes.length;
         shapes.push({
           shapeId: `${family.id}-${rotation}`,
           cells,
           width: Math.max(...cells.map(([, c]) => c)) + 1,
           height: Math.max(...cells.map(([r]) => r)) + 1,
-          color: index % BLOCK_COLORS.length,
+          color: family.color,
           awkward: family.awkward === true,
         });
       }
@@ -229,14 +234,14 @@ export function pieceAt(seed: number, difficulty: BlocksDifficulty, index: numbe
       break;
     }
   }
-  // Colour varies per draw so identical shapes are not always identical.
-  const color = Math.floor(rng() * BLOCK_COLORS.length) % BLOCK_COLORS.length;
+  // Colour is fixed per shape family (all rotations/draws match), so
+  // players can learn pieces by colour as well as by shape.
   return {
     shapeId: picked.shapeId,
     cells: picked.cells.map(([r, c]): [number, number] => [r, c]),
     width: picked.width,
     height: picked.height,
-    color,
+    color: picked.color,
   };
 }
 

@@ -6592,27 +6592,35 @@ body.screen-blocks .topbar .icon-btn {
 
 .blocks-cell.filled {
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.25),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.38),
+    inset 0 2px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.28),
     0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
 .blocks-cell.ghost {
   background: var(--ghost-color, #fff);
-  opacity: 0.55;
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.85);
+  opacity: 0.68;
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    inset 0 0 0 4px rgba(0, 0, 0, 0.3);
 }
 
 .blocks-cell.ghost-invalid {
-  background: rgba(224, 49, 49, 0.55);
-  box-shadow: inset 0 0 0 2px rgba(255, 120, 120, 0.9);
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(224, 49, 49, 0.82) 0 6px,
+    rgba(120, 10, 20, 0.82) 6px 12px
+  );
+  box-shadow: inset 0 0 0 2px #fff;
 }
 
 .blocks-cell.will-clear {
   box-shadow:
-    inset 0 0 0 3px #ffe066,
-    0 0 8px 2px rgba(255, 224, 102, 0.85);
-  filter: brightness(1.35);
+    inset 0 0 0 3px #fff,
+    inset 0 0 0 5px rgba(0, 0, 0, 0.28),
+    0 0 9px 3px rgba(0, 229, 255, 0.9);
+  filter: brightness(1.3) saturate(1.15);
   z-index: 1;
 }
 
@@ -6723,8 +6731,9 @@ body.screen-blocks .topbar .icon-btn {
   position: absolute;
   border-radius: 18%;
   box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.25),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.38),
+    inset 0 2px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.28),
     0 1px 2px rgba(0, 0, 0, 0.35);
   /* Inset each block a touch so the piece reads as separate blocks. */
   transform: scale(0.92);

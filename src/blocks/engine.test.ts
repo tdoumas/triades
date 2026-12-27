@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BLOCK_COLORS,
   BOARD_SIZE,
   SHAPES,
   anyPieceFits,
@@ -59,6 +60,50 @@ describe('shapes', () => {
     }
     // S and Z are distinct rotations of s4.
     expect(SHAPES.filter((s) => s.shapeId.startsWith('s4'))).toHaveLength(2);
+  });
+});
+
+describe('piece colours', () => {
+  const rgb = (hex: string) =>
+    [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+
+  it('uses eight widely separated hues with varied lightness', () => {
+    expect(BLOCK_COLORS).toHaveLength(8);
+    expect(new Set(BLOCK_COLORS).size).toBe(BLOCK_COLORS.length);
+    for (let i = 0; i < BLOCK_COLORS.length; i++) {
+      for (let j = i + 1; j < BLOCK_COLORS.length; j++) {
+        const a = rgb(BLOCK_COLORS[i]!);
+        const b = rgb(BLOCK_COLORS[j]!);
+        const distance = Math.hypot(...a.map((value, channel) => value - b[channel]!));
+        expect(distance).toBeGreaterThanOrEqual(80);
+      }
+    }
+    const lightness = BLOCK_COLORS.map((hex) => {
+      const channels = rgb(hex).map((value) => value / 255);
+      return (Math.max(...channels) + Math.min(...channels)) / 2;
+    });
+    expect(Math.max(...lightness) - Math.min(...lightness)).toBeGreaterThanOrEqual(0.2);
+  });
+
+  it('keeps one colour per shape family across rotations and draws', () => {
+    const familyColors = new Map<string, number>();
+    for (const shape of SHAPES) {
+      expect(shape.color).toBeGreaterThanOrEqual(0);
+      expect(shape.color).toBeLessThan(BLOCK_COLORS.length);
+      const family = shape.shapeId.replace(/-\d$/, '');
+      if (familyColors.has(family)) {
+        expect(shape.color).toBe(familyColors.get(family));
+      } else {
+        familyColors.set(family, shape.color);
+      }
+    }
+    const shapeColors = new Map(SHAPES.map((shape) => [shape.shapeId, shape.color]));
+    for (const difficulty of ['kids', 'family', 'hard'] as const) {
+      for (let i = 0; i < 100; i++) {
+        const drawn = pieceAt(20261227, difficulty, i);
+        expect(drawn.color).toBe(shapeColors.get(drawn.shapeId));
+      }
+    }
   });
 });
 
