@@ -1901,9 +1901,6 @@ body.in-battle .board {
 }
 
 /* The tile-battle button belongs to Τριάδες; spot has its own battle tab. */
-body.spot-mode #battleBtn {
-  display: none;
-}
 
 body.spot-mode .cloudbar {
   grid-template-columns: 1fr 1.15fr;
@@ -2382,8 +2379,7 @@ body.spot-mode .cloudbar {
   text-overflow: ellipsis;
 }
 
-.home-btn[hidden],
-#battleBtn[hidden] {
+.home-btn[hidden] {
   display: none;
 }
 
@@ -5841,7 +5837,6 @@ body.screen-tiles .logo { color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35
 
 /* Minimal chrome while playing Τριάδες: battle/leaderboard live on the
    game page, so their topbar chips hide on the play screen. */
-body.screen-tiles #battleBtn,
 body.screen-tiles #leaderboardBtn { display: none; }
 
 /* --- «Βρες τη Διαφορά» redesign: illustrated stacked panels, progress
@@ -6372,3 +6367,11 @@ body.screen-tiles #leaderboardBtn { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .quiz-audience-bar > span { transition: none; }
 }
+
+/* --- Topbar cleanup: outside the home hub only 🚪 Έξοδος + ⚙️ show.
+   Logo/profile/🏆/⬇️ are hidden via [hidden]; this guard beats any
+   display rule above (e.g. in-battle install-btn) so they can never
+   leak back into a game screen or game page. */
+.topbar [hidden] { display: none !important; }
+.settings-row .dialog-btn { min-height: 38px; padding: 6px 14px; }
+.settings-row .settings-help { width: auto; flex: none; }

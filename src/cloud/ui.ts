@@ -287,9 +287,6 @@ export class CloudUi {
     document
       .getElementById('leaderboardBtn')
       ?.addEventListener('click', () => this.openLeaderboard());
-    document
-      .getElementById('battleBtn')
-      ?.addEventListener('click', () => this.openBattle());
   }
 
   private updateProfileButton(): void {

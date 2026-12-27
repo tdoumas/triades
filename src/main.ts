@@ -57,7 +57,6 @@ app.innerHTML = `
       <h1 class="logo"><span aria-hidden="true">🎮</span> Παιχνίδια</h1>
       <div class="top-actions">
         <button id="installBtn" class="icon-btn install-btn" type="button" hidden aria-label="Εγκατάσταση εφαρμογής">⬇️</button>
-        <button id="battleBtn" class="cloud-btn top-chip" type="button" aria-label="Μάχη Τριάδων">⚔️</button>
         <button id="leaderboardBtn" class="cloud-btn top-chip" type="button" aria-label="Βαθμολογία">🏆</button>
         <button id="profileBtn" class="cloud-btn top-chip profile-chip" type="button">👤 Προφίλ</button>
         <button id="settingsBtn" class="icon-btn" type="button" aria-label="Ρυθμίσεις">⚙️</button>
@@ -909,6 +908,11 @@ function showSettings(): void {
   showDialog(
     '⚙️ Ρυθμίσεις',
     `<div class="settings-section">
+       <h3>Προφίλ & βαθμολογία</h3>
+       <div class="settings-row"><span>${cloudUi?.currentProfile ? `${escapeHtml(cloudUi.currentProfile.avatar)} ${escapeHtml(cloudUi.currentProfile.displayName)}` : '👤 Επισκέπτης'}</span><button type="button" class="dialog-btn settings-help" data-open-profile>Προφίλ</button></div>
+       <div class="settings-row"><span>🏆 Βαθμολογία οικογένειας</span><button type="button" class="dialog-btn settings-help" data-open-leaderboard>Άνοιγμα</button></div>
+     </div>
+     <div class="settings-section">
        <h3>Θέμα</h3>
        <div id="themeSelector" class="theme-selector" role="group" aria-label="Επιλογή θέματος"></div>
      </div>
@@ -949,6 +953,18 @@ function showHelp(): void {
 }
 $('dialogBody').addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
+  if (target.closest('[data-open-profile]')) {
+    play('button');
+    hideDialog();
+    cloudUi.openProfile();
+    return;
+  }
+  if (target.closest('[data-open-leaderboard]')) {
+    play('button');
+    hideDialog();
+    cloudUi.openLeaderboard();
+    return;
+  }
   if (target.closest('[data-open-help]')) {
     play('button');
     showHelp();
@@ -1046,6 +1062,11 @@ interface BeforeInstallPromptEvent extends Event {
 }
 let deferredInstall: BeforeInstallPromptEvent | null = null;
 const installBtn = $<HTMLButtonElement>('installBtn');
+/** Install is offered on the home hub only, never inside a game. */
+let installAvailable = false;
+function syncInstallButton(): void {
+  installBtn.hidden = !(installAvailable && activeScreen === 'home');
+}
 const isStandalone =
   window.matchMedia('(display-mode: standalone)').matches ||
   (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -1054,21 +1075,23 @@ const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
 window.addEventListener('beforeinstallprompt', (event) => {
   event.preventDefault();
   deferredInstall = event as BeforeInstallPromptEvent;
-  installBtn.hidden = false;
+  installAvailable = true;
+  syncInstallButton();
 });
 window.addEventListener('appinstalled', () => {
-  installBtn.hidden = true;
+  installAvailable = false;
+  syncInstallButton();
   deferredInstall = null;
   showToast('🎉 Το παιχνίδι εγκαταστάθηκε!');
 });
-if (isIos && !isStandalone) installBtn.hidden = false;
+if (isIos && !isStandalone) { installAvailable = true; syncInstallButton(); }
 
 installBtn.addEventListener('click', async () => {
   play('button');
   if (deferredInstall) {
     await deferredInstall.prompt();
     const choice = await deferredInstall.userChoice;
-    if (choice.outcome === 'accepted') installBtn.hidden = true;
+    if (choice.outcome === 'accepted') { installAvailable = false; syncInstallButton(); }
     deferredInstall = null;
   } else {
     showHelp();
@@ -1100,17 +1123,6 @@ render();
 // Home is the landing screen; each game then gets the full height with
 // only one slim top bar. A live battle locks navigation so its board can
 // never be hidden accidentally.
-const SCREEN_TITLES: Record<Screen, string> = {
-  home: '<span aria-hidden="true">🎮</span> Παιχνίδια',
-  gameHome: '<span aria-hidden="true">🎮</span> Παιχνίδια',
-  tiles: '<span aria-hidden="true">🧩</span> Τριάδες',
-  spot: '<span aria-hidden="true">🔍</span> Διαφορά',
-  draw: '<span aria-hidden="true">🎨</span> Σκίτσο',
-  arrows: '<span aria-hidden="true">🏹</span> Βέλη',
-  quiz: '<span aria-hidden="true">❓</span> Κουίζ',
-  lingo: '<span aria-hidden="true">🔤</span> Lingo',
-};
-
 function battleLocked(): boolean {
   return (
     battleMode !== null ||
@@ -1126,13 +1138,19 @@ function updateNav(): void {
   const exitBtn = $<HTMLButtonElement>('exitBtn');
   // 🚪 Έξοδος is always visible outside the home picker: game page →
   // home, game → its page (ending the solo run), battle → leave flow.
-  exitBtn.hidden = activeScreen === 'home';
+  const onHome = activeScreen === 'home';
+  exitBtn.hidden = onHome;
+  // Outside the home hub the topbar is just 🚪 Έξοδος + ⚙️: no game
+  // name, no profile chip, no 🏆, no ⬇️ install. Profile/leaderboard
+  // live in settings (and 🏆 on the home hub + game-page records).
+  document.querySelector<HTMLElement>('.logo')!.hidden = !onHome;
+  $<HTMLButtonElement>('leaderboardBtn').hidden = !onHome;
+  $<HTMLButtonElement>('profileBtn').hidden = !onHome;
+  syncInstallButton();
   exitBtn.setAttribute(
     'aria-label',
     battleLocked() ? 'Έξοδος από τη μάχη' : 'Έξοδος',
   );
-  // The tile-battle entry point belongs to Τριάδες only; spot has its own.
-  $<HTMLButtonElement>('battleBtn').hidden = activeScreen !== 'tiles';
 }
 
 // --- Android/browser back button -----------------------------------------
@@ -1273,10 +1291,6 @@ function showScreen(screen: Screen, force = false): void {
   $('lingoGame').hidden = screen !== 'lingo';
   if (screen !== 'tiles') $('battleBar').hidden = true;
   else if (battleMode) $('battleBar').hidden = false;
-  document.querySelector('.logo')!.innerHTML =
-    screen === 'gameHome'
-      ? `<span aria-hidden="true">${[...GAMES[currentGameHome].art][0] ?? '🎮'}</span> ${GAMES[currentGameHome].name}`
-      : SCREEN_TITLES[screen];
   if (screen === 'spot') spotGame?.show();
   else spotGame?.hide();
   if (screen === 'draw') drawGame?.show();
@@ -1391,7 +1405,8 @@ function renderGameHome(): void {
            ${gameRecordRows(currentGameHome)
              .map((row) => `<div class="game-home-record"><dt>${row.label}</dt><dd>${row.value}</dd></div>`)
              .join('')}
-         </dl>`;
+         </dl>
+         <button type="button" class="game-home-speak" data-game-home="leaderboard">🏆 Βαθμολογία οικογένειας</button>`;
   $('gameHomeScreen').innerHTML = `
     <div class="game-home-header ${game.cardClass}">
       <span class="game-home-art" aria-hidden="true">${game.art}</span>
@@ -1488,6 +1503,9 @@ $('gameHomeScreen').addEventListener('click', (event) => {
       stopSpeaking();
       gameHomePanel = 'records';
       renderGameHome();
+      break;
+    case 'leaderboard':
+      cloudUi.openLeaderboard();
       break;
     case 'speak':
       speakHelp(GAMES[currentGameHome]);
