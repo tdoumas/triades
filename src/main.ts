@@ -32,6 +32,7 @@ import { QuizGame, bindQuizJoinForm, loadQuizBest } from './quiz/quizGame';
 import { activeLingoRef, pendingLingoCode, setActiveLingoRef, setPendingLingoCode } from './cloud/lingoBattle';
 import { LingoGame, bindLingoJoinForm, lingoStatsSummary } from './lingo/lingoGame';
 import { activeBlocksRef, pendingBlocksCode, setActiveBlocksRef, setPendingBlocksCode } from './cloud/blocksBattle';
+import { activeSolitaireRef, pendingSolitaireCode, setActiveSolitaireRef, setPendingSolitaireCode } from './cloud/solitaireBattle';
 import {
   fetchOpenFamilyBattles,
   openBattleGameLabel,
@@ -41,11 +42,13 @@ import {
 } from './cloud/openBattles';
 import type { GameScoreGame } from './cloud/gameScores';
 import { BlocksGame, bindBlocksJoinForm, loadBlocksBests } from './blocks/blocksGame';
+import { SolitaireGame, bindSolitaireJoinForm, loadSolitaireBests } from './solitaire/solitaireGame';
 import { endCardHtml, tilesStars, type EndCardOptions } from './endCard';
 import {
   GAMES,
   arrowsRecordRows,
   blocksRecordRows,
+  solitaireRecordRows,
   drawRecordRows,
   lingoRecordRows,
   quizRecordRows,
@@ -114,11 +117,17 @@ app.innerHTML = `
         <span class="home-card-name">Lingo</span>
         <span class="home-card-sub">Μάντεψε τη λέξη</span>
       </button>
-      <button id="homeBlocksBtn" class="home-card home-card-blocks home-card-wide" type="button">
+      <button id="homeBlocksBtn" class="home-card home-card-blocks" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
         <span class="home-card-art" aria-hidden="true">🧱🟧🟦</span>
         <span class="home-card-name">Μπλοκάκια</span>
         <span class="home-card-sub">Γέμισε γραμμές και κουτιά</span>
+      </button>
+      <button id="homeSolitaireBtn" class="home-card home-card-solitaire" type="button">
+        <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
+        <span class="home-card-art" aria-hidden="true">🃏♥️♠️</span>
+        <span class="home-card-name">Πασιέντζα</span>
+        <span class="home-card-sub">Βάλε όλα τα φύλλα στις βάσεις</span>
       </button>
       </div>
     </section>
@@ -167,6 +176,8 @@ app.innerHTML = `
     <section id="lingoGame" class="lingo-game" hidden aria-label="Lingo"></section>
 
     <section id="blocksGame" class="blocks-game" hidden aria-label="Μπλοκάκια"></section>
+
+    <section id="solitaireGame" class="solitaire-game" hidden aria-label="Πασιέντζα"></section>
   </div>
 
   <div id="overlay" class="overlay" hidden>
@@ -209,7 +220,7 @@ interface BattleMode {
 let battleMode: BattleMode | null = null;
 
 /** Which top-level screen is visible: home picker or one of the games. */
-type Screen = 'home' | 'gameHome' | 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo' | 'blocks';
+type Screen = 'home' | 'gameHome' | 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo' | 'blocks' | 'solitaire';
 let activeScreen: Screen = 'home';
 /** Game whose home page is shown (screen === 'gameHome'). */
 let currentGameHome: GameId = 'tiles';
@@ -220,6 +231,7 @@ let arrowsGame: ArrowsGame | null = null;
 let quizGame: QuizGame | null = null;
 let lingoGame: LingoGame | null = null;
 let blocksGame: BlocksGame | null = null;
+let solitaireGame: SolitaireGame | null = null;
 let applyingCloudProgress = false;
 
 function currentTheme() {
@@ -1089,6 +1101,8 @@ function gameplayActive(): boolean {
       return lingoGame?.isPlaying ?? false;
     case 'blocks':
       return blocksGame?.isPlaying ?? false;
+    case 'solitaire':
+      return solitaireGame?.isPlaying ?? false;
     default:
       return false; // home hub + per-game pages
   }
@@ -1192,7 +1206,8 @@ function battleLocked(): boolean {
     (arrowsGame?.battleActive ?? false) ||
     (quizGame?.battleActive ?? false) ||
     (lingoGame?.battleActive ?? false) ||
-    (blocksGame?.battleActive ?? false)
+    (blocksGame?.battleActive ?? false) ||
+    (solitaireGame?.battleActive ?? false)
   );
 }
 
@@ -1261,6 +1276,9 @@ async function requestLeaveCurrentBattle(): Promise<void> {
       break;
     case 'blocks':
       await blocksGame?.requestLeaveBattle();
+      break;
+    case 'solitaire':
+      await solitaireGame?.requestLeaveBattle();
       break;
     default:
       break;
@@ -1347,6 +1365,7 @@ function showScreen(screen: Screen, force = false): void {
   document.body.classList.toggle('screen-quiz', screen === 'quiz');
   document.body.classList.toggle('screen-lingo', screen === 'lingo');
   document.body.classList.toggle('screen-blocks', screen === 'blocks');
+  document.body.classList.toggle('screen-solitaire', screen === 'solitaire');
   $('homeScreen').hidden = screen !== 'home';
   $('gameHomeScreen').hidden = screen !== 'gameHome';
   $('tileGame').hidden = screen !== 'tiles';
@@ -1356,6 +1375,7 @@ function showScreen(screen: Screen, force = false): void {
   $('quizGame').hidden = screen !== 'quiz';
   $('lingoGame').hidden = screen !== 'lingo';
   $('blocksGame').hidden = screen !== 'blocks';
+  $('solitaireGame').hidden = screen !== 'solitaire';
   if (screen !== 'tiles') $('battleBar').hidden = true;
   else if (battleMode) $('battleBar').hidden = false;
   if (screen === 'spot') spotGame?.show();
@@ -1370,6 +1390,8 @@ function showScreen(screen: Screen, force = false): void {
   else lingoGame?.hide();
   if (screen === 'blocks') blocksGame?.show();
   else blocksGame?.hide();
+  if (screen === 'solitaire') solitaireGame?.show();
+  else solitaireGame?.hide();
   if (screen === 'home') renderHomeResume();
   if (screen === 'gameHome') renderGameHome();
   if (screen === 'home' || screen === 'gameHome') void refreshOpenBattles();
@@ -1431,6 +1453,10 @@ $<HTMLButtonElement>('homeBlocksBtn').addEventListener('click', () => {
   play('button');
   openGameHome('blocks');
 });
+$<HTMLButtonElement>('homeSolitaireBtn').addEventListener('click', () => {
+  play('button');
+  openGameHome('solitaire');
+});
 
 
 // --- Per-game home pages -------------------------------------------------
@@ -1462,6 +1488,8 @@ function gameRecordRows(game: GameId): RecordRow[] {
       return lingoRecordRows(lingoStatsSummary(profileId));
     case 'blocks':
       return blocksRecordRows(loadBlocksBests(profileId));
+    case 'solitaire':
+      return solitaireRecordRows(loadSolitaireBests(profileId));
   }
 }
 
@@ -1534,6 +1562,10 @@ function playFromGameHome(): void {
       showScreen('blocks');
       blocksGame?.openSolo();
       break;
+    case 'solitaire':
+      showScreen('solitaire');
+      solitaireGame?.openSolo();
+      break;
   }
 }
 
@@ -1567,6 +1599,10 @@ function battleFromGameHome(): void {
     case 'blocks':
       showScreen('blocks');
       blocksGame?.openBattle();
+      break;
+    case 'solitaire':
+      showScreen('solitaire');
+      solitaireGame?.openBattle();
       break;
   }
 }
@@ -1694,6 +1730,17 @@ if (blocksParam) {
   window.history.replaceState(null, '', url.toString());
 }
 
+const solitaireParam =
+  new URLSearchParams(window.location.search).get('pasientza') ??
+  new URLSearchParams(window.location.search).get('solitaire');
+if (solitaireParam) {
+  setPendingSolitaireCode(normalizeCode(solitaireParam));
+  const url = new URL(window.location.href);
+  url.searchParams.delete('pasientza');
+  url.searchParams.delete('solitaire');
+  window.history.replaceState(null, '', url.toString());
+}
+
 const cloudUi = new CloudUi({
   getProgress: () => progress,
   applyProgress: (merged) => {
@@ -1799,6 +1846,18 @@ blocksGame = new BlocksGame($('blocksGame'), {
 });
 bindBlocksJoinForm($('blocksGame'), blocksGame);
 
+solitaireGame = new SolitaireGame($('solitaireGame'), {
+  getProfile: () => cloudUi.currentProfile,
+  openProfile: () => cloudUi.openProfile(),
+  toast: (message) => showToast(message),
+  play,
+  vibrate: (pattern) => vibrate(pattern, progress.vibration),
+  onBattleActiveChange: () => updateNav(),
+  onGameScore: (submission) => cloudUi.handleGameScore(submission),
+  goHome: () => showScreen('home'),
+});
+bindSolitaireJoinForm($('solitaireGame'), solitaireGame);
+
 // Landing screen: always the home game-picker, except when an invite
 // link was opened in this load (goes straight to its game). A pending
 // code or active battle from an earlier session only shows a resume
@@ -1817,7 +1876,9 @@ const inviteScreen: Screen | null = battleParam
             ? 'lingo'
             : blocksParam
               ? 'blocks'
-              : null;
+              : solitaireParam
+                ? 'solitaire'
+                : null;
 
 interface ResumeEntry {
   screen: Screen;
@@ -1877,6 +1938,9 @@ function resumeEntries(): ResumeEntry[] {
   add('blocks', '🧱 Μπλοκάκια', activeBlocksRef(), pendingBlocksCode(), Boolean(blocksParam),
     () => { setActiveBlocksRef(null); setPendingBlocksCode(null); },
     (code) => blocksGame?.handlePendingCode(code));
+  add('solitaire', '🃏 Πασιέντζα', activeSolitaireRef(), pendingSolitaireCode(), Boolean(solitaireParam),
+    () => { setActiveSolitaireRef(null); setPendingSolitaireCode(null); },
+    (code) => solitaireGame?.handlePendingCode(code));
   return entries;
 }
 
@@ -2006,6 +2070,10 @@ function joinOpenBattle(battle: OpenBattle): void {
       showScreen('blocks');
       blocksGame?.handlePendingCode(battle.code);
       break;
+    case 'solitaire':
+      showScreen('solitaire');
+      solitaireGame?.handlePendingCode(battle.code);
+      break;
   }
 }
 
@@ -2045,3 +2113,4 @@ if (arrowsParam) arrowsGame.handlePendingCode(normalizeCode(arrowsParam));
 if (quizParam) quizGame.handlePendingCode(normalizeCode(quizParam));
 if (lingoParam) lingoGame.handlePendingCode(normalizeCode(lingoParam));
 if (blocksParam) blocksGame.handlePendingCode(normalizeCode(blocksParam));
+if (solitaireParam) solitaireGame.handlePendingCode(normalizeCode(solitaireParam));

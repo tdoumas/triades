@@ -22,6 +22,7 @@ import type { ProfileRole } from './types';
  *  - quiz:    best score over 10 questions
  *  - lingo:   best word points (see lingoWordPoints)
  *  - blocks:  best game score
+ *  - solitaire: best game score (wins = completed / battle 1st)
  */
 
 export type GameScoreGame =
@@ -31,7 +32,8 @@ export type GameScoreGame =
   | 'arrows'
   | 'quiz'
   | 'lingo'
-  | 'blocks';
+  | 'blocks'
+  | 'solitaire';
 
 export interface GameScoreMeta {
   game: GameScoreGame;
@@ -82,6 +84,12 @@ export const GAME_SCORE_GAMES: GameScoreMeta[] = [
     game: 'blocks',
     icon: '🧱',
     name: 'Μπλοκάκια',
+    scoreLabel: 'Καλύτερο σκορ παιχνιδιού',
+  },
+  {
+    game: 'solitaire',
+    icon: '🃏',
+    name: 'Πασιέντζα',
     scoreLabel: 'Καλύτερο σκορ παιχνιδιού',
   },
 ];

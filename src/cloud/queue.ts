@@ -66,6 +66,7 @@ const GAME_SCORE_GAME_SET = new Set([
   'quiz',
   'lingo',
   'blocks',
+  'solitaire',
 ]);
 
 export function parseQueue(raw: string | null): QueuedItem[] {

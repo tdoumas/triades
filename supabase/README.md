@@ -45,6 +45,15 @@ No secret keys belong in this repository or in the frontend.
   `submit_game_score(...)` / `get_game_leaderboard(p_game)` RPCs.
   Existing Τριάδες solo totals and finished tile battles are migrated
   in; `get_family_leaderboard()` stays unused.
+- `migrations/20261228210000_solitaire_game.sql` — «🃏 Πασιέντζα»
+  Klondike battles: `solitaire_battles`/`solitaire_players` plus
+  `solitaire_secrets` (server-secret seed, RLS on with no client
+  policies or grants; revealed in RPC state only from countdown),
+  host-chosen difficulty, same seeded deal, winner-first ranking
+  (then foundation cards, then score; a win finalizes for everyone),
+  mutual exclusion redefined across all eight games,
+  `get_open_family_battles()` and `game_scores` extended with
+  `'solitaire'`. Apply after the game-scores migration.
 - `functions/family-auth/index.ts` — Edge Function, no external
   imports (REST + WebCrypto only).
 - `config.toml` — sets `verify_jwt = false` for `family-auth`.

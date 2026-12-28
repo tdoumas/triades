@@ -516,3 +516,65 @@ export interface BlocksBattleState {
   battle: BlocksBattle;
   players: BlocksPlayer[];
 }
+
+// --- «🃏 Πασιέντζα» (Klondike) battles -----------------------------------
+
+export type SolitaireBattleStatus =
+  | 'waiting'
+  | 'countdown'
+  | 'playing'
+  | 'finished'
+  | 'cancelled'
+  | 'expired';
+
+export type SolitairePlayerStatus =
+  | 'joined'
+  | 'ready'
+  | 'playing'
+  | 'finished'
+  | 'left';
+
+export interface SolitaireBattle {
+  id: string;
+  familyId: string;
+  code: string;
+  difficulty: 'kids' | 'family' | 'hard';
+  /**
+   * Server seed for the shared deal. Secret until the countdown
+   * starts: null while waiting (it lives in solitaire_secrets).
+   */
+  seed: number | null;
+  status: SolitaireBattleStatus;
+  createdBy: string;
+  startsAt: string | null;
+  finishedAt: string | null;
+  winnerProfileId: string | null;
+  expiresAt: string | null;
+  createdAt: string | null;
+}
+
+export interface SolitairePlayer {
+  battleId: string;
+  profileId: string;
+  slot: number;
+  isHost: boolean;
+  ready: boolean;
+  status: SolitairePlayerStatus;
+  /** Live/final score. */
+  score: number;
+  /** Cards on foundations (0..52); main ranking key after a win. */
+  foundationCount: number;
+  moves: number;
+  /** Finished by completing all foundations (ends the battle). */
+  won: boolean;
+  elapsedMs: number | null;
+  finishedAt: string | null;
+  rank: number | null;
+  displayName?: string;
+  avatar?: string;
+}
+
+export interface SolitaireBattleState {
+  battle: SolitaireBattle;
+  players: SolitairePlayer[];
+}

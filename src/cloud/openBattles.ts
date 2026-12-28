@@ -6,7 +6,7 @@ import { normalizeCode, safeAvatar, sanitizeDisplayName } from './helpers';
  * Open family battles discovery («⚔️ Διαθέσιμες μάχες»).
  *
  * get_open_family_battles() lists the signed-in profile's family
- * battles still in the lobby across all seven games, so a family
+ * battles still in the lobby across all eight games, so a family
  * member can join with one tap instead of typing the code (code/link
  * entry remains as fallback for guests / other families). Joining goes
  * through the existing per-game join-by-code flow with the returned
@@ -39,6 +39,7 @@ const GAMES: GameScoreGame[] = [
   'quiz',
   'lingo',
   'blocks',
+  'solitaire',
 ];
 
 const QUIZ_CATEGORIES: Record<string, string> = {

@@ -11,7 +11,7 @@ import {
 import { enqueueItem, parseQueue, type QueuedItem } from './queue';
 
 describe('per-game leaderboard meta', () => {
-  it('covers all seven games with a score meaning', () => {
+  it('covers all eight games with a score meaning', () => {
     expect(GAME_SCORE_GAMES.map((meta) => meta.game)).toEqual([
       'triades',
       'spot',
@@ -20,6 +20,7 @@ describe('per-game leaderboard meta', () => {
       'quiz',
       'lingo',
       'blocks',
+      'solitaire',
     ]);
     for (const meta of GAME_SCORE_GAMES) {
       expect(meta.name.length).toBeGreaterThan(0);

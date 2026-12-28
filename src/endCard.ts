@@ -95,6 +95,20 @@ export function blocksStars(
   return 0;
 }
 
+/** Πασιέντζα: win fast = ⭐⭐⭐, win = ⭐⭐ (⭐⭐⭐ also for a big
+ * score), unfinished by foundation cards (40+ = ⭐⭐, 26+ = ⭐). */
+export function solitaireStars(
+  score: number,
+  foundationCards: number,
+  won: boolean,
+  elapsedMs: number,
+): number {
+  if (won) return elapsedMs <= 6 * 60_000 || score >= 700 ? 3 : 2;
+  if (foundationCards >= 40) return 2;
+  if (foundationCards >= 26) return 1;
+  return 0;
+}
+
 export function starsHtml(stars: number): string {
   const filled = Math.min(3, Math.max(0, Math.round(stars)));
   const row = Array.from({ length: 3 }, (_, i) =>

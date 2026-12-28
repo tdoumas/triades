@@ -6468,20 +6468,7 @@ body.screen-tiles #leaderboardBtn { display: none; }
   color: #4a2c14;
 }
 
-/* Seventh card spans the full width of the 2-column home grid. */
-.home-card-wide {
-  grid-column: 1 / -1;
-  flex-direction: row;
-  flex-wrap: wrap;
-  column-gap: 14px;
-  row-gap: 0;
-  align-content: center;
-}
-
-.home-card-wide .home-card-sub {
-  flex-basis: 100%;
-}
-
+/* Eight cards fill the 2-column × 4-row home grid exactly. */
 @media (max-height: 700px) {
   .home-card {
     padding: 6px 6px 5px;
@@ -7045,4 +7032,726 @@ body.screen-blocks .topbar .icon-btn {
   .blocks-tray-slot.shake {
     animation: none;
   }
+}
+
+/* --- «🃏 Πασιέντζα» -------------------------------------------------------
+   Klondike: 7 columns fit a 360px phone (card ≈44×62), column overlap
+   compresses via --sol-overlap (set in JS after render), selectable
+   scene backgrounds + card backs, bottom booster bar (💡/↩️/↻). */
+.home-card-solitaire {
+  background: linear-gradient(155deg, #d3f9d8, #69db7c 45%, #e03131 130%);
+  color: #123d1e;
+}
+
+body.screen-solitaire .app {
+  gap: 5px;
+  padding:
+    calc(6px + env(safe-area-inset-top))
+    calc(10px + env(safe-area-inset-right))
+    calc(6px + env(safe-area-inset-bottom))
+    calc(10px + env(safe-area-inset-left));
+}
+
+body.screen-solitaire .topbar .icon-btn {
+  height: 38px;
+  min-width: 38px;
+}
+
+.solitaire-game[hidden] {
+  display: none;
+}
+
+.solitaire-game {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.solitaire-game.sol-scroll {
+  overflow-y: auto;
+}
+
+.sol-prompt {
+  margin: 8px 4px 2px;
+  font-size: 19px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.sol-note {
+  margin: 4px 6px;
+  text-align: center;
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+.sol-look-label {
+  margin-top: 12px;
+  font-weight: 800;
+}
+
+.sol-error {
+  margin: 6px;
+  text-align: center;
+  color: #c92a2a;
+  font-weight: 700;
+}
+
+.sol-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 6px 2px;
+}
+
+.sol-chip {
+  min-height: 42px;
+  padding: 6px 13px;
+  border: 2px solid var(--accent-border, #b9c6d6);
+  border-radius: 999px;
+  background: var(--panel, #fff);
+  font: inherit;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.sol-chip.active {
+  background: #2f9e44;
+  border-color: #237032;
+  color: #fff;
+}
+
+.sol-theme-chip-christmas { background: linear-gradient(135deg, #5c3a21, #8a5a33); color: #ffe8cc; }
+.sol-theme-chip-knit { background: linear-gradient(135deg, #c2255c, #a4133c); color: #ffe3ec; }
+.sol-theme-chip-cabin { background: linear-gradient(180deg, #364fc7, #f08c00 130%); color: #e7f5ff; }
+.sol-theme-chip.active { outline: 3px solid #fab005; outline-offset: 1px; }
+
+.sol-controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 8px 2px;
+}
+
+.sol-big-btn {
+  min-height: 52px;
+  padding: 8px 20px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--panel, #fff);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  font: inherit;
+  font-weight: 900;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+.sol-big-btn.primary {
+  background: linear-gradient(160deg, #51cf66, #2f9e44);
+  color: #fff;
+}
+
+.sol-big-btn:disabled {
+  opacity: 0.5;
+}
+
+.sol-play-btn {
+  min-width: 190px;
+  font-size: 21px;
+}
+
+.sol-code {
+  margin: 4px;
+  text-align: center;
+  font-size: 34px;
+  font-weight: 900;
+  letter-spacing: 6px;
+}
+
+.sol-join {
+  margin: 10px 4px;
+  text-align: center;
+}
+
+.sol-join-label {
+  display: block;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.sol-join-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.sol-join-row input {
+  width: 150px;
+  min-height: 52px;
+  padding: 6px 12px;
+  border: 2px solid var(--accent-border, #b9c6d6);
+  border-radius: 16px;
+  font: inherit;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  text-align: center;
+  text-transform: uppercase;
+  background: #fff;
+  color: #1b2a3a;
+  color-scheme: light;
+}
+
+.sol-players {
+  list-style: none;
+  margin: 8px 2px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sol-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: var(--panel, #fff);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  font-size: 15px;
+}
+
+.sol-player strong { flex: 1; }
+.sol-player.me { outline: 3px solid #fab005; }
+.sol-player.empty { opacity: 0.55; }
+
+.sol-result {
+  margin: 10px 4px 2px;
+  text-align: center;
+  font-size: 26px;
+  font-weight: 900;
+}
+
+.sol-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-height: 32px;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.sol-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 3px 9px;
+  border: 2px solid var(--accent-border, #b9c6d6);
+  border-radius: 999px;
+  background: var(--panel, #fff);
+  white-space: nowrap;
+}
+
+.sol-toolbar-spacer { flex: 1; }
+
+.sol-icon-btn {
+  flex: none;
+  width: 38px;
+  height: 34px;
+  border: 2px solid var(--accent-border, #b9c6d6);
+  border-radius: 999px;
+  background: var(--panel, #fff);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.sol-scoreboard {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+}
+
+.sol-chip-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border: 2px solid #999;
+  border-radius: 999px;
+  background: var(--panel, #fff);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sol-chip-player.me { background: #fff3bf; }
+.sol-chip-player.left { opacity: 0.55; }
+
+/* Board + scene themes */
+.sol-board {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 18px;
+  overflow: hidden;
+  --sol-overlap: 24px;
+  box-shadow: inset 0 2px 14px rgba(0, 0, 0, 0.35);
+}
+
+.sol-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.sol-theme-felt {
+  background:
+    radial-gradient(ellipse at 50% 30%, #2f9e44 0%, #1e7a34 55%, #14532d 100%);
+}
+
+.sol-theme-christmas {
+  background:
+    radial-gradient(circle at 88% 62%, rgba(255, 190, 80, 0.5) 0 46px, transparent 90px),
+    radial-gradient(circle at 12% 78%, rgba(255, 150, 60, 0.35) 0 34px, transparent 70px),
+    linear-gradient(180deg, #3d2417 0%, #5c3a21 55%, #40261240 100%),
+    linear-gradient(180deg, #4a2c18, #2e1a0e);
+}
+
+.sol-theme-christmas .sol-scene::before {
+  /* Christmas tree, bottom right */
+  content: '';
+  position: absolute;
+  right: -6px;
+  bottom: 0;
+  width: 150px;
+  height: 240px;
+  clip-path: polygon(50% 0, 72% 26%, 62% 26%, 84% 52%, 70% 52%, 96% 84%, 60% 84%, 60% 100%, 40% 100%, 40% 84%, 4% 84%, 30% 52%, 16% 52%, 38% 26%, 28% 26%);
+  background:
+    radial-gradient(circle at 50% 8%, #ffe066 0 5px, transparent 6px),
+    radial-gradient(circle at 42% 30%, #ff6b6b 0 4px, transparent 5px),
+    radial-gradient(circle at 60% 42%, #ffd43b 0 4px, transparent 5px),
+    radial-gradient(circle at 38% 58%, #4dabf7 0 4px, transparent 5px),
+    radial-gradient(circle at 64% 66%, #ff8787 0 4px, transparent 5px),
+    radial-gradient(circle at 48% 80%, #ffe066 0 4px, transparent 5px),
+    linear-gradient(180deg, #1e7a34, #14532d);
+  opacity: 0.9;
+}
+
+.sol-theme-christmas .sol-scene::after {
+  /* Lantern glow, bottom left */
+  content: '🪔';
+  position: absolute;
+  left: 8px;
+  bottom: 14px;
+  font-size: 34px;
+  filter: drop-shadow(0 0 14px rgba(255, 190, 80, 0.95));
+  opacity: 0.95;
+}
+
+.sol-theme-knit {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.05) 0 6px, transparent 6px 12px),
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.08) 0 6px, transparent 6px 12px),
+    radial-gradient(ellipse at 50% 35%, #d6336c 0%, #a4133c 60%, #7f0d2e 100%);
+}
+
+.sol-theme-knit .sol-scene::before {
+  content: '❄\00a0\00a0\00a0❄';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 30px;
+  color: rgba(255, 240, 220, 0.55);
+}
+
+.sol-theme-cabin {
+  background:
+    radial-gradient(circle at 82% 12%, #fff3bf 0 16px, rgba(255, 243, 191, 0.25) 30px, transparent 52px),
+    radial-gradient(circle at 18% 18%, rgba(255, 255, 255, 0.9) 0 1.6px, transparent 2.6px),
+    radial-gradient(circle at 34% 9%, rgba(255, 255, 255, 0.8) 0 1.4px, transparent 2.4px),
+    radial-gradient(circle at 58% 22%, rgba(255, 255, 255, 0.85) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle at 70% 34%, rgba(255, 255, 255, 0.7) 0 1.3px, transparent 2.3px),
+    linear-gradient(180deg, #1b2a6b 0%, #364fc7 34%, #9775fa 58%, #f08c00 82%, #e7f5ff 82.5%, #ffffff 100%);
+}
+
+.sol-theme-cabin .sol-scene::before {
+  /* Pine silhouettes on the snow line */
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 12%;
+  height: 120px;
+  background:
+    conic-gradient(from 150deg at 6% 100%, transparent 0 24deg, #123524 24deg 36deg, transparent 36deg),
+    conic-gradient(from 150deg at 16% 100%, transparent 0 24deg, #0f2d1f 24deg 36deg, transparent 36deg),
+    conic-gradient(from 150deg at 88% 100%, transparent 0 24deg, #123524 24deg 36deg, transparent 36deg),
+    conic-gradient(from 150deg at 97% 100%, transparent 0 24deg, #0f2d1f 24deg 36deg, transparent 36deg);
+  opacity: 0.85;
+}
+
+.sol-theme-cabin .sol-scene::after {
+  /* Snowy cabin with a lit window, bottom right */
+  content: '';
+  position: absolute;
+  right: 14px;
+  bottom: 6%;
+  width: 104px;
+  height: 82px;
+  clip-path: polygon(50% 0, 100% 38%, 88% 38%, 88% 100%, 12% 100%, 12% 38%, 0 38%);
+  background:
+    linear-gradient(180deg, #ffffff 0 30%, transparent 30%),
+    radial-gradient(circle at 38% 68%, #ffd43b 0 9px, #b8860b 10px 12px, transparent 13px),
+    radial-gradient(circle at 66% 68%, #ffe066 0 7px, #b8860b 8px 10px, transparent 11px),
+    repeating-linear-gradient(180deg, #6d4c2f 0 9px, #5c3f27 9px 11px);
+  opacity: 0.96;
+}
+
+.sol-toprow {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+}
+
+.sol-slot {
+  position: relative;
+  aspect-ratio: 5 / 7;
+  border-radius: 7px;
+}
+
+.sol-stock,
+.sol-foundation,
+.sol-empty-col {
+  border: 2px dashed rgba(255, 255, 255, 0.45);
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.sol-slot-icon {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(18px, 6vw, 26px);
+  color: rgba(255, 255, 255, 0.75);
+  pointer-events: none;
+}
+
+.sol-foundation-suit.red { color: rgba(255, 170, 170, 0.9); }
+
+.sol-stock { cursor: pointer; }
+.sol-stock.hinted { outline: 3px solid #ffd43b; outline-offset: 2px; }
+
+.sol-stock-count {
+  position: absolute;
+  right: -4px;
+  bottom: -6px;
+  z-index: 3;
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #1b2a3a;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  text-align: center;
+  pointer-events: none;
+}
+
+.sol-tableau {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 5px;
+}
+
+.sol-column {
+  position: relative;
+  border-radius: 7px;
+}
+
+.sol-column .sol-empty-col {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+}
+
+.sol-column.hinted,
+.sol-foundation.hinted {
+  outline: 3px solid #ffd43b;
+  outline-offset: 1px;
+}
+
+.sol-column.sol-drop-ok,
+.sol-foundation.sol-drop-ok {
+  outline: 3px solid #51cf66;
+  outline-offset: 1px;
+  background: rgba(81, 207, 102, 0.22);
+}
+
+.sol-column.sol-drop-bad,
+.sol-foundation.sol-drop-bad {
+  outline: 3px solid rgba(255, 107, 107, 0.85);
+  outline-offset: 1px;
+}
+
+/* Cards */
+.sol-card {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 5 / 7;
+  border-radius: 7px;
+  background: linear-gradient(165deg, #ffffff, #f1f3f5);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  font-weight: 900;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.sol-column .sol-card {
+  top: calc(var(--i) * var(--sol-overlap));
+  z-index: calc(var(--i) + 1);
+}
+
+.sol-slot .sol-card {
+  top: 0;
+  z-index: 2;
+}
+
+.sol-waste .sol-card { width: 76%; }
+.sol-waste .waste-0 { left: 0; }
+.sol-waste .waste-1 { left: 12%; }
+.sol-waste .waste-2 { left: 24%; }
+
+.sol-card.red { color: #d61f2c; }
+.sol-card.black { color: #1b2a3a; }
+
+.sol-card.selected {
+  outline: 3px solid #ffd43b;
+  outline-offset: -1px;
+  box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.25), 0 6px 14px rgba(0, 0, 0, 0.45);
+  z-index: 40;
+}
+
+.sol-card.hinted {
+  outline: 3px solid #ffd43b;
+  outline-offset: -1px;
+  animation: sol-hint-pulse 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes sol-hint-pulse {
+  from { box-shadow: 0 0 2px 1px rgba(255, 212, 59, 0.6); }
+  to { box-shadow: 0 0 12px 5px rgba(255, 212, 59, 0.95); }
+}
+
+.sol-corner {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 0.95;
+  pointer-events: none;
+}
+
+.sol-corner b { font-size: clamp(13px, 4.2vw, 17px); }
+.sol-corner i { font-style: normal; font-size: clamp(11px, 3.6vw, 15px); }
+
+.sol-corner-bottom {
+  top: auto;
+  left: auto;
+  right: 3px;
+  bottom: 2px;
+  transform: rotate(180deg);
+}
+
+.sol-big-suit {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(24px, 8vw, 34px);
+  pointer-events: none;
+}
+
+.sol-royal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(19px, 6vw, 26px);
+  line-height: 1;
+  pointer-events: none;
+}
+
+.sol-royal b { font-size: clamp(15px, 4.6vw, 20px); }
+
+.sol-card.face-down {
+  border: 2px solid #fff;
+  cursor: default;
+}
+
+.sol-card.back-red {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.22) 0 4px, transparent 4px 8px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.22) 0 4px, transparent 4px 8px),
+    linear-gradient(160deg, #e03131, #a4133c);
+}
+
+.sol-card.back-blue {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.35) 0 26%, transparent 27%),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.16) 0 4px, transparent 4px 8px),
+    linear-gradient(160deg, #1971c2, #0b3d91);
+}
+
+.sol-card.back-green {
+  background:
+    radial-gradient(circle at 50% 38%, rgba(255, 224, 102, 0.85) 0 12%, transparent 13%),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.16) 0 4px, transparent 4px 8px),
+    linear-gradient(160deg, #2f9e44, #14532d);
+}
+
+.sol-back-art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 18px;
+  pointer-events: none;
+}
+
+.sol-drag-clone {
+  position: fixed;
+  z-index: 3000;
+  pointer-events: none;
+  filter: drop-shadow(0 10px 16px rgba(0, 0, 0, 0.5));
+}
+
+.sol-drag-clone .sol-drag-card {
+  top: calc(var(--i) * 22px);
+  z-index: calc(var(--i) + 1);
+}
+
+/* Bottom booster bar, like the reference: big 💡 / ↩️ / ↻ */
+.sol-boosters {
+  display: flex;
+  justify-content: space-around;
+  gap: 6px;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  border-radius: 18px;
+  background: rgba(20, 30, 24, 0.88);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.sol-booster {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-height: 54px;
+  padding: 5px 4px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 25px;
+  cursor: pointer;
+}
+
+.sol-booster small {
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.sol-booster:active { background: rgba(255, 255, 255, 0.16); }
+.sol-booster:disabled { opacity: 0.4; }
+
+.sol-booster-auto {
+  background: linear-gradient(160deg, #ffd43b, #f08c00);
+  color: #4a2c00;
+}
+
+.sol-stuck {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 14px;
+  background: #fff3bf;
+  color: #664d03;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+.sol-stuck-btn {
+  min-height: 38px;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: #f08c00;
+  color: #fff;
+  font: inherit;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.sol-countdown-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: rgba(10, 20, 14, 0.45);
+  color: #fff;
+  border-radius: 18px;
+}
+
+.sol-countdown {
+  font-size: 84px;
+  font-weight: 900;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.6);
+}
+
+.sol-countdown-label {
+  font-size: 20px;
+  font-weight: 900;
 }

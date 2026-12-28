@@ -6,7 +6,7 @@
 
 import { speakGreek, stopSpeaking } from './speech';
 
-export type GameId = 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo' | 'blocks';
+export type GameId = 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo' | 'blocks' | 'solitaire';
 
 export interface HelpLine {
   icon: string;
@@ -121,6 +121,20 @@ export const GAMES: Record<GameId, GameInfo> = {
       { icon: '🔥', text: 'Καθάρισε σε συνεχόμενες κινήσεις για σερί και έξτρα πόντους.' },
       { icon: '🟢', text: 'Στα παιδιά τα κομμάτια είναι μικρά και έχεις 3 αναίρεσεις ↩️.' },
       { icon: '⚔️', text: 'Στη μάχη όλοι παίρνουν τα ίδια κομμάτια με την ίδια σειρά. Κερδίζει το μεγαλύτερο σκορ!' },
+    ],
+  },
+  solitaire: {
+    id: 'solitaire',
+    art: '🃏♥️♠️',
+    name: 'Πασιέντζα',
+    sub: 'Βάλε όλα τα φύλλα στις βάσεις',
+    cardClass: 'home-card-solitaire',
+    help: [
+      { icon: '🃏', text: 'Στόχος: να πάνε και τα 52 φύλλα στις 4 βάσεις επάνω, από Άσο μέχρι Ρήγα, κάθε χρώμα χωριστά!' },
+      { icon: '👆', text: 'Σύρε φύλλα και ακολουθίες με το δάχτυλο. Στις στήλες βάζεις φύλλο πάνω σε αντίθετο χρώμα, ένα μεγαλύτερο: κόκκινο 7 πάνω σε μαύρο 8.' },
+      { icon: '👑', text: 'Σε άδεια στήλη μπαίνει μόνο Ρήγας. Διπλό πάτημα στέλνει το φύλλο κατευθείαν στη βάση του!' },
+      { icon: '💡', text: 'Πάτα την τράπουλα για νέο φύλλο. Στα παιδιά η παρτίδα λύνεται πάντα και έχεις βοήθεια και αναίρεση χωρίς όριο.' },
+      { icon: '⚔️', text: 'Στη μάχη όλοι παίζουν την ίδια τράπουλα. Κερδίζει όποιος τελειώσει πρώτος — αλλιώς όποιος έχει τα περισσότερα φύλλα στις βάσεις!' },
     ],
   },
 };
@@ -352,6 +366,46 @@ export function blocksRecordRows(bests: BlocksBests): RecordRow[] {
       value:
         best.games > 0
           ? `${best.bestScore} · ${best.games} ${best.games === 1 ? 'παιχνίδι' : 'παιχνίδια'}`
+          : DASH,
+    };
+  });
+}
+
+export interface SolitaireBest {
+  bestScore: number;
+  games: number;
+  wins: number;
+  bestTimeMs: number | null;
+}
+
+export type SolitaireBests = Record<'kids' | 'family' | 'hard', SolitaireBest>;
+
+export function emptySolitaireBests(): SolitaireBests {
+  const empty = (): SolitaireBest => ({
+    bestScore: 0,
+    games: 0,
+    wins: 0,
+    bestTimeMs: null,
+  });
+  return { kids: empty(), family: empty(), hard: empty() };
+}
+
+const SOLITAIRE_DIFFICULTY_LABELS: Array<[keyof SolitaireBests, string]> = [
+  ['kids', '🟢 Παιδιά'],
+  ['family', '🟡 Οικογενειακό'],
+  ['hard', '🔴 Δύσκολο'],
+];
+
+export function solitaireRecordRows(bests: SolitaireBests): RecordRow[] {
+  return SOLITAIRE_DIFFICULTY_LABELS.map(([key, label]) => {
+    const best = bests[key];
+    return {
+      label: `${label} · ρεκόρ`,
+      value:
+        best.games > 0
+          ? `${best.bestScore} · 🏆 ${best.wins}/${best.games} νίκες${
+              best.bestTimeMs !== null ? ` · ⏱️ ${formatMs(best.bestTimeMs)}` : ''
+            }`
           : DASH,
     };
   });
