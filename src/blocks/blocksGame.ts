@@ -26,6 +26,7 @@ import type { BlocksBattleState, Profile } from '../cloud/types';
 import {
   BLOCKS_DIFFICULTIES,
   BLOCK_COLORS,
+  BLOCK_GRADIENTS,
   BOARD_SIZE,
   blocksDifficultyConfig,
   canPlace,
@@ -397,13 +398,13 @@ export class BlocksGame {
     const cells = piece.cells
       .map(
         ([r, c]) =>
-          `<span class="blocks-piece-cell" style="left:${c * cellPx}px;top:${r * cellPx}px;width:${cellPx}px;height:${cellPx}px;background:${BLOCK_COLORS[piece.color]}"></span>`,
+          `<span class="blocks-piece-cell" style="left:${c * cellPx}px;top:${r * cellPx}px;width:${cellPx}px;height:${cellPx}px;background:${BLOCK_GRADIENTS[piece.color]}"></span>`,
       )
       .join('');
     return `<span class="blocks-piece" style="width:${piece.width * cellPx}px;height:${piece.height * cellPx}px">${cells}</span>`;
   }
 
-  private boardHtml(state: BlocksState, interactive: boolean): string {
+  private boardHtml(state: BlocksState, interactive: boolean, overlay = ''): string {
     const cells: string[] = [];
     for (let r = 0; r < BOARD_SIZE; r++) {
       for (let c = 0; c < BOARD_SIZE; c++) {
@@ -421,7 +422,7 @@ export class BlocksGame {
           .join(' ');
         const style =
           color !== null && color !== undefined
-            ? ` style="background:${BLOCK_COLORS[color]}"`
+            ? ` style="background:${BLOCK_GRADIENTS[color]}"`
             : '';
         cells.push(`<div class="${classes}" data-blocks-cell="${index}"${style}></div>`);
       }
@@ -447,6 +448,7 @@ export class BlocksGame {
     return `<div class="blocks-stage">
       <div class="blocks-board" data-blocks-board data-blocks-interactive="${interactive ? '1' : '0'}"
         role="group" aria-label="Πίνακας 9 επί 9">${cells.join('')}${flash}</div>
+      ${overlay}
     </div>`;
   }
 
@@ -702,17 +704,20 @@ export class BlocksGame {
           ? `<p class="blocks-prompt">🏁 Τέλος για σένα με ${me?.score ?? board?.score ?? 0} πόντους! Περιμένουμε τους υπόλοιπους…</p>`
           : ''
       }
-      <div class="blocks-board-wrap">
-        ${board ? this.boardHtml(board, interactive) : ''}
-        ${
-          countingDown
-            ? `<div class="blocks-countdown-overlay" aria-live="assertive">
-                 <span class="blocks-countdown" data-blocks-countdown>${Math.ceil(remaining as number)}</span>
-                 <span class="blocks-countdown-label">🧱 Ετοιμάσου…</span>
-               </div>`
-            : ''
-        }
-      </div>
+      ${
+        board
+          ? this.boardHtml(
+              board,
+              interactive,
+              countingDown
+                ? `<div class="blocks-countdown-overlay" aria-live="assertive">
+                     <span class="blocks-countdown" data-blocks-countdown>${Math.ceil(remaining as number)}</span>
+                     <span class="blocks-countdown-label">🧱 Ετοιμάσου…</span>
+                   </div>`
+                : '',
+            )
+          : ''
+      }
       ${board ? this.trayHtml(board, interactive) : ''}
       ${this.menuError ? `<p class="blocks-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
   }
@@ -1051,7 +1056,7 @@ export class BlocksGame {
       if (!cell) continue;
       if (valid) {
         cell.classList.add('ghost');
-        cell.style.setProperty('--ghost-color', BLOCK_COLORS[piece.color] as string);
+        cell.style.setProperty('--ghost-color', BLOCK_GRADIENTS[piece.color] as string);
       } else if (this.drag?.overBoard) {
         cell.classList.add('ghost-invalid');
       }
@@ -1153,7 +1158,7 @@ export class BlocksGame {
           index,
           existing !== null && existing !== undefined
             ? (BLOCK_COLORS[existing] as string)
-            : (BLOCK_COLORS[piece.color] as string),
+            : (BLOCK_GRADIENTS[piece.color] as string),
         );
       }
     }

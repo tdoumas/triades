@@ -77,6 +77,18 @@ export const BLOCK_COLORS = [
   '#e03131', // red
 ] as const;
 
+/** Glossy jewel gradient per colour (same index as BLOCK_COLORS). */
+export const BLOCK_GRADIENTS = [
+  'linear-gradient(145deg,#7db8ff 0%,#1a7bff 45%,#0050d8 100%)',
+  'linear-gradient(145deg,#ffc46b 0%,#ff8a1e 45%,#e85d04 100%)',
+  'linear-gradient(145deg,#d3a6ff 0%,#a855f7 45%,#7b2cbf 100%)',
+  'linear-gradient(145deg,#a7e85c 0%,#58cc02 45%,#37910a 100%)',
+  'linear-gradient(145deg,#ff8fb8 0%,#ff2e88 45%,#c9185e 100%)',
+  'linear-gradient(145deg,#fff3a0 0%,#ffe600 45%,#e0b400 100%)',
+  'linear-gradient(145deg,#6fe3f7 0%,#00a6c8 45%,#00708c 100%)',
+  'linear-gradient(145deg,#ff9a8a 0%,#f03e3e 45%,#b91c1c 100%)',
+] as const;
+
 export interface Piece {
   /** Stable shape id, e.g. `l4-1` (family + orientation). */
   shapeId: string;

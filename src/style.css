@@ -3257,10 +3257,10 @@ body.screen-arrows .topbar .icon-btn {
   cursor: default;
 }
 
-.arrows-stage,
-.arrows-board-wrap {
+.arrows-stage {
   position: relative;
   flex: 1;
+  width: 100%;
   min-height: 0;
   display: flex;
   align-items: center;
@@ -6592,10 +6592,10 @@ body.screen-blocks .topbar .icon-btn {
   cursor: default;
 }
 
-.blocks-stage,
-.blocks-board-wrap {
+.blocks-stage {
   position: relative;
   flex: 1;
+  width: 100%;
   min-height: 0;
   display: flex;
   align-items: center;
@@ -6612,8 +6612,8 @@ body.screen-blocks .topbar .icon-btn {
   grid-template-rows: repeat(9, 1fr);
   padding: 5px;
   border-radius: 16px;
-  background: #2b3a4a;
-  box-shadow: var(--shadow), inset 0 0 0 2px rgba(255, 255, 255, 0.12);
+  background: linear-gradient(160deg, #243447, #16222f 70%);
+  box-shadow: var(--shadow), inset 0 0 0 2px rgba(255, 255, 255, 0.14), inset 0 2px 14px rgba(0,0,0,0.45);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -6624,12 +6624,12 @@ body.screen-blocks .topbar .icon-btn {
   position: relative;
   margin: 1px;
   border-radius: 18%;
-  background: rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.07);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
 .blocks-cell.box-alt {
-  background: rgba(255, 255, 255, 0.20);
+  background: rgba(255, 255, 255, 0.15);
 }
 
 .blocks-cell.box-right {
@@ -6642,10 +6642,11 @@ body.screen-blocks .topbar .icon-btn {
 
 .blocks-cell.filled {
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.38),
-    inset 0 2px 0 rgba(255, 255, 255, 0.5),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.28),
-    0 1px 2px rgba(0, 0, 0, 0.4);
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
+    inset 0 3px 3px rgba(255, 255, 255, 0.65),
+    inset 0 -4px 4px rgba(0, 0, 0, 0.32),
+    inset 3px 0 3px rgba(255, 255, 255, 0.18),
+    0 2px 3px rgba(0, 0, 0, 0.45);
 }
 
 .blocks-cell.ghost {
@@ -6727,7 +6728,7 @@ body.screen-blocks .topbar .icon-btn {
   justify-content: center;
   border: 2px dashed var(--accent-border);
   border-radius: 18px;
-  background: color-mix(in srgb, var(--panel) 65%, transparent);
+  background: linear-gradient(160deg, rgba(36,52,71,0.92), rgba(22,34,47,0.92));
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -6781,10 +6782,11 @@ body.screen-blocks .topbar .icon-btn {
   position: absolute;
   border-radius: 18%;
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.38),
-    inset 0 2px 0 rgba(255, 255, 255, 0.5),
-    inset 0 -3px 0 rgba(0, 0, 0, 0.28),
-    0 1px 2px rgba(0, 0, 0, 0.35);
+    inset 0 0 0 1px rgba(0, 0, 0, 0.35),
+    inset 0 3px 3px rgba(255, 255, 255, 0.65),
+    inset 0 -4px 4px rgba(0, 0, 0, 0.32),
+    inset 3px 0 3px rgba(255, 255, 255, 0.18),
+    0 2px 3px rgba(0, 0, 0, 0.45);
   /* Inset each block a touch so the piece reads as separate blocks. */
   transform: scale(0.92);
 }

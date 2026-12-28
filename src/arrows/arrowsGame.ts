@@ -490,7 +490,7 @@ export class ArrowsGame {
     return `<div class="arrows-confetti" aria-hidden="true">${pieces}</div>`;
   }
 
-  private boardHtml(board: ArrowsState, interactive: boolean): string {
+  private boardHtml(board: ArrowsState, interactive: boolean, overlay = ''): string {
     const size = board.size;
     let lane = '';
     const hinted = board.arrows.find((arrow) => arrow.id === this.hintId);
@@ -534,6 +534,7 @@ export class ArrowsGame {
         </svg>
         ${this.confettiHtml(board)}
       </div>
+      ${overlay}
     </div>`;
   }
 
@@ -791,17 +792,20 @@ export class ArrowsGame {
           ? `<p class="arrows-prompt">${me?.status === 'finished' ? '🏁 Τέλειωσες! Περιμένουμε τους υπόλοιπους…' : '💧 Έχασες τις σταγόνες. Περιμένουμε τους υπόλοιπους…'}</p>`
           : ''
       }
-      <div class="arrows-board-wrap">
-        ${board ? this.boardHtml(board, session.unlocked && !myDone && board.status === 'playing') : ''}
-        ${
-          countingDown
-            ? `<div class="arrows-countdown-overlay" aria-live="assertive">
-                 <span class="arrows-countdown" data-arrows-countdown>${Math.ceil(remaining as number)}</span>
-                 <span class="arrows-countdown-label">🏹 Ετοιμάσου…</span>
-               </div>`
-            : ''
-        }
-      </div>
+      ${
+        board
+          ? this.boardHtml(
+              board,
+              session.unlocked && !myDone && board.status === 'playing',
+              countingDown
+                ? `<div class="arrows-countdown-overlay" aria-live="assertive">
+                     <span class="arrows-countdown" data-arrows-countdown>${Math.ceil(remaining as number)}</span>
+                     <span class="arrows-countdown-label">🏹 Ετοιμάσου…</span>
+                   </div>`
+                : '',
+            )
+          : ''
+      }
       ${this.menuError ? `<p class="arrows-error" role="alert">${escapeHtml(this.menuError)}</p>` : ''}`;
   }
 
