@@ -1,3 +1,16 @@
+/* Animation tokens — mirrored in src/anim.ts (EASE/DUR), installed at
+   runtime by installAnimTokens(); these are the no-JS fallbacks. */
+:root {
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-pop: cubic-bezier(0.2, 1.55, 0.35, 1);
+  --ease-press: cubic-bezier(0.3, 0.9, 0.3, 1);
+  --ease-exit: cubic-bezier(0.55, 0, 0.85, 0.4);
+  --dur-press: 110ms;
+  --dur-fast: 180ms;
+  --dur-base: 280ms;
+  --dur-slow: 450ms;
+}
+
 :root,
 :root[data-theme='classic'] {
   --bg: #fff7e8;
@@ -551,7 +564,7 @@ select:focus-visible {
 }
 
 .tray-slot.just-picked {
-  animation: tray-pop 0.24s ease;
+  animation: tray-pop var(--dur-base) var(--ease-pop);
 }
 
 .tray-slot.clearing {
@@ -646,7 +659,7 @@ select:focus-visible {
   border-radius: 24px;
   padding: 24px 22px 20px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
-  animation: dialog-in 0.28s cubic-bezier(0.2, 1.4, 0.4, 1);
+  animation: dialog-in 0.28s var(--ease-pop);
   text-align: center;
 }
 
@@ -733,12 +746,6 @@ select:focus-visible {
   padding: 26px 22px 22px;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.4);
   text-align: center;
-  animation: endcard-in 0.32s cubic-bezier(0.2, 1.5, 0.4, 1);
-}
-
-@keyframes endcard-in {
-  from { transform: translateY(30px) scale(0.9); opacity: 0; }
-  to { transform: translateY(0) scale(1); opacity: 1; }
 }
 
 .endcard-title {
@@ -759,20 +766,11 @@ select:focus-visible {
 
 .endcard-star {
   display: inline-block;
-  animation: endcard-star-pop 0.45s cubic-bezier(0.2, 1.8, 0.4, 1) both;
 }
-
-.endcard-star:nth-child(2) { animation-delay: 0.14s; }
-.endcard-star:nth-child(3) { animation-delay: 0.28s; }
 
 .endcard-star.empty {
   color: #c9b48c;
   animation: none;
-}
-
-@keyframes endcard-star-pop {
-  from { transform: scale(0) rotate(-40deg); opacity: 0; }
-  to { transform: scale(1) rotate(0deg); opacity: 1; }
 }
 
 .endcard-stat {
@@ -843,7 +841,7 @@ select:focus-visible {
   color: var(--toast-ink);
   font-weight: 600;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.35);
-  animation: toast-in 0.25s ease;
+  animation: toast-in var(--dur-base) var(--ease-smooth);
 }
 
 .toast[hidden] {
@@ -6029,7 +6027,7 @@ body.screen-tiles #leaderboardBtn { display: none; }
   pointer-events: none;
   z-index: 120;
 }
-.spot-circle.pop { animation: spot-ring-pop 0.38s ease; }
+.spot-circle.pop { animation: spot-ring-pop var(--dur-slow) var(--ease-pop); }
 @keyframes spot-ring-pop {
   0% { scale: 1.9; opacity: 0; }
   60% { scale: 0.92; opacity: 1; }

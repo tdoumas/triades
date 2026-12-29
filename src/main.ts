@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
+import { installAnimTokens, installEndCardAnimation, installPressFeedback, setRollingNumber, staggerRise } from './anim';
 import {
   BOARD_H,
   BOARD_W,
@@ -423,7 +424,7 @@ function renderTray(): void {
 
 function renderStats(): void {
   $('levelPill').textContent = `🧩 Επίπεδο ${state.level}`;
-  $('scoreVal').textContent = String(state.score);
+  setRollingNumber($('scoreVal'), state.score);
   $('leftVal').textContent = String(state.board.length + state.tray.length);
   $('timeVal').textContent = formatTime(currentElapsed());
   $<HTMLButtonElement>('restartBtn').disabled = battleMode !== null;
@@ -1392,7 +1393,7 @@ function showScreen(screen: Screen, force = false): void {
   else blocksGame?.hide();
   if (screen === 'solitaire') solitaireGame?.show();
   else solitaireGame?.hide();
-  if (screen === 'home') renderHomeResume();
+  if (screen === 'home') { renderHomeResume(); staggerRise(Array.from(document.querySelectorAll<HTMLElement>('.home-card'))); }
   if (screen === 'gameHome') renderGameHome();
   if (screen === 'home' || screen === 'gameHome') void refreshOpenBattles();
   syncMusic();
@@ -2106,6 +2107,9 @@ try {
   window.history.pushState(navState('home'), '');
 } catch { /* ignore */ }
 navDepthCurrent = 0;
+installAnimTokens();
+installPressFeedback();
+installEndCardAnimation();
 showScreen(inviteScreen ?? 'home', true);
 if (spotParam) spotGame.handlePendingCode(normalizeCode(spotParam));
 if (drawParam) drawGame.handlePendingCode(normalizeCode(drawParam));
