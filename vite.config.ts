@@ -1,11 +1,58 @@
-import { defineConfig } from 'vite';
+// No @types/node in this project; the node: imports below are used
+// only by the build-time asset decoder and typed loosely on purpose.
+// @ts-ignore
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+// @ts-ignore
+import { join } from 'node:path';
+import { defineConfig, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+declare const Buffer: { from(data: string, encoding: string): Uint8Array };
+
+/**
+ * Solitaire artwork is stored as base64 text (assets/solitaire/*.webp.b64),
+ * like the PWA icons, so the repository snapshot stays text-only and no
+ * workflow step is needed. This plugin decodes them into
+ * public/solitaire/*.webp (gitignored) before Vite copies the public
+ * directory, so a clean clone builds and precaches them as usual.
+ */
+function decodeSolitaireAssets(): Plugin {
+  let root = '.';
+  const decode = (): void => {
+    const sourceDir = join(root, 'assets', 'solitaire');
+    if (!existsSync(sourceDir)) return;
+    const targetDir = join(root, 'public', 'solitaire');
+    mkdirSync(targetDir, { recursive: true });
+    for (const file of readdirSync(sourceDir)) {
+      if (!file.endsWith('.webp.b64')) continue;
+      const encoded = readFileSync(join(sourceDir, file), 'utf8');
+      writeFileSync(join(targetDir, file.slice(0, -'.b64'.length)), Buffer.from(encoded, 'base64'));
+    }
+  };
+  return {
+    name: 'decode-solitaire-assets',
+    configResolved(config) {
+      root = config.root;
+      // Also decode here: the dev server snapshots the public file list
+      // before configureServer hooks run, so a clean clone's first
+      // `npm run dev` would otherwise miss the images until a restart.
+      decode();
+    },
+    buildStart() {
+      decode();
+    },
+    configureServer() {
+      decode();
+    },
+  };
+}
 
 export default defineConfig({
   // Relative asset paths: the same build works at a domain root,
   // under a subpath (e.g. GitHub Pages project sites), and inside Capacitor.
   base: './',
   plugins: [
+    decodeSolitaireAssets(),
     VitePWA({
       registerType: 'prompt',
       includeAssets: ['icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'],
@@ -27,7 +74,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest,webp}'],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
       },

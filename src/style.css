@@ -7313,6 +7313,18 @@ body.screen-solitaire .topbar .icon-btn {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  /* AI artwork over the CSS scene fallback, darkened so cards pop. */
+  background-image:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.28), rgba(0, 0, 0, 0.12) 40%, rgba(0, 0, 0, 0.38)),
+    var(--sol-bg, none);
+  background-size: cover;
+  background-position: center;
+}
+
+/* AI artwork replaces the drawn CSS scene motifs. */
+.sol-scene::before,
+.sol-scene::after {
+  display: none;
 }
 
 .sol-theme-felt {
@@ -7521,8 +7533,13 @@ body.screen-solitaire .topbar .icon-btn {
   width: 100%;
   aspect-ratio: 5 / 7;
   border-radius: 7px;
-  background: linear-gradient(165deg, #ffffff, #f1f3f5);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  background:
+    linear-gradient(150deg, rgba(255, 255, 255, 0.9), transparent 42%),
+    linear-gradient(165deg, #ffffff 0%, #fdfbf5 55%, #ece7da 100%);
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1px rgba(90, 70, 40, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
   font-weight: 900;
   user-select: none;
   -webkit-user-select: none;
@@ -7541,10 +7558,16 @@ body.screen-solitaire .topbar .icon-btn {
   z-index: 2;
 }
 
-.sol-waste .sol-card { width: 76%; }
-.sol-waste .waste-0 { left: 0; }
-.sol-waste .waste-1 { left: 12%; }
-.sol-waste .waste-2 { left: 24%; }
+.sol-waste {
+  grid-column: span 2;
+  aspect-ratio: auto;
+}
+/* Full-size cards fanned with a clear step: corners stay readable and
+   nothing spills into the foundations. */
+.sol-waste .sol-card { width: calc(50% - 3px); }
+.sol-waste .waste-0 { left: 0; z-index: 2; }
+.sol-waste .waste-1 { left: 15px; z-index: 3; }
+.sol-waste .waste-2 { left: 30px; z-index: 4; }
 
 .sol-card.red { color: #d61f2c; }
 .sol-card.black { color: #1b2a3a; }
@@ -7589,52 +7612,107 @@ body.screen-solitaire .topbar .icon-btn {
   transform: rotate(180deg);
 }
 
-.sol-big-suit {
+.sol-card-inner {
+  position: absolute;
+  inset: 3px;
+  border: 1px solid rgba(150, 120, 70, 0.35);
+  border-radius: 5px;
+  pointer-events: none;
+}
+
+.sol-pips {
+  position: absolute;
+  inset: 12% 14%;
+  pointer-events: none;
+}
+
+.sol-pip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: clamp(11px, 3.4vw, 15px);
+  line-height: 1;
+}
+
+.sol-pip.flip { transform: translate(-50%, -50%) rotate(180deg); }
+
+.sol-ace {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: clamp(24px, 8vw, 34px);
   pointer-events: none;
+}
+
+.sol-ace-ring {
+  position: absolute;
+  width: 62%;
+  aspect-ratio: 1;
+  border: 1.6px solid rgba(201, 151, 0, 0.75);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 3px rgba(201, 151, 0, 0.18);
+}
+
+.sol-ace-suit {
+  font-size: clamp(26px, 8.5vw, 36px);
+  line-height: 1;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
 }
 
 .sol-royal {
   position: absolute;
-  inset: 0;
+  inset: 9% 13% 7%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  font-size: clamp(19px, 6vw, 26px);
-  line-height: 1;
   pointer-events: none;
 }
 
-.sol-royal b { font-size: clamp(15px, 4.6vw, 20px); }
+.sol-royal-art {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+}
+
+.sol-royal-rank {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: clamp(11px, 3.4vw, 14px);
+  line-height: 1;
+}
+
+.sol-royal-rank i { font-style: normal; font-size: 0.85em; }
 
 .sol-card.face-down {
   border: 2px solid #fff;
   cursor: default;
+  /* AI card-back artwork over the CSS pattern fallback. */
+  background-image: var(--sol-back-img, none);
+  background-size: cover;
+  background-position: center;
 }
 
 .sol-card.back-red {
-  background:
+  background-color: #a4133c;
+  background-image:
+    var(--sol-back-img, none),
     repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.22) 0 4px, transparent 4px 8px),
-    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.22) 0 4px, transparent 4px 8px),
     linear-gradient(160deg, #e03131, #a4133c);
 }
 
 .sol-card.back-blue {
-  background:
-    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.35) 0 26%, transparent 27%),
+  background-color: #0b3d91;
+  background-image:
+    var(--sol-back-img, none),
     repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.16) 0 4px, transparent 4px 8px),
     linear-gradient(160deg, #1971c2, #0b3d91);
 }
 
 .sol-card.back-green {
-  background:
-    radial-gradient(circle at 50% 38%, rgba(255, 224, 102, 0.85) 0 12%, transparent 13%),
+  background-color: #14532d;
+  background-image:
+    var(--sol-back-img, none),
     repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.16) 0 4px, transparent 4px 8px),
     linear-gradient(160deg, #2f9e44, #14532d);
 }
@@ -7648,6 +7726,37 @@ body.screen-solitaire .topbar .icon-btn {
   color: rgba(255, 255, 255, 0.85);
   font-size: 18px;
   pointer-events: none;
+  /* The AI artwork carries its own medallion. */
+  opacity: 0;
+}
+
+.sol-confetti {
+  position: absolute;
+  inset: 0;
+  z-index: 55;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.sol-confetti span {
+  position: absolute;
+  top: -14px;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: sol-confetti-fall linear forwards;
+}
+
+@keyframes sol-confetti-fall {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(560px) rotate(620deg); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sol-confetti { display: none; }
+  .sol-card.hinted { animation: none; }
 }
 
 .sol-drag-clone {

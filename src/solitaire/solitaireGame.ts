@@ -1,3 +1,5 @@
+import { animate } from 'motion/mini';
+import { DUR, EASE, reducedMotion } from '../anim';
 import type { SoundEffect } from '../audio';
 import { endCardHtml, solitaireStars } from '../endCard';
 import { emptySolitaireBests, type SolitaireBests } from '../gameHome';
@@ -113,6 +115,27 @@ const DIFFICULTY_KEY = 'triades-solitaire-difficulty-v1';
 const BEST_KEY = 'triades-solitaire-best-v1';
 const LOOK_KEY = 'triades-solitaire-look-v1';
 const SLOT_COLORS = ['#2f9e6e', '#e8590c', '#1971c2', '#a61e4d'];
+
+/** AI-generated theme/back artwork (public/solitaire, precached). */
+function solitaireAsset(name: string): string {
+  return `${import.meta.env.BASE_URL}solitaire/${name}.webp`;
+}
+
+/**
+ * Classic pip arrangements for ranks 2–10 as [x%, y%] centres in the
+ * card's inner field. Bottom-half pips render rotated, like real cards.
+ */
+const PIP_LAYOUTS: Record<number, Array<[number, number]>> = {
+  2: [[50, 16], [50, 84]],
+  3: [[50, 16], [50, 50], [50, 84]],
+  4: [[28, 16], [72, 16], [28, 84], [72, 84]],
+  5: [[28, 16], [72, 16], [50, 50], [28, 84], [72, 84]],
+  6: [[28, 16], [72, 16], [28, 50], [72, 50], [28, 84], [72, 84]],
+  7: [[28, 14], [72, 14], [50, 32], [28, 50], [72, 50], [28, 86], [72, 86]],
+  8: [[28, 14], [72, 14], [50, 32], [28, 50], [72, 50], [50, 68], [28, 86], [72, 86]],
+  9: [[28, 14], [72, 14], [28, 38], [72, 38], [50, 50], [28, 62], [72, 62], [28, 86], [72, 86]],
+  10: [[28, 13], [72, 13], [50, 26], [28, 38], [72, 38], [28, 62], [72, 62], [50, 74], [28, 87], [72, 87]],
+};
 
 function storedDifficulty(): SolitaireDifficulty {
   try {
@@ -248,6 +271,11 @@ export class SolitaireGame {
   private autoFinishing = false;
   private autoFinishTimer: number | null = null;
   private stuckDismissedFor = '';
+  /** One-shot motion consumed by the next render (never blocks input). */
+  private dealPending = false;
+  private celebratePending = false;
+  private pendingFlight: { from: DOMRect; toKey: string } | null = null;
+  private prevFaceUp = new Set<string>();
 
   private session: SolitaireSession | null = null;
   private menuError = '';
@@ -406,6 +434,155 @@ export class SolitaireGame {
     this.root.classList.toggle('sol-scroll', scrollable);
     this.root.innerHTML = body;
     this.fitTableauOverlap();
+    this.consumeCardMotion();
+  }
+
+  /**
+   * Card motion after a render: deal stagger, flip reveals, flights to
+   * a pile and the win celebration. Transform/opacity only, WAAPI via
+   * motion/mini with the central easing tokens; input is never blocked
+   * and everything is skipped under prefers-reduced-motion.
+   */
+  private consumeCardMotion(): void {
+    const board = this.root.querySelector<HTMLElement>('.sol-board');
+    const state =
+      this.mode === 'solo' ? this.solo : this.mode === 'battle' ? this.session?.board : null;
+    if (!board || !state) {
+      this.dealPending = false;
+      this.pendingFlight = null;
+      this.celebratePending = false;
+      return;
+    }
+    const reduced = reducedMotion();
+
+    // Flip: tableau cards that just turned face-up.
+    const faceUpNow = new Set<string>();
+    state.tableau.forEach((col, index) => {
+      col.forEach((card, i) => {
+        if (!card.faceUp) return;
+        const id = `${card.suit}-${card.rank}`;
+        faceUpNow.add(id);
+        if (!reduced && !this.dealPending && this.prevFaceUp.size > 0 && !this.prevFaceUp.has(id)) {
+          const el = board.querySelector<HTMLElement>(
+            `[data-sol-card="tableau-${index}:${i}"]`,
+          );
+          if (el) {
+            animate(
+              el,
+              { transform: ['rotateY(88deg) scale(1.04)', 'rotateY(0deg) scale(1)'] },
+              { duration: DUR.base / 1000, ease: [...EASE.pop] },
+            );
+          }
+        }
+      });
+    });
+    this.prevFaceUp = faceUpNow;
+
+    // Deal: tableau cards fly from the stock, staggered by column.
+    if (this.dealPending) {
+      this.dealPending = false;
+      if (!reduced) {
+        const stock = board.querySelector<HTMLElement>('[data-sol-pile="stock"]');
+        const stockRect = stock?.getBoundingClientRect();
+        if (stockRect) {
+          board
+            .querySelectorAll<HTMLElement>('.sol-column .sol-card')
+            .forEach((el, order) => {
+              const rect = el.getBoundingClientRect();
+              const dx = stockRect.left - rect.left;
+              const dy = stockRect.top - rect.top;
+              animate(
+                el,
+                {
+                  transform: [
+                    `translate(${dx}px, ${dy}px) rotate(-6deg) scale(0.92)`,
+                    'translate(0px, 0px) rotate(0deg) scale(1)',
+                  ],
+                  opacity: [0.4, 1],
+                },
+                {
+                  duration: DUR.slow / 1000,
+                  delay: Math.min(order, 27) * 0.018,
+                  ease: [...EASE.smooth],
+                },
+              );
+            });
+        }
+      }
+    }
+
+    // Flight: the moved card(s) glide from their previous position.
+    if (this.pendingFlight) {
+      const flight = this.pendingFlight;
+      this.pendingFlight = null;
+      if (!reduced) {
+        const pile = board.querySelector<HTMLElement>(`[data-sol-pile="${flight.toKey}"]`);
+        const cards = pile?.querySelectorAll<HTMLElement>('.sol-card');
+        const target = cards?.[cards.length - 1];
+        if (target) {
+          const rect = target.getBoundingClientRect();
+          const dx = flight.from.left - rect.left;
+          const dy = flight.from.top - rect.top;
+          if (Math.hypot(dx, dy) > 4) {
+            target.style.zIndex = '60';
+            const anim = animate(
+              target,
+              {
+                transform: [
+                  `translate(${dx}px, ${dy}px) scale(1.05)`,
+                  'translate(0px, 0px) scale(1)',
+                ],
+              },
+              { duration: DUR.base / 1000, ease: [...EASE.smooth] },
+            );
+            void anim.then(() => {
+              target.style.zIndex = '';
+            }).catch(() => undefined);
+          }
+        }
+      }
+    }
+
+    // Win celebration: foundation cards bounce + confetti rain.
+    if (this.celebratePending) {
+      this.celebratePending = false;
+      if (!reduced) this.celebrate(board);
+    }
+  }
+
+  private celebrate(board: HTMLElement): void {
+    board
+      .querySelectorAll<HTMLElement>('.sol-foundation .sol-card')
+      .forEach((el, i) => {
+        animate(
+          el,
+          {
+            transform: [
+              'translateY(0px) rotate(0deg)',
+              'translateY(-16px) rotate(-4deg)',
+              'translateY(0px) rotate(3deg)',
+              'translateY(-8px) rotate(0deg)',
+              'translateY(0px) rotate(0deg)',
+            ],
+          },
+          { duration: 0.9, delay: i * 0.12, ease: [...EASE.pop] },
+        );
+      });
+    const colors = ['#ffd43b', '#ff6b6b', '#4dabf7', '#69db7c', '#da77f2', '#ffa94d'];
+    const layer = document.createElement('div');
+    layer.className = 'sol-confetti';
+    layer.setAttribute('aria-hidden', 'true');
+    for (let i = 0; i < 42; i++) {
+      const piece = document.createElement('span');
+      piece.style.left = `${Math.random() * 100}%`;
+      piece.style.background = colors[i % colors.length] as string;
+      piece.style.animationDelay = `${Math.random() * 0.5}s`;
+      piece.style.animationDuration = `${1.4 + Math.random() * 0.9}s`;
+      if (i % 3 === 0) piece.style.borderRadius = '50%';
+      layer.appendChild(piece);
+    }
+    board.appendChild(layer);
+    window.setTimeout(() => layer.remove(), 3200);
   }
 
   /** Compress column overlap so tall columns fit the available height. */
@@ -526,18 +703,48 @@ export class SolitaireGame {
   private cardFaceHtml(card: Card): string {
     const rank = RANK_LABELS[card.rank - 1] as string;
     const suit = SUIT_SYMBOLS[card.suit] as string;
-    const center =
-      card.rank === 13
-        ? `<span class="sol-royal">👑<b>K</b></span>`
-        : card.rank === 12
-          ? `<span class="sol-royal">👸<b>Q</b></span>`
-          : card.rank === 11
-            ? `<span class="sol-royal">🛡️<b>J</b></span>`
-            : `<span class="sol-big-suit">${suit}</span>`;
+    let center: string;
+    if (card.rank === 1) {
+      center = `<span class="sol-ace"><span class="sol-ace-ring"></span><span class="sol-ace-suit">${suit}</span></span>`;
+    } else if (card.rank >= 11) {
+      center = this.royalHtml(card, rank, suit);
+    } else {
+      const pips = (PIP_LAYOUTS[card.rank] ?? [])
+        .map(
+          ([x, y]) =>
+            `<span class="sol-pip${y > 55 ? ' flip' : ''}" style="left:${x}%;top:${y}%">${suit}</span>`,
+        )
+        .join('');
+      center = `<span class="sol-pips" aria-hidden="true">${pips}</span>`;
+    }
     return `
+      <span class="sol-card-inner" aria-hidden="true"></span>
       <span class="sol-corner"><b>${rank}</b><i>${suit}</i></span>
       ${center}
       <span class="sol-corner sol-corner-bottom"><b>${rank}</b><i>${suit}</i></span>`;
+  }
+
+  /** Original geometric royal motif for J/Q/K (no copied card art). */
+  private royalHtml(card: Card, rank: string, suit: string): string {
+    const gold = '#c99700';
+    const accent = isRed(card) ? '#d61f2c' : '#1b3a5c';
+    const crown =
+      card.rank === 13
+        ? `<path d="M14 30 L20 14 L30 24 L40 10 L50 24 L60 14 L66 30 Z" fill="${gold}" stroke="#8a6500" stroke-width="1.5"/><circle cx="20" cy="12" r="3" fill="${accent}"/><circle cx="40" cy="8" r="3.4" fill="${accent}"/><circle cx="60" cy="12" r="3" fill="${accent}"/>`
+        : card.rank === 12
+          ? `<path d="M16 30 Q40 6 64 30 L58 34 Q40 20 22 34 Z" fill="${gold}" stroke="#8a6500" stroke-width="1.5"/><circle cx="40" cy="14" r="4" fill="${accent}"/><circle cx="24" cy="24" r="2.6" fill="${accent}"/><circle cx="56" cy="24" r="2.6" fill="${accent}"/>`
+          : `<path d="M18 32 L30 16 L40 26 L50 16 L62 32 Z" fill="${gold}" stroke="#8a6500" stroke-width="1.5"/><circle cx="40" cy="22" r="3" fill="${accent}"/>`;
+    return `<span class="sol-royal" aria-hidden="true">
+      <svg viewBox="0 0 80 96" class="sol-royal-art" focusable="false">
+        <rect x="6" y="4" width="68" height="88" rx="7" fill="${accent}" opacity="0.10"/>
+        <rect x="6" y="4" width="68" height="88" rx="7" fill="none" stroke="${gold}" stroke-width="1.6"/>
+        ${crown}
+        <path d="M22 92 Q24 58 40 54 Q56 58 58 92 Z" fill="${accent}" opacity="0.85"/>
+        <path d="M40 54 L32 92 M40 54 L48 92" stroke="${gold}" stroke-width="2" fill="none"/>
+        <circle cx="40" cy="44" r="9" fill="#f6d7b0" stroke="#c99700" stroke-width="1.2"/>
+      </svg>
+      <span class="sol-royal-rank">${rank}<i>${suit}</i></span>
+    </span>`;
   }
 
   private cardHtml(
@@ -632,12 +839,12 @@ export class SolitaireGame {
       .join('');
 
     return `
-      <div class="sol-board sol-theme-${this.theme}">
+      <div class="sol-board sol-theme-${this.theme}"
+        style="--sol-bg:url('${solitaireAsset(`bg-${this.theme}`)}');--sol-back-img:url('${solitaireAsset(`back-${this.back}`)}')">
         <div class="sol-scene" aria-hidden="true"></div>
         <div class="sol-toprow">
           ${stockHtml}
           ${wasteHtml}
-          <div class="sol-slot sol-gap" aria-hidden="true"></div>
           ${foundationsHtml}
         </div>
         <div class="sol-tableau">${tableauHtml}</div>
@@ -1096,6 +1303,8 @@ export class SolitaireGame {
 
   private startSolo(difficulty: SolitaireDifficulty): void {
     this.solo = createSolitaireGame(difficulty, randomSeed());
+    this.dealPending = true;
+    this.prevFaceUp.clear();
     this.soloStarted = true;
     this.soloSaved = false;
     this.soloNewRecord = false;
@@ -1142,7 +1351,10 @@ export class SolitaireGame {
       });
     }
     this.deps.play(won ? 'win' : 'lose');
-    if (won) this.deps.vibrate([60, 40, 60, 40, 120]);
+    if (won) {
+      this.deps.vibrate([60, 40, 60, 40, 120]);
+      this.celebratePending = true;
+    }
     this.render(true);
   }
 
@@ -1169,6 +1381,7 @@ export class SolitaireGame {
         this.finishSolo(true);
         return;
       }
+      this.celebratePending = true;
       this.finishBattleForMe(true);
       this.render(true);
       return;
@@ -1242,6 +1455,27 @@ export class SolitaireGame {
     this.clearHint();
     const step = () => {
       const current = this.playableState();
+      // Capture the card autoFinishStep is about to fly to its foundation.
+      let flight: { from: DOMRect; toKey: string } | null = null;
+      if (current) {
+        let bestRank = 99;
+        current.tableau.forEach((col, index) => {
+          const top = col[col.length - 1];
+          if (
+            top?.faceUp &&
+            top.rank < bestRank &&
+            canPlaceOnFoundation(top, current.foundations[top.suit] as Card[])
+          ) {
+            const rect = this.root
+              .querySelector(`[data-sol-card="tableau-${index}:${col.length - 1}"]`)
+              ?.getBoundingClientRect();
+            if (rect) {
+              bestRank = top.rank;
+              flight = { from: rect, toKey: `foundation-${top.suit}` };
+            }
+          }
+        });
+      }
       if (!current || !autoFinishStep(current)) {
         this.autoFinishing = false;
         this.autoFinishTimer = null;
@@ -1249,6 +1483,7 @@ export class SolitaireGame {
         return;
       }
       this.deps.play('pick');
+      if (flight) this.pendingFlight = flight;
       this.render(true);
       this.autoFinishTimer = window.setTimeout(step, 130);
     };
@@ -1299,7 +1534,13 @@ export class SolitaireGame {
     // Stock tap = draw.
     if (target.closest('[data-sol-pile="stock"]')) {
       event.preventDefault();
+      const stockRect = target
+        .closest('[data-sol-pile="stock"]')
+        ?.getBoundingClientRect();
       if (drawStock(board)) {
+        if (stockRect && board.waste.length > 0) {
+          this.pendingFlight = { from: stockRect, toKey: 'waste' };
+        }
         this.deps.play('pick');
         this.afterMove();
       } else {
@@ -1342,7 +1583,13 @@ export class SolitaireGame {
     to: PileRef,
   ): boolean {
     const head = this.movingHead(board, from, cardIndex);
+    const sourceRect = this.root
+      .querySelector(`[data-sol-card="${pileKey(from)}:${cardIndex}"]`)
+      ?.getBoundingClientRect();
     if (tryMove(board, from, cardIndex, to)) {
+      if (sourceRect && !this.pendingFlight) {
+        this.pendingFlight = { from: sourceRect, toKey: pileKey(to) };
+      }
       this.deps.play(to.kind === 'foundation' ? 'match' : 'thud');
       if (head?.rank === 1) this.deps.vibrate(30);
       this.afterMove();
@@ -1459,6 +1706,12 @@ export class SolitaireGame {
     if (drag.dragging) {
       const target = drag.target;
       const legal = drag.targetLegal;
+      if (target && legal && drag.clone) {
+        this.pendingFlight = {
+          from: drag.clone.getBoundingClientRect(),
+          toKey: pileKey(target),
+        };
+      }
       this.cleanupDragVisuals(drag);
       if (target && legal) {
         this.attemptMove(board, drag.from, drag.cardIndex, target);
@@ -1475,7 +1728,14 @@ export class SolitaireGame {
     this.lastTap = { key, at: now };
     if (isDouble) {
       this.lastTap = null;
+      const head = this.movingHead(board, drag.from, drag.cardIndex);
+      const sourceRect = this.root
+        .querySelector(`[data-sol-card="${pileKey(drag.from)}:${drag.cardIndex}"]`)
+        ?.getBoundingClientRect();
       if (autoToFoundation(board, drag.from, drag.cardIndex)) {
+        if (sourceRect && head) {
+          this.pendingFlight = { from: sourceRect, toKey: `foundation-${head.suit}` };
+        }
         this.deps.play('match');
         this.afterMove();
       } else {
@@ -1674,6 +1934,8 @@ export class SolitaireGame {
       if (session.boardKey !== battle.id) {
         session.boardKey = battle.id;
         session.board = createSolitaireGame(battle.difficulty, battle.seed);
+        this.dealPending = true;
+        this.prevFaceUp.clear();
         session.unlocked = false;
         session.finishedReported = false;
         this.selected = null;

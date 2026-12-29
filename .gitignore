@@ -8,3 +8,10 @@ dist/
 .env
 .env.*
 !.env.example
+
+# AI image source collages (optimized crops live in public/)
+assets-src/
+
+# Solitaire artwork is committed as base64 text in assets/solitaire/;
+# the Vite plugin decodes it into public/solitaire/ at build/dev time.
+public/solitaire/*.webp
