@@ -687,3 +687,4 @@ supabase/
 .env.example        # πρότυπο μεταβλητών frontend (χωρίς μυστικά)
 capacitor.config.json
 ```
+
