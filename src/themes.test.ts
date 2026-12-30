@@ -46,6 +46,40 @@ describe('themes', () => {
     }
   });
 
+
+  it('keeps symbols maximally distinct: no confusable pairs, unique tile tints', () => {
+    // Pairs that share silhouette AND dominant colour at phone size.
+    // Audited 2026-12-30 (docs/tile-distinctness.md): e.g. the two stars,
+    // Santa/Mrs Claus, cake/cupcake and dog/cat faces must never coexist
+    // in one theme, because shape+colour then give no separating cue.
+    const confusablePairs: [string, string][] = [
+      ['⭐', '🌟'],
+      ['🎅', '🤶'],
+      ['🍰', '🧁'],
+      ['🐶', '🐱'],
+      ['🍓', '🍒'],
+      ['☕', '🍵'],
+      ['🪙', '🌕'],
+      ['🎄', '🌲'],
+    ];
+    for (const theme of THEMES) {
+      const emojis = new Set(theme.symbols.map((symbol) => symbol.emoji));
+      for (const [a, b] of confusablePairs) {
+        expect(emojis.has(a) && emojis.has(b), `${theme.id}: ${a}/${b}`).toBe(false);
+      }
+      // Tile tint is a redundant cue: every symbol gets its own hue,
+      // evenly spread (15 degrees apart) so no two tiles share a tint
+      // family and colour never has to carry identity alone.
+      const hues = theme.symbols.map((symbol) => symbol.hue).sort((x, y) => x - y);
+      expect(new Set(hues).size, theme.id).toBe(hues.length);
+      for (let i = 0; i < hues.length; i++) {
+        const next = hues[(i + 1) % hues.length] as number;
+        const gap = (next - (hues[i] as number) + 360) % 360;
+        expect(gap, `${theme.id} hue gap`).toBeGreaterThanOrEqual(12);
+      }
+    }
+  });
+
   it('validates and normalizes theme ids', () => {
     expect(isThemeId('wizard')).toBe(true);
     expect(isThemeId('forest')).toBe(true);

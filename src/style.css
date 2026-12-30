@@ -2813,8 +2813,8 @@ body.spot-mode .cloudbar {
 }
 
 .draw-color {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   flex: none;
   border: 3px solid var(--card);
   border-radius: 50%;
@@ -5615,22 +5615,33 @@ body.screen-tiles {
     linear-gradient(180deg, var(--scene-sky-1), var(--scene-sky-2) 62%, var(--scene-hill-1) 130%);
 }
 body.screen-tiles .logo { color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+/* Distinctness pass: slimmer chrome so the board (and every tile) grows.
+   At 360x660 this takes the board from ~329px to the full 344px width. */
+body.screen-tiles .app {
+  gap: 6px;
+  padding:
+    calc(6px + env(safe-area-inset-top))
+    calc(8px + env(safe-area-inset-right))
+    calc(6px + env(safe-area-inset-bottom))
+    calc(8px + env(safe-area-inset-left));
+}
+body.screen-tiles .topbar .icon-btn { height: 38px; min-width: 38px; }
 
-.tile-game { gap: 6px; }
+.tile-game { gap: 5px; }
 
 /* Slim pills row: level · score · time · remaining · restart */
 .tiles-slimbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 34px;
+  gap: 5px;
+  min-height: 30px;
 }
 .tiles-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 34px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 10px;
   border-radius: 999px;
   background: rgba(13, 27, 54, 0.88);
   border: 2px solid rgba(255, 255, 255, 0.45);
@@ -5663,8 +5674,8 @@ body.screen-tiles .logo { color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35
 /* Tray: prominent navy bar at the top, white tile slots */
 .tile-game .tray {
   height: auto;
-  gap: 6px;
-  padding: 8px;
+  gap: 5px;
+  padding: 5px;
   border-radius: 20px;
   background: linear-gradient(180deg, #1d3560, #0d1b36);
   border: 2px solid rgba(255, 255, 255, 0.55);
@@ -5677,16 +5688,16 @@ body.screen-tiles .logo { color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35
   aspect-ratio: 1;
   height: auto;
   border-radius: 22%;
-  font-size: clamp(20px, 6.4vw, 32px);
+  font-size: clamp(24px, 8.6vw, 38px);
 }
 .tile-game .tray-slot.empty {
   background: #081226;
   box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.7), inset 0 0 0 1.5px rgba(255, 255, 255, 0.08);
 }
 .tile-game .tray-slot.filled {
-  background: linear-gradient(165deg, #ffffff, hsl(var(--hue) 75% 88%));
-  border: 2px solid hsl(var(--hue) 45% 70%);
-  box-shadow: 0 3px 0 hsl(var(--hue) 40% 58%), 0 6px 10px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(165deg, hsl(var(--hue) 85% 94%), hsl(var(--hue) 82% 80%));
+  border: 2.5px solid hsl(var(--hue) 45% 40%);
+  box-shadow: 0 3px 0 hsl(var(--hue) 45% 42%), 0 6px 10px rgba(0, 0, 0, 0.35);
 }
 
 /* Opponent progress: compact, under the tray */
@@ -5719,28 +5730,33 @@ body.screen-tiles .logo { color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35
   border-radius: 0;
   box-shadow: none;
 }
-.tile-game .tile { padding: 0.7%; }
+.tile-game .tile { padding: 0.35%; }
+/* Glyph fills ~70% of the tile (was ~63%): optical size is the cheapest
+   distinctness win in visual search, and the thick dark outline keeps
+   overlapping tiles separated (crowding) while the saturated tint adds
+   a redundant colour cue on top of shape. */
+.tile-game .tile-face { font-size: clamp(26px, 9.4vw, 46px); }
 .tile-game .tile-face {
-  background: linear-gradient(165deg, #ffffff 55%, hsl(var(--hue) 75% 88%));
-  border: 2px solid hsl(var(--hue) 45% 72%);
+  background: linear-gradient(165deg, hsl(var(--hue) 85% 94%) 30%, hsl(var(--hue) 82% 80%));
+  border: 2.5px solid hsl(var(--hue) 45% 40%);
   border-radius: 24%;
   box-shadow:
-    0 calc(3px + var(--layer) * 1.4px) 0 hsl(var(--hue) 40% 60%),
-    0 calc(6px + var(--layer) * 2px) 12px rgba(0, 0, 0, 0.3);
+    0 calc(3px + var(--layer) * 1.4px) 0 hsl(var(--hue) 45% 42%),
+    0 calc(6px + var(--layer) * 2px) 12px rgba(0, 0, 0, 0.35);
 }
 .tile-game .tile.free .tile-face {
   box-shadow:
-    0 calc(3px + var(--layer) * 1.4px) 0 hsl(var(--hue) 40% 60%),
-    0 0 0 1.5px rgba(255, 255, 255, 0.6),
+    0 calc(3px + var(--layer) * 1.4px) 0 hsl(var(--hue) 45% 42%),
+    0 0 0 1.5px rgba(255, 255, 255, 0.75),
     0 calc(6px + var(--layer) * 2px) 12px rgba(0, 0, 0, 0.3);
 }
 .tile-game .tile.covered .tile-face {
-  background: linear-gradient(165deg, #d4d9df, #a9b2bc);
-  border-color: #8b95a1;
-  filter: saturate(0.3) brightness(0.88);
+  background: linear-gradient(165deg, #c3ccd4, #9fb0bd);
+  border-color: #5d6a76;
+  filter: saturate(0.45) brightness(0.92);
   box-shadow:
-    0 calc(2px + var(--layer) * 1.2px) 0 #7c8794,
-    0 calc(5px + var(--layer) * 1.8px) 10px rgba(0, 0, 0, 0.28);
+    0 calc(2px + var(--layer) * 1.2px) 0 #55636f,
+    0 calc(5px + var(--layer) * 1.8px) 10px rgba(0, 0, 0, 0.3);
 }
 .tile-game .tile.hinted .tile-face {
   border-color: #ffd43b;
@@ -5908,9 +5924,9 @@ body.screen-tiles .logo { color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.35
   .tiles-level-unlocked { display: none; }
 }
 @media (max-width: 620px) and (max-height: 700px) {
-  .tile-game .booster-btn { width: 56px; height: 56px; min-height: 56px; }
-  .tile-game .booster-icon { font-size: 25px; }
-  .tile-game .tray { padding: 6px; }
+  .tile-game .booster-btn { width: 52px; height: 52px; min-height: 52px; }
+  .tile-game .booster-icon { font-size: 24px; }
+  .tile-game .boosters { padding: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .combo-pop.show,
