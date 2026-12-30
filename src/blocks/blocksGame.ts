@@ -71,7 +71,9 @@ interface BlocksSession {
 }
 
 const DIFFICULTY_KEY = 'triades-blocks-difficulty-v1';
-const BEST_KEY = 'triades-blocks-best-v1';
+// v2: scoring model changed (clear/streak/empty bonuses), so old bests
+// are not comparable and start fresh. Leaderboard best stays historical.
+const BEST_KEY = 'triades-blocks-best-v2';
 const SLOT_COLORS = ['#2f9e6e', '#e8590c', '#1971c2', '#a61e4d'];
 /** How far above the finger the dragged piece floats (px). */
 const DRAG_LIFT_PX = 52;
@@ -155,6 +157,9 @@ interface LastClear {
   points: number;
   units: number;
   streak: number;
+  clearBonus: number;
+  streakBonus: number;
+  emptyBonus: number;
   at: number;
 }
 
@@ -428,7 +433,7 @@ export class BlocksGame {
       }
     }
     let flash = '';
-    if (this.lastClear && Date.now() - this.lastClear.at < 600) {
+    if (this.lastClear && Date.now() - this.lastClear.at < 1100) {
       const unit = 100 / BOARD_SIZE;
       flash = this.lastClear.cells
         .map((index) => {
@@ -437,12 +442,11 @@ export class BlocksGame {
           return `<span class="blocks-flash-cell" style="left:${c * unit}%;top:${r * unit}%;width:${unit}%;height:${unit}%;background:${this.lastClear?.colors.get(index) ?? '#fff'}"></span>`;
         })
         .join('');
-      const label =
-        this.lastClear.units >= 2
-          ? `✨ ×${this.lastClear.units} μαζί! +${this.lastClear.points}`
-          : this.lastClear.streak >= 2
-            ? `🔥 Σερί ×${this.lastClear.streak}! +${this.lastClear.points}`
-            : `✨ +${this.lastClear.points}`;
+      const parts = [`✨ +${this.lastClear.clearBonus}`];
+      if (this.lastClear.units >= 2) parts[0] = `✨ ×${this.lastClear.units} μαζί! +${this.lastClear.clearBonus}`;
+      if (this.lastClear.streakBonus > 0) parts.push(`🔥 σερί +${this.lastClear.streakBonus}`);
+      if (this.lastClear.emptyBonus > 0) parts.push(`🎉 άδειος πίνακας +${this.lastClear.emptyBonus}`);
+      const label = parts.join(' · ');
       flash += `<span class="blocks-combo-pop" aria-hidden="true">${label}</span>`;
     }
     return `<div class="blocks-stage">
@@ -458,7 +462,9 @@ export class BlocksGame {
         if (!piece) {
           return `<div class="blocks-tray-slot empty" aria-hidden="true"></div>`;
         }
-        const cellPx = Math.min(30, Math.floor(88 / Math.max(piece.width, piece.height)));
+        // Scale down to the slot: a 3×3 square gets 30px cells (90px,
+        // inside the 96px phone slot), a 5-bar 18px cells.
+        const cellPx = Math.min(30, Math.floor(92 / Math.max(piece.width, piece.height)));
         const fits = pieceFits(state.board, piece);
         const classes = [
           'blocks-tray-slot',
@@ -1175,6 +1181,9 @@ export class BlocksGame {
         points: result.points,
         units: result.units,
         streak: result.streak,
+        clearBonus: result.clearBonus,
+        streakBonus: result.streakBonus,
+        emptyBonus: result.emptyBonus,
         at: Date.now(),
       };
       this.deps.play(result.units >= 2 || result.streak >= 3 ? 'fanfare' : 'match');
@@ -1351,7 +1360,11 @@ export class BlocksGame {
     ) {
       if (session.boardKey !== battle.id) {
         session.boardKey = battle.id;
-        session.board = createBlocksGame(battle.difficulty, battle.seed, { undos: 0 });
+        // Battles: no undos and no fit guarantee — identical sequence.
+        session.board = createBlocksGame(battle.difficulty, battle.seed, {
+          undos: 0,
+          fitGuarantee: false,
+        });
         const me = players.find((player) => player.profileId === profile.id);
         if (me?.status === 'finished' || me?.status === 'left') {
           session.board.status = 'over';

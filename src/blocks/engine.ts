@@ -2,21 +2,26 @@
  * «🧱 Μπλοκάκια» — original block puzzle engine (pure, unit-tested).
  *
  * 9×9 board split into 3×3 boxes. The tray holds 3 polyomino pieces
- * (1–5 cells: lines, corners, L, T, S/Z, squares, plus…); place them
- * all and 3 fresh ones arrive. A completely filled row, column or 3×3
- * box clears — several can clear at once. The game ends when none of
- * the tray pieces fits anywhere.
+ * from the standard block-puzzle roster (single, domino, 3/4/5 bars,
+ * small corner, L, big corner, T, S/Z, 2×2 and 3×3 squares, 2×3
+ * rectangle — every orientation is its own draw, pieces never rotate);
+ * place them all and 3 fresh ones arrive. A completely filled row,
+ * column or 3×3 box clears — several can clear at once. The game ends
+ * when none of the tray pieces fits anywhere.
  *
- * Scoring: 1 point per placed cell; each cleared unit (row/column/box)
- * is worth 10, simultaneous extra units add +10 each, and consecutive
- * clearing placements multiply the clear points by the streak
- * (×1, ×2, … capped at ×5). A placement without a clear resets the
- * streak.
+ * Scoring (community-reported model): +1 per placed cell; a clear of
+ * 1/2/3/4+ groups (rows/columns/boxes) adds +18/+36/+108/+144; each
+ * consecutive clearing move after the first adds a +9 streak bonus
+ * (a non-clearing placement resets the streak); leaving the board
+ * completely empty adds +100.
  *
  * Pieces are a deterministic function of (seed, difficulty, index), so
  * every battle player receives the identical sequence in the identical
  * order no matter how fast they play, and solo games are reproducible
- * from their seed.
+ * from their seed. Tray-level fairness caps (never three huge pieces at
+ * once) are part of that deterministic function. Solo kids games add a
+ * board-aware guarantee that at least one tray piece fits; battles skip
+ * it so every player keeps the identical sequence.
  */
 
 export type BlocksDifficulty = 'kids' | 'family' | 'hard';
@@ -37,7 +42,7 @@ export const BLOCKS_DIFFICULTIES: Array<{
     id: 'family',
     icon: '🟡',
     label: 'Οικογενειακό',
-    note: 'Όλα τα κομμάτια, από 1 έως 5 τετράγωνα.',
+    note: 'Όλα τα κομμάτια, από 1 έως 9 τετράγωνα.',
   },
   {
     id: 'hard',
@@ -103,12 +108,17 @@ export interface Piece {
 interface ShapeFamily {
   id: string;
   cells: Array<[number, number]>;
-  /** Fixed BLOCK_COLORS index: every rotation/draw of a family matches. */
+  /** Fixed BLOCK_COLORS index: every orientation/draw of a family matches. */
   color: number;
-  /** Awkward shapes (S/Z, plus, U, W…) weigh more on hard. */
+  /** Awkward shapes (S/Z, 5-bar) weigh a little less on easier levels. */
   awkward?: boolean;
 }
 
+/**
+ * The standard block-puzzle roster: 13 families. Orientations are
+ * generated below (rotations + mirror), so the L has its 8 orientations
+ * and S/Z are the two mirror halves of `s4`. No extra odd shapes.
+ */
 const FAMILIES: ShapeFamily[] = [
   { id: 'single', cells: [[0, 0]], color: 5 },
   { id: 'domino', cells: [[0, 0], [0, 1]], color: 0 },
@@ -120,13 +130,18 @@ const FAMILIES: ShapeFamily[] = [
   { id: 't4', cells: [[0, 0], [0, 1], [0, 2], [1, 1]], color: 7 },
   { id: 's4', cells: [[0, 1], [0, 2], [1, 0], [1, 1]], color: 5, awkward: true },
   { id: 'line5', cells: [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4]], color: 0, awkward: true },
-  { id: 'l5', cells: [[0, 0], [1, 0], [2, 0], [3, 0], [3, 1]], color: 1 },
-  { id: 'p5', cells: [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0]], color: 2 },
-  { id: 't5', cells: [[0, 0], [0, 1], [0, 2], [1, 1], [2, 1]], color: 3, awkward: true },
-  { id: 'u5', cells: [[0, 0], [0, 2], [1, 0], [1, 1], [1, 2]], color: 4, awkward: true },
-  { id: 'v5', cells: [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]], color: 6, awkward: true },
-  { id: 'w5', cells: [[0, 0], [1, 0], [1, 1], [2, 1], [2, 2]], color: 7, awkward: true },
-  { id: 'plus5', cells: [[0, 1], [1, 0], [1, 1], [1, 2], [2, 1]], color: 5, awkward: true },
+  // Big 5-corner: arms of 3 + 3 sharing the corner cell.
+  { id: 'corner5', cells: [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]], color: 6 },
+  { id: 'rect6', cells: [[0, 0], [0, 1], [0, 2], [1, 0], [1, 1], [1, 2]], color: 2 },
+  {
+    id: 'square3',
+    cells: [
+      [0, 0], [0, 1], [0, 2],
+      [1, 0], [1, 1], [1, 2],
+      [2, 0], [2, 1], [2, 2],
+    ],
+    color: 7,
+  },
 ];
 
 function normalize(cells: Array<[number, number]>): Array<[number, number]> {
@@ -142,55 +157,85 @@ function shapeKey(cells: Array<[number, number]>): string {
 }
 
 interface Shape extends Piece {
+  family: string;
   awkward: boolean;
 }
 
-/** Every distinct rotation of every family, colour fixed per shape. */
+/**
+ * Every distinct orientation of every family (rotations of the shape
+ * and of its mirror image, deduplicated), colour fixed per family.
+ * Pieces never rotate in play: each orientation is its own draw.
+ */
 export const SHAPES: Shape[] = (() => {
   const shapes: Shape[] = [];
   for (const family of FAMILIES) {
     const seen = new Set<string>();
-    let cells = normalize(family.cells);
-    for (let rotation = 0; rotation < 4; rotation++) {
-      const key = shapeKey(cells);
-      if (!seen.has(key)) {
-        seen.add(key);
-        shapes.push({
-          shapeId: `${family.id}-${rotation}`,
-          cells,
-          width: Math.max(...cells.map(([, c]) => c)) + 1,
-          height: Math.max(...cells.map(([r]) => r)) + 1,
-          color: family.color,
-          awkward: family.awkward === true,
-        });
+    const starts = [
+      normalize(family.cells),
+      // Mirror image: (r, c) -> (r, -c). Gives the L its other four
+      // orientations and turns S into Z; symmetric families dedupe.
+      normalize(family.cells.map(([r, c]): [number, number] => [r, -c])),
+    ];
+    for (const start of starts) {
+      let cells = start;
+      for (let rotation = 0; rotation < 4; rotation++) {
+        const key = shapeKey(cells);
+        if (!seen.has(key)) {
+          seen.add(key);
+          shapes.push({
+            shapeId: `${family.id}-${seen.size - 1}`,
+            family: family.id,
+            cells,
+            width: Math.max(...cells.map(([, c]) => c)) + 1,
+            height: Math.max(...cells.map(([r]) => r)) + 1,
+            color: family.color,
+            awkward: family.awkward === true,
+          });
+        }
+        // Rotate 90° clockwise: (r, c) -> (c, -r).
+        cells = normalize(cells.map(([r, c]): [number, number] => [c, -r]));
       }
-      // Rotate 90° clockwise: (r, c) -> (c, -r).
-      cells = normalize(cells.map(([r, c]): [number, number] => [c, -r]));
     }
   }
   return shapes;
 })();
 
 /**
- * Relative draw weight of a shape per difficulty. Kids get mostly
- * small friendly pieces (never 5 cells); hard gets big and awkward
- * pieces much more often and almost no singles.
+ * Relative draw weight of one orientation per difficulty (families with
+ * more orientations therefore appear more often, as in the standard
+ * game). Kids get mostly small friendly pieces — never the 3×3 square,
+ * the 2×3 rectangle only rarely; hard gets the big blocks and bars
+ * more often and almost no singles, with per-tray caps (see trayAt)
+ * keeping it fair.
  */
-export function shapeWeight(shape: Piece & { awkward?: boolean }, difficulty: BlocksDifficulty): number {
+export function shapeWeight(
+  shape: Piece & { awkward?: boolean; family?: string },
+  difficulty: BlocksDifficulty,
+): number {
   const size = shape.cells.length;
   const awkward = shape.awkward === true;
   switch (difficulty) {
     case 'kids':
-      if (size >= 5) return 0;
-      if (awkward) return size <= 3 ? 2 : 1;
-      return size === 1 ? 6 : size === 2 ? 8 : size === 3 ? 8 : 3;
+      if (shape.family === 'square3') return 0;
+      if (shape.family === 'rect6') return 1;
+      if (awkward) return size >= 5 ? 1 : 2;
+      return size === 1 ? 6 : size === 2 ? 8 : size === 3 ? 8 : size === 4 ? 3 : 1;
     case 'family':
+      if (shape.family === 'square3') return 1;
+      if (shape.family === 'rect6') return 2;
       if (awkward) return size >= 5 ? 2 : 3;
       return size === 1 ? 3 : size === 2 ? 5 : size === 3 ? 6 : size === 4 ? 5 : 3;
     case 'hard':
-      if (awkward) return size >= 5 ? 7 : 6;
+      if (shape.family === 'square3') return 3;
+      if (shape.family === 'rect6') return 5;
+      if (awkward) return size >= 5 ? 5 : 6;
       return size === 1 ? 1 : size === 2 ? 2 : size === 3 ? 4 : size === 4 ? 6 : 6;
   }
+}
+
+/** "Huge" pieces for the per-tray fairness caps: 5-bar, 2×3, 3×3. */
+export function isHugePiece(piece: Piece): boolean {
+  return piece.cells.length >= 6 || piece.shapeId.startsWith('line5-');
 }
 
 /** Shapes that can appear at a difficulty (weight > 0). */
@@ -234,7 +279,16 @@ function rngFrom(seed: number): () => number {
  * so they always hold the same pieces in the same order.
  */
 export function pieceAt(seed: number, difficulty: BlocksDifficulty, index: number): Piece {
-  const rng = rngFrom(hash32(seed, DIFFICULTY_CODE[difficulty], index + 1));
+  return drawAt(seed, difficulty, index, 0);
+}
+
+function drawAt(
+  seed: number,
+  difficulty: BlocksDifficulty,
+  index: number,
+  salt: number,
+): Piece {
+  const rng = rngFrom(hash32(seed, DIFFICULTY_CODE[difficulty], index + 1 + salt * 7919));
   const pool = shapePool(difficulty);
   const total = pool.reduce((sum, shape) => sum + shapeWeight(shape, difficulty), 0);
   let roll = rng() * total;
@@ -255,6 +309,52 @@ export function pieceAt(seed: number, difficulty: BlocksDifficulty, index: numbe
     height: picked.height,
     color: picked.color,
   };
+}
+
+/**
+ * Per-tray fairness caps, checked on the 3 pieces together:
+ * at most one 3×3 square, at most two huge pieces (5-bar/2×3/3×3 —
+ * one for kids), and never three pieces of 5+ cells.
+ */
+export function trayWithinCaps(tray: Piece[], difficulty: BlocksDifficulty): boolean {
+  const squares = tray.filter((p) => p.shapeId.startsWith('square3-')).length;
+  const huge = tray.filter(isHugePiece).length;
+  const big = tray.filter((p) => p.cells.length >= 5).length;
+  return squares <= 1 && huge <= (difficulty === 'kids' ? 1 : 2) && big <= 2;
+}
+
+/**
+ * The 3 pieces of tray number `trayIndex` (0-based): deterministic in
+ * (seed, difficulty, trayIndex) so battle players stay in sync. Raw
+ * draws that would break the fairness caps are redrawn with a salt —
+ * still a pure function, so every player redraws identically.
+ */
+export function trayAt(
+  seed: number,
+  difficulty: BlocksDifficulty,
+  trayIndex: number,
+): [Piece, Piece, Piece] {
+  const tray: Piece[] = [0, 1, 2].map((slot) =>
+    pieceAt(seed, difficulty, trayIndex * TRAY_SIZE + slot),
+  );
+  for (let attempt = 1; attempt <= 24 && !trayWithinCaps(tray, difficulty); attempt++) {
+    // Redraw the last slot that contributes to a cap violation.
+    let slot = TRAY_SIZE - 1;
+    for (let i = TRAY_SIZE - 1; i >= 0; i--) {
+      const piece = tray[i] as Piece;
+      if (isHugePiece(piece) || piece.cells.length >= 5) {
+        slot = i;
+        break;
+      }
+    }
+    tray[slot] = drawAt(seed, difficulty, trayIndex * TRAY_SIZE + slot, attempt);
+  }
+  if (!trayWithinCaps(tray, difficulty)) {
+    // Practically unreachable; a single always satisfies the caps.
+    const single = SHAPES.find((s) => s.family === 'single') as Shape;
+    tray[TRAY_SIZE - 1] = { ...single, cells: [...single.cells] };
+  }
+  return tray as [Piece, Piece, Piece];
 }
 
 // ------------------------------------------------------------------ state
@@ -288,6 +388,11 @@ export interface BlocksState {
   unitsCleared: number;
   status: BlocksStatus;
   undosLeft: number;
+  /**
+   * Solo kids only: a refilled tray always contains a piece that fits
+   * the current board. Off in battles (identical sequence for all).
+   */
+  fitGuarantee: boolean;
   history: BlocksSnapshot[];
 }
 
@@ -298,7 +403,7 @@ export function emptyBoard(): Array<number | null> {
 export function createBlocksGame(
   difficulty: BlocksDifficulty,
   seed: number,
-  options: { undos?: number } = {},
+  options: { undos?: number; fitGuarantee?: boolean } = {},
 ): BlocksState {
   const state: BlocksState = {
     difficulty,
@@ -313,6 +418,7 @@ export function createBlocksGame(
     unitsCleared: 0,
     status: 'playing',
     undosLeft: options.undos ?? (difficulty === 'kids' ? KIDS_UNDOS : 0),
+    fitGuarantee: options.fitGuarantee ?? difficulty === 'kids',
     history: [],
   };
   refillTray(state);
@@ -320,9 +426,29 @@ export function createBlocksGame(
 }
 
 function refillTray(state: BlocksState): void {
-  for (let i = 0; i < TRAY_SIZE; i++) {
-    state.tray[i] = pieceAt(state.seed, state.difficulty, state.nextIndex);
-    state.nextIndex += 1;
+  const tray = trayAt(state.seed, state.difficulty, state.nextIndex / TRAY_SIZE);
+  state.nextIndex += TRAY_SIZE;
+  state.tray = [...tray];
+  if (
+    state.fitGuarantee &&
+    !state.tray.some((piece) => piece !== null && pieceFits(state.board, piece))
+  ) {
+    // Swap the last slot for the largest small piece that fits, so a
+    // kids game never ends on an unlucky tray. Deterministic given the
+    // board; undo snapshots restore tray + nextIndex exactly.
+    const candidates = shapePool(state.difficulty)
+      .filter((shape) => shape.cells.length <= 4 && pieceFits(state.board, shape))
+      .sort((a, b) => b.cells.length - a.cells.length || a.shapeId.localeCompare(b.shapeId));
+    const pick = candidates[0];
+    if (pick) {
+      state.tray[TRAY_SIZE - 1] = {
+        shapeId: pick.shapeId,
+        cells: pick.cells.map(([r, c]): [number, number] => [r, c]),
+        width: pick.width,
+        height: pick.height,
+        color: pick.color,
+      };
+    }
   }
 }
 
@@ -424,12 +550,22 @@ export function previewClears(
   };
 }
 
-/** Clear points for `units` simultaneous units at the given streak. */
-export function clearPoints(units: number, streak: number): number {
+/** Bonus for clearing `units` groups (rows/columns/boxes) at once. */
+export function clearBonus(units: number): number {
   if (units <= 0) return 0;
-  const base = 10 * units + 10 * (units - 1); // multi-clear bonus
-  return base * Math.min(Math.max(streak, 1), 5); // streak multiplier
+  if (units === 1) return 18;
+  if (units === 2) return 36;
+  if (units === 3) return 108;
+  return 144;
 }
+
+/** +9 for each consecutive clearing move after the first. */
+export function streakBonus(streak: number): number {
+  return streak >= 2 ? 9 : 0;
+}
+
+/** Bonus for leaving the board completely empty after a clear. */
+export const EMPTY_BOARD_BONUS = 100;
 
 export interface PlaceResult {
   ok: boolean;
@@ -439,6 +575,10 @@ export interface PlaceResult {
   /** Board indices cleared (for the flash animation). */
   clearedCells: number[];
   streak: number;
+  /** Score breakdown for the popup: clear / streak / empty-board. */
+  clearBonus: number;
+  streakBonus: number;
+  emptyBonus: number;
   refilled: boolean;
   gameOver: boolean;
 }
@@ -449,6 +589,9 @@ const FAILED: PlaceResult = {
   units: 0,
   clearedCells: [],
   streak: 0,
+  clearBonus: 0,
+  streakBonus: 0,
+  emptyBonus: 0,
   refilled: false,
   gameOver: false,
 };
@@ -483,13 +626,19 @@ export function placePiece(
   state.tray[trayIndex] = null;
   state.moves += 1;
 
-  let points = piece.cells.length;
+  let points = piece.cells.length; // +1 per placed cell
+  let clear = 0;
+  let streakPts = 0;
+  let emptyPts = 0;
   if (preview.units > 0) {
     state.streak += 1;
     state.bestStreak = Math.max(state.bestStreak, state.streak);
-    points += clearPoints(preview.units, state.streak);
+    clear = clearBonus(preview.units);
+    streakPts = streakBonus(state.streak);
     state.unitsCleared += preview.units;
     for (const index of preview.cells) state.board[index] = null;
+    if (state.board.every((cell) => cell === null)) emptyPts = EMPTY_BOARD_BONUS;
+    points += clear + streakPts + emptyPts;
   } else {
     state.streak = 0;
   }
@@ -510,6 +659,9 @@ export function placePiece(
     units: preview.units,
     clearedCells: preview.cells,
     streak: state.streak,
+    clearBonus: clear,
+    streakBonus: streakPts,
+    emptyBonus: emptyPts,
     refilled,
     gameOver,
   };
