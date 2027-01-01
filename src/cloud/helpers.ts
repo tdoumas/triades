@@ -1,4 +1,5 @@
 import { normalizeProgress, type Progress } from '../storage';
+import { mergeNecklaceState } from '../necklace/engine';
 import { normalizeThemeId } from '../themes';
 import type {
   Battle,
@@ -380,6 +381,7 @@ export function mergeProgress(
     music: local.music,
     vibration: settings.vibration,
     theme: normalizeThemeId(settings.theme),
+    necklace: mergeNecklaceState(local.necklace, cloud.necklace),
   };
 }
 
@@ -399,6 +401,7 @@ export function cloudRowToProgress(row: unknown): Progress | null {
     sound: r.sound,
     vibration: r.vibration,
     theme: r.theme,
+    necklace: r.necklace,
   });
 }
 
@@ -417,6 +420,7 @@ export function progressToCloudRow(
     theme: progress.theme,
     sound: progress.sound,
     vibration: progress.vibration,
+    necklace: progress.necklace,
     updated_at: new Date().toISOString(),
   };
 }

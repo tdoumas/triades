@@ -44,6 +44,7 @@ import {
 import type { GameScoreGame } from './cloud/gameScores';
 import { BlocksGame, bindBlocksJoinForm, loadBlocksBests } from './blocks/blocksGame';
 import { SolitaireGame, bindSolitaireJoinForm, loadSolitaireBests } from './solitaire/solitaireGame';
+import { NecklaceGame } from './necklace/necklaceGame';
 import { endCardHtml, tilesStars, type EndCardOptions } from './endCard';
 import {
   GAMES,
@@ -52,6 +53,7 @@ import {
   solitaireRecordRows,
   drawRecordRows,
   lingoRecordRows,
+  necklaceRecordRows,
   quizRecordRows,
   speakHelp,
   spotRecordRows,
@@ -130,6 +132,12 @@ app.innerHTML = `
         <span class="home-card-name">Πασιέντζα</span>
         <span class="home-card-sub">Βάλε όλα τα φύλλα στις βάσεις</span>
       </button>
+      <button id="homeNecklaceBtn" class="home-card home-card-necklace" type="button">
+        <span class="home-card-badge" aria-hidden="true">🧚 Αποστολές</span>
+        <span class="home-card-art" aria-hidden="true">🧚💎🔮</span>
+        <span class="home-card-name">Το Κολιέ της Νεράιδας</span>
+        <span class="home-card-sub">Μπίλιες, μαθηματικά και λογική</span>
+      </button>
       </div>
     </section>
 
@@ -179,6 +187,8 @@ app.innerHTML = `
     <section id="blocksGame" class="blocks-game" hidden aria-label="Μπλοκάκια"></section>
 
     <section id="solitaireGame" class="solitaire-game" hidden aria-label="Πασιέντζα"></section>
+
+    <section id="necklaceGame" class="necklace-game" hidden aria-label="Το Κολιέ της Νεράιδας"></section>
   </div>
 
   <div id="overlay" class="overlay" hidden>
@@ -221,7 +231,18 @@ interface BattleMode {
 let battleMode: BattleMode | null = null;
 
 /** Which top-level screen is visible: home picker or one of the games. */
-type Screen = 'home' | 'gameHome' | 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo' | 'blocks' | 'solitaire';
+type Screen =
+  | 'home'
+  | 'gameHome'
+  | 'tiles'
+  | 'spot'
+  | 'draw'
+  | 'arrows'
+  | 'quiz'
+  | 'lingo'
+  | 'blocks'
+  | 'solitaire'
+  | 'necklace';
 let activeScreen: Screen = 'home';
 /** Game whose home page is shown (screen === 'gameHome'). */
 let currentGameHome: GameId = 'tiles';
@@ -233,6 +254,7 @@ let quizGame: QuizGame | null = null;
 let lingoGame: LingoGame | null = null;
 let blocksGame: BlocksGame | null = null;
 let solitaireGame: SolitaireGame | null = null;
+let necklaceGame: NecklaceGame | null = null;
 let applyingCloudProgress = false;
 
 function currentTheme() {
@@ -1104,6 +1126,8 @@ function gameplayActive(): boolean {
       return blocksGame?.isPlaying ?? false;
     case 'solitaire':
       return solitaireGame?.isPlaying ?? false;
+    case 'necklace':
+      return necklaceGame?.isPlaying ?? false;
     default:
       return false; // home hub + per-game pages
   }
@@ -1367,6 +1391,7 @@ function showScreen(screen: Screen, force = false): void {
   document.body.classList.toggle('screen-lingo', screen === 'lingo');
   document.body.classList.toggle('screen-blocks', screen === 'blocks');
   document.body.classList.toggle('screen-solitaire', screen === 'solitaire');
+  document.body.classList.toggle('screen-necklace', screen === 'necklace');
   $('homeScreen').hidden = screen !== 'home';
   $('gameHomeScreen').hidden = screen !== 'gameHome';
   $('tileGame').hidden = screen !== 'tiles';
@@ -1377,6 +1402,7 @@ function showScreen(screen: Screen, force = false): void {
   $('lingoGame').hidden = screen !== 'lingo';
   $('blocksGame').hidden = screen !== 'blocks';
   $('solitaireGame').hidden = screen !== 'solitaire';
+  $('necklaceGame').hidden = screen !== 'necklace';
   if (screen !== 'tiles') $('battleBar').hidden = true;
   else if (battleMode) $('battleBar').hidden = false;
   if (screen === 'spot') spotGame?.show();
@@ -1393,6 +1419,8 @@ function showScreen(screen: Screen, force = false): void {
   else blocksGame?.hide();
   if (screen === 'solitaire') solitaireGame?.show();
   else solitaireGame?.hide();
+  if (screen === 'necklace') necklaceGame?.show();
+  else necklaceGame?.hide();
   if (screen === 'home') { renderHomeResume(); staggerRise(Array.from(document.querySelectorAll<HTMLElement>('.home-card'))); }
   if (screen === 'gameHome') renderGameHome();
   if (screen === 'home' || screen === 'gameHome') void refreshOpenBattles();
@@ -1458,6 +1486,10 @@ $<HTMLButtonElement>('homeSolitaireBtn').addEventListener('click', () => {
   play('button');
   openGameHome('solitaire');
 });
+$<HTMLButtonElement>('homeNecklaceBtn').addEventListener('click', () => {
+  play('button');
+  openGameHome('necklace');
+});
 
 
 // --- Per-game home pages -------------------------------------------------
@@ -1491,6 +1523,8 @@ function gameRecordRows(game: GameId): RecordRow[] {
       return blocksRecordRows(loadBlocksBests(profileId));
     case 'solitaire':
       return solitaireRecordRows(loadSolitaireBests(profileId));
+    case 'necklace':
+      return necklaceRecordRows(progress.necklace);
   }
 }
 
@@ -1511,7 +1545,7 @@ function renderGameHome(): void {
              .map((row) => `<div class="game-home-record"><dt>${row.label}</dt><dd>${row.value}</dd></div>`)
              .join('')}
          </dl>
-         <button type="button" class="game-home-speak" data-game-home="leaderboard">🏆 Βαθμολογία οικογένειας</button>`;
+         ${currentGameHome === 'necklace' ? '' : '<button type="button" class="game-home-speak" data-game-home="leaderboard">🏆 Βαθμολογία οικογένειας</button>'}`;
   $('gameHomeScreen').innerHTML = `
     <div class="game-home-header ${game.cardClass}">
       <span class="game-home-art" aria-hidden="true">${game.art}</span>
@@ -1519,8 +1553,13 @@ function renderGameHome(): void {
       <span class="game-home-sub">${game.sub}</span>
     </div>
     <button type="button" class="game-home-play" data-game-home="play">▶️ Παίξε</button>
-    <button type="button" class="game-home-battle" data-game-home="battle">⚔️ Μάχη</button>
-    <div id="gameHomeOpenBattles" class="open-battles" hidden></div>
+    ${
+      currentGameHome === 'necklace'
+        ? `<button type="button" class="game-home-collection" data-game-home="collection">💎 Η συλλογή μου</button>
+           ${profile?.role === 'parent' ? '<button type="button" class="game-home-parent" data-game-home="parent">👨‍👩‍👧 Πρόοδος (γονείς)</button>' : ''}`
+        : `<button type="button" class="game-home-battle" data-game-home="battle">⚔️ Μάχη</button>
+           <div id="gameHomeOpenBattles" class="open-battles" hidden></div>`
+    }
     ${currentGameHome === 'tiles' ? tilesLevelPickerHtml() : ''}
     ${currentGameHome === 'arrows' ? arrowsLevelPickerHtml() : ''}
     <div class="game-home-row">
@@ -1567,6 +1606,10 @@ function playFromGameHome(): void {
       showScreen('solitaire');
       solitaireGame?.openSolo();
       break;
+    case 'necklace':
+      showScreen('necklace');
+      necklaceGame?.openSolo();
+      break;
   }
 }
 
@@ -1605,6 +1648,9 @@ function battleFromGameHome(): void {
       showScreen('solitaire');
       solitaireGame?.openBattle();
       break;
+    case 'necklace':
+      // Solo-only game: no battle entry exists on its page.
+      break;
   }
 }
 
@@ -1619,6 +1665,14 @@ $('gameHomeScreen').addEventListener('click', (event) => {
     case 'battle':
       battleFromGameHome();
       break;
+    case 'collection':
+      showScreen('necklace');
+      necklaceGame?.openCollection();
+      break;
+    case 'parent':
+      showScreen('necklace');
+      necklaceGame?.openParent();
+      break;
     case 'help':
       gameHomePanel = 'help';
       renderGameHome();
@@ -1629,7 +1683,9 @@ $('gameHomeScreen').addEventListener('click', (event) => {
       renderGameHome();
       break;
     case 'leaderboard':
-      cloudUi.openLeaderboard(currentGameHome === 'tiles' ? 'triades' : currentGameHome);
+      if (currentGameHome !== 'necklace') {
+        cloudUi.openLeaderboard(currentGameHome === 'tiles' ? 'triades' : currentGameHome);
+      }
       break;
     case 'speak':
       speakHelp(GAMES[currentGameHome]);
@@ -1750,6 +1806,7 @@ const cloudUi = new CloudUi({
       const levelChanged = merged.currentLevel !== state.level;
       progress = merged;
       saveProgress(progress);
+      necklaceGame?.refreshFromProgress();
       applyTheme();
       render();
       if (levelChanged && !battleMode) startLevel(progress.currentLevel);
@@ -1858,6 +1915,19 @@ solitaireGame = new SolitaireGame($('solitaireGame'), {
   goHome: () => showScreen('home'),
 });
 bindSolitaireJoinForm($('solitaireGame'), solitaireGame);
+
+necklaceGame = new NecklaceGame($('necklaceGame'), {
+  getProfile: () => cloudUi.currentProfile,
+  getState: () => progress.necklace,
+  saveState: (state) => {
+    progress.necklace = state;
+    persist();
+  },
+  play,
+  vibrate: (pattern) => vibrate(pattern, progress.vibration),
+  toast: (message) => showToast(message),
+  goGameHome: () => openGameHome('necklace'),
+});
 
 // Landing screen: always the home game-picker, except when an invite
 // link was opened in this load (goes straight to its game). A pending
@@ -1982,7 +2052,7 @@ function renderHomeResume(): void {
 let openBattlesCache: OpenBattle[] = [];
 let openBattlesRefreshing = false;
 
-function gameScoreGameOf(game: GameId): GameScoreGame {
+function gameScoreGameOf(game: Exclude<GameId, 'necklace'>): GameScoreGame {
   return game === 'tiles' ? 'triades' : game;
 }
 
@@ -2029,7 +2099,7 @@ function renderOpenBattles(): void {
     home.innerHTML = openBattlesHtml(battles);
   }
   const gameHome = document.getElementById('gameHomeOpenBattles');
-  if (gameHome) {
+  if (gameHome && currentGameHome !== 'necklace') {
     const battles = visibleOpenBattles(openBattlesCache, gameScoreGameOf(currentGameHome));
     gameHome.hidden = battles.length === 0;
     gameHome.innerHTML = openBattlesHtml(battles);

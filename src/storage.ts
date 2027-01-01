@@ -1,4 +1,9 @@
 import { DEFAULT_THEME, normalizeThemeId, type ThemeId } from './themes';
+import {
+  defaultNecklaceState,
+  normalizeNecklaceState,
+  type NecklaceState,
+} from './necklace/engine';
 
 export interface Progress {
   currentLevel: number;
@@ -12,6 +17,8 @@ export interface Progress {
   music: boolean;
   vibration: boolean;
   theme: ThemeId;
+  /** «Το Κολιέ της Νεράιδας» state; older progress defaults safely. */
+  necklace: NecklaceState;
 }
 
 const KEY = 'tile-trio-progress-v1';
@@ -26,6 +33,7 @@ export function defaultProgress(): Progress {
     music: true,
     vibration: true,
     theme: DEFAULT_THEME,
+    necklace: defaultNecklaceState(),
   };
 }
 
@@ -73,6 +81,7 @@ export function normalizeProgress(value: unknown): Progress {
     music: booleanOr(parsed.music, defaults.music),
     vibration: booleanOr(parsed.vibration, defaults.vibration),
     theme: normalizeThemeId(parsed.theme),
+    necklace: normalizeNecklaceState(parsed.necklace),
   };
 }
 

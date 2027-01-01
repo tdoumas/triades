@@ -41,18 +41,57 @@ export function pendingSyncCount(profileId: string): number {
   return syncQueue().list(profileId).length;
 }
 
+const PROGRESS_COLUMNS =
+  'profile_id,family_id,current_level,unlocked_level,best_scores,best_times_ms,theme,sound,vibration,necklace,updated_at';
+const PROGRESS_COLUMNS_LEGACY =
+  'profile_id,family_id,current_level,unlocked_level,best_scores,best_times_ms,theme,sound,vibration,updated_at';
+
+/** True when the backend has not run the necklace migration yet, so the
+ * client keeps syncing everything else instead of failing outright. */
+function isMissingNecklaceColumn(error: { code?: string; message?: string }): boolean {
+  return (
+    error.code === '42703' ||
+    error.code === 'PGRST204' ||
+    /necklace/.test(error.message ?? '')
+  );
+}
+
 export async function fetchCloudProgress(profile: Profile): Promise<Progress | null> {
   const supabase = getSupabase();
   if (!supabase) return null;
+  const first = await supabase
+    .from('progress')
+    .select(PROGRESS_COLUMNS)
+    .eq('profile_id', profile.id)
+    .maybeSingle();
+  if (!first.error) return cloudRowToProgress(first.data);
+  if (!isMissingNecklaceColumn(first.error)) throw first.error;
   const { data, error } = await supabase
     .from('progress')
-    .select(
-      'profile_id,family_id,current_level,unlocked_level,best_scores,best_times_ms,theme,sound,vibration,updated_at',
-    )
+    .select(PROGRESS_COLUMNS_LEGACY)
     .eq('profile_id', profile.id)
     .maybeSingle();
   if (error) throw error;
   return cloudRowToProgress(data);
+}
+
+async function upsertProgressRow(
+  profile: Profile,
+  progress: Progress,
+): Promise<void> {
+  const supabase = getSupabase();
+  if (!supabase) return;
+  const row = progressToCloudRow(profile.id, profile.familyId, progress);
+  const { error } = await supabase
+    .from('progress')
+    .upsert(row, { onConflict: 'profile_id' });
+  if (!error) return;
+  if (!isMissingNecklaceColumn(error)) throw error;
+  const { necklace: _necklace, ...legacyRow } = row;
+  const retry = await supabase
+    .from('progress')
+    .upsert(legacyRow, { onConflict: 'profile_id' });
+  if (retry.error) throw retry.error;
 }
 
 /**
@@ -69,12 +108,7 @@ export async function upsertCloudProgress(
   if (!supabase) return progress;
   const existing = await fetchCloudProgress(profile);
   const merged = mergeProgress(progress, existing, 'local');
-  const { error } = await supabase
-    .from('progress')
-    .upsert(progressToCloudRow(profile.id, profile.familyId, merged), {
-      onConflict: 'profile_id',
-    });
-  if (error) throw error;
+  await upsertProgressRow(profile, merged);
   return merged;
 }
 
@@ -213,14 +247,7 @@ export async function syncOnLogin(
         };
   if (cloud !== null) {
     // Persist the settings-corrected merge so cloud and device agree.
-    const supabase = getSupabase();
-    if (supabase) {
-      await supabase
-        .from('progress')
-        .upsert(progressToCloudRow(profile.id, profile.familyId, progress), {
-          onConflict: 'profile_id',
-        });
-    }
+    await upsertProgressRow(profile, progress);
   }
   const { remaining } = await flushSyncQueue(profile);
   return { progress, cloudExisted: cloud !== null, pending: remaining };

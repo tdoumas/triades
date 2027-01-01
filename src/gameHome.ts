@@ -5,8 +5,18 @@
  */
 
 import { speakGreek, stopSpeaking } from './speech';
+import { NECKLACE_SIZE, type NecklaceState } from './necklace/engine';
 
-export type GameId = 'tiles' | 'spot' | 'draw' | 'arrows' | 'quiz' | 'lingo' | 'blocks' | 'solitaire';
+export type GameId =
+  | 'tiles'
+  | 'spot'
+  | 'draw'
+  | 'arrows'
+  | 'quiz'
+  | 'lingo'
+  | 'blocks'
+  | 'solitaire'
+  | 'necklace';
 
 export interface HelpLine {
   icon: string;
@@ -135,6 +145,20 @@ export const GAMES: Record<GameId, GameInfo> = {
       { icon: '👑', text: 'Σε άδεια στήλη μπαίνει μόνο Ρήγας. Διπλό πάτημα στέλνει το φύλλο κατευθείαν στη βάση του!' },
       { icon: '💡', text: 'Πάτα την τράπουλα για νέο φύλλο. Στα παιδιά η παρτίδα λύνεται πάντα και έχεις βοήθεια και αναίρεση χωρίς όριο.' },
       { icon: '⚔️', text: 'Στη μάχη όλοι παίζουν την ίδια τράπουλα. Κερδίζει όποιος τελειώσει πρώτος — αλλιώς όποιος έχει τα περισσότερα φύλλα στις βάσεις!' },
+    ],
+  },
+  necklace: {
+    id: 'necklace',
+    art: '🧚💎🔮',
+    name: 'Το Κολιέ της Νεράιδας',
+    sub: 'Μπίλιες, μαθηματικά και λογική',
+    cardClass: 'home-card-necklace',
+    help: [
+      { icon: '🧚', text: 'Η νεράιδα σου δίνει αποστολές με εικόνες και φωνή. Πάτα τη σωστή απάντηση!' },
+      { icon: '🔮', text: 'Κάθε σωστή απάντηση ρίχνει μια γυάλινη μπίλια-έκπληξη στο κολιέ σου.' },
+      { icon: '💎', text: 'Στις 10 μπίλιες το κολιέ ολοκληρώνεται και κερδίζεις ένα σπάνιο πετράδι στη μέση!' },
+      { icon: '💡', text: 'Αν κάνεις λάθος, δεν χάνεις τίποτα: η νεράιδα βοηθάει με εικόνα και φωνή.' },
+      { icon: '🏠', text: 'Παίζεις μόνη σου, χωρίς χρόνο. Μπορείς να σταματήσεις όποτε θέλεις, το κολιέ σε περιμένει!' },
     ],
   },
 };
@@ -409,4 +433,26 @@ export function solitaireRecordRows(bests: SolitaireBests): RecordRow[] {
           : DASH,
     };
   });
+}
+
+/** «Το Κολιέ της Νεράιδας» records = the collection, never a score. */
+export function necklaceRecordRows(state: NecklaceState): RecordRow[] {
+  return [
+    {
+      label: '💎 Ολοκληρωμένα κολιέ',
+      value: state.completed.length > 0 ? String(state.completed.length) : DASH,
+    },
+    {
+      label: '🔮 Τρέχον κολιέ',
+      value: `${state.current.marbles.length} από ${NECKLACE_SIZE} μπίλιες`,
+    },
+    {
+      label: '🧚 Γύροι που έπαιξες',
+      value: state.roundsPlayed > 0 ? String(state.roundsPlayed) : DASH,
+    },
+    {
+      label: '⭐ Αποστολές που έλυσες',
+      value: state.totalMissions > 0 ? String(state.totalMissions) : DASH,
+    },
+  ];
 }

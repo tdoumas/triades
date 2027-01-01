@@ -43,3 +43,25 @@ describe('progress storage migration', () => {
     expect(normalizeProgress([]).unlockedLevel).toBe(1);
   });
 });
+
+describe('necklace state in progress', () => {
+  it('defaults safely for progress saved before the game existed', () => {
+    const progress = normalizeProgress({ currentLevel: 3, unlockedLevel: 5 });
+    expect(progress.necklace.current.marbles).toEqual([]);
+    expect(progress.necklace.completed).toEqual([]);
+    expect(progress.necklace.focus).toBe('mixed');
+  });
+
+  it('keeps a stored half-finished necklace', () => {
+    const progress = normalizeProgress({
+      necklace: {
+        current: { id: 'n1', marbles: ['purple', 'pink', 'turquoise'], startedAt: 5 },
+        completed: [],
+        focus: 'logic',
+        focusUpdatedAt: 10,
+      },
+    });
+    expect(progress.necklace.current.marbles).toHaveLength(3);
+    expect(progress.necklace.focus).toBe('logic');
+  });
+});
