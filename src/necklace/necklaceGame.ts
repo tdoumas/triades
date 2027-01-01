@@ -8,15 +8,22 @@ import {
   CATEGORY_LABELS,
   FOCUS_LABELS,
   MARBLES,
+  MAX_LEVEL,
   NECKLACE_CATEGORIES,
   NECKLACE_SIZE,
   categoryStruggle,
+  collectionFrameClass,
   dropMarble,
   gemById,
   generateRound,
+  medianDurationSeconds,
   nextGem,
+  nextMilestone,
   recordCategoryResult,
+  recordRoundSignatures,
+  stardustTotal,
   surpriseMarble,
+  unlockedMilestones,
   type CompletedNecklace,
   type MarbleId,
   type Mission,
@@ -237,8 +244,10 @@ function visualHtml(mission: Mission): string {
       return `<div class="nk-visual nk-odd" data-nk-odd-grid></div>`;
     case 'symmetry': {
       const left = visual.left.map(patternItemHtml).join('');
-      const right = visual.right.map(patternItemHtml).join('');
-      return `<div class="nk-visual nk-symmetry"><span class="nk-sym-side">${left}</span><span class="nk-sym-centre">💎</span><span class="nk-sym-side">${right}<span class="nk-slot-q">?</span></span></div>`;
+      const right = visual.right
+        .map((item) => (item ? patternItemHtml(item) : '<span class="nk-slot-q">?</span>'))
+        .join('');
+      return `<div class="nk-visual nk-symmetry"><span class="nk-sym-side">${left}</span><span class="nk-sym-centre">💎</span><span class="nk-sym-side">${right}</span></div>`;
     }
     case 'sequence':
       return `<div class="nk-visual nk-sequence">${visual.values
@@ -261,6 +270,80 @@ function visualHtml(mission: Mission): string {
       return `<div class="nk-visual nk-operation"><span class="nk-story-icon">${visual.icon}</span>${numberPicture(visual.a)}<span class="nk-op">${visual.op}</span>${numberPicture(visual.b, visual.op === '−')}</div>`;
     case 'equation':
       return `<div class="nk-visual nk-equation">${escapeHtml(visual.text)}</div>`;
+    case 'coins': {
+      const coins = visual.coins
+        .map((coin) => `<span class="nk-coin" data-value="${coin}">${coin}</span>`)
+        .join('');
+      return visual.paid !== null
+        ? `<div class="nk-visual nk-coins-wrap"><span class="nk-coin-label">τιμή</span>${coins}<span class="nk-op">→</span><span class="nk-coin paid">${visual.paid}</span><span class="nk-coin-label">δίνουμε</span></div>`
+        : `<div class="nk-visual nk-coins-wrap">${coins}<span class="nk-coin-label">λεπτά</span></div>`;
+    }
+    case 'number-line': {
+      const ticks = Array.from({ length: 11 }, (_, i) => {
+        const value = i * 10;
+        const cls =
+          value === Math.round(visual.start / 10) * 10 ? ' nk-tick-start' : '';
+        return `<span class="nk-tick${cls}"><i></i><em>${value}</em></span>`;
+      }).join('');
+      const startPct = visual.start;
+      const endPct = visual.start + visual.jump;
+      const left = Math.min(startPct, endPct);
+      const width = Math.abs(visual.jump);
+      return `<div class="nk-visual nk-numberline">
+        <div class="nk-line-track">
+          <span class="nk-line-jump" style="left:${left}%;width:${width}%"></span>
+          <span class="nk-line-dot start" style="left:${startPct}%">🧚</span>
+          <span class="nk-line-dot end" style="left:${endPct}%">?</span>
+        </div>
+        <div class="nk-line-ticks">${ticks}</div>
+      </div>`;
+    }
+    case 'place-value':
+      return `<div class="nk-visual nk-operation">${numberPicture(visual.n)}</div>`;
+    case 'sharing': {
+      const fairies = Array.from({ length: visual.groups }, () => '<span class="nk-share-fairy">🧚</span>').join('');
+      const dots = Array.from({ length: visual.total }, () => '<span class="nk-one"></span>').join('');
+      return `<div class="nk-visual nk-sharing"><div class="nk-share-dots">${dots}</div><div class="nk-share-fairies">${fairies}</div></div>`;
+    }
+    case 'growing': {
+      const groups = visual.groups
+        .map(
+          (count) =>
+            `<span class="nk-grow-group">${Array.from({ length: count }, () => '<span class="nk-one"></span>').join('')}<em>${count}</em></span>`,
+        )
+        .join('<span class="nk-op">→</span>');
+      return `<div class="nk-visual nk-growing">${groups}<span class="nk-op">→</span><span class="nk-grow-group missing">?</span></div>`;
+    }
+    case 'matrix': {
+      const cells = visual.cells
+        .map((item) =>
+          item
+            ? `<span class="nk-matrix-cell">${patternItemHtml(item)}</span>`
+            : '<span class="nk-matrix-cell missing">?</span>',
+        )
+        .join('');
+      return `<div class="nk-visual nk-matrix" style="--nk-matrix-size:${visual.size}">${cells}</div>`;
+    }
+    case 'order':
+      return `<div class="nk-visual nk-sequence">${visual.values
+        .map((value) => `<span class="nk-seq-chip">${value}</span>`)
+        .join('')}</div>`;
+    case 'balance': {
+      const tilt = visual.left === visual.right ? 0 : visual.left > visual.right ? -7 : 7;
+      return `<div class="nk-visual nk-balance">
+        <div class="nk-balance-beam" style="transform:rotate(${tilt}deg)">
+          <span class="nk-pan">${numberPicture(visual.left)}</span>
+          <span class="nk-balance-pivot">⚖️</span>
+          <span class="nk-pan">${numberPicture(visual.right)}</span>
+        </div>
+      </div>`;
+    }
+    case 'odd-numbers':
+      return `<div class="nk-visual nk-odd" data-nk-odd-grid></div>`;
+    case 'memory':
+      return `<div class="nk-visual nk-memory" data-nk-memory></div>`;
+    case 'two-step':
+      return `<div class="nk-visual nk-equation"><span class="nk-story-icon">${visual.icon}</span> ${escapeHtml(visual.text)}</div>`;
   }
 }
 
@@ -275,6 +358,11 @@ export class NecklaceGame {
   private lastDropIndex: number | null = null;
   private celebration: CompletedNecklace | null = null;
   private timers: number[] = [];
+  private missionStartedAt = 0;
+  private roundStardust = 0;
+  private roundCounted = false;
+  private memoryRevealed = false;
+  private lastFirstTry = false;
   private parentEntries: NecklaceFamilyEntry[] | null = null;
   private parentError = '';
   private parentBusy = false;
@@ -344,8 +432,13 @@ export class NecklaceGame {
   private startRound(): void {
     const state = this.deps.getState();
     this.missions = generateRound(state);
+    // Remember this round's signatures immediately, so exiting mid-round
+    // still counts as "seen" for anti-repetition.
+    this.deps.saveState(recordRoundSignatures(state, this.missions, Date.now()));
     this.missionIndex = 0;
     this.roundMarbles = [];
+    this.roundStardust = 0;
+    this.roundCounted = false;
     this.celebration = null;
     this.beginMission(true);
   }
@@ -355,9 +448,24 @@ export class NecklaceGame {
     this.wrongCount = 0;
     this.wrongOptions = new Set();
     this.lastDropIndex = null;
-    this.render();
+    this.missionStartedAt = Date.now();
     const mission = this.missions[this.missionIndex];
+    this.memoryRevealed = mission?.kind === 'memory';
+    this.render();
+    if (this.memoryRevealed) this.scheduleMemoryHide();
     if (speak && mission) speakGreek(mission.spoken, 0.95);
+  }
+
+  /** Memory mission: generous look, then hide. Replay is unlimited. */
+  private scheduleMemoryHide(): void {
+    this.later(() => {
+      if (!this.memoryRevealed) return;
+      this.memoryRevealed = false;
+      // Response time counts from the hide, not the looking time.
+      this.missionStartedAt = Date.now();
+      this.render();
+      speakGreek('Ποια μπίλια είδες; Πάτα την!', 0.95);
+    }, 3800);
   }
 
   private onClick(event: Event): void {
@@ -372,6 +480,11 @@ export class NecklaceGame {
           else if (this.phase === 'step') speakGreek(mission.step, 0.95);
           else speakGreek(mission.spoken, 0.95);
         }
+      } else if (action === 'memory-replay') {
+        this.deps.play('button');
+        this.memoryRevealed = true;
+        this.render();
+        this.scheduleMemoryHide();
       } else if (action === 'continue-round') {
         this.deps.play('button');
         this.startRound();
@@ -434,7 +547,22 @@ export class NecklaceGame {
     const mission = this.missions[this.missionIndex];
     if (!mission) return;
     const now = Date.now();
-    let state = recordCategoryResult(this.deps.getState(), mission.category, helped, now);
+    const durationMs = this.missionStartedAt > 0 ? now - this.missionStartedAt : undefined;
+    this.lastFirstTry = !helped;
+    if (!helped) this.roundStardust += 1;
+    let state = recordCategoryResult(
+      this.deps.getState(),
+      mission.category,
+      helped,
+      now,
+      durationMs,
+    );
+    // Count the round exactly when its 5th mission is solved, whatever
+    // the child taps next (Collection/Home used to skip the count).
+    if (this.missionIndex >= this.missions.length - 1 && !this.roundCounted) {
+      this.roundCounted = true;
+      state = { ...state, roundsPlayed: state.roundsPlayed + 1 };
+    }
     const marble = surpriseMarble();
     const drop = dropMarble(
       state,
@@ -457,7 +585,12 @@ export class NecklaceGame {
       const gem = gemById(drop.completedNecklace.gemId);
       speakGreek(`${praise} Το κολιέ ολοκληρώθηκε! Κέρδισες το σπάνιο πετράδι: ${gem.name}!`, 0.95);
     } else {
-      speakGreek(`${praise} Κέρδισες μια ${MARBLES[marble].name}!`, 0.95);
+      speakGreek(
+        helped
+          ? `${praise} Κέρδισες μια ${MARBLES[marble].name}!`
+          : `${praise} Κέρδισες μια ${MARBLES[marble].name} και αστερόσκονη!`,
+        0.95,
+      );
     }
     this.render();
     this.later(() => {
@@ -473,8 +606,6 @@ export class NecklaceGame {
   private advance(): void {
     this.missionIndex += 1;
     if (this.missionIndex >= this.missions.length) {
-      const state = this.deps.getState();
-      this.deps.saveState({ ...state, roundsPlayed: state.roundsPlayed + 1 });
       this.phase = 'roundEnd';
       this.render();
       speakGreek('Τέλος γύρου! Κοίτα πόσες μπίλιες μάζεψες!', 0.95);
@@ -566,7 +697,7 @@ export class NecklaceGame {
           : this.phase === 'step'
             ? `<div class="nk-help step">🧚 ${escapeHtml(mission.step)}</div>`
             : this.phase === 'dropping'
-              ? `<div class="nk-help praise">✨ Μπράβο! Η μπίλια μπαίνει στο κολιέ…</div>`
+              ? `<div class="nk-help praise">${this.lastFirstTry ? '✨ Μπράβο! Μπίλια και αστερόσκονη!' : '✨ Μπράβο! Η μπίλια μπαίνει στο κολιέ…'}</div>`
               : '';
       body = `
         <div class="nk-prompt-row">
@@ -575,6 +706,7 @@ export class NecklaceGame {
           <button type="button" class="nk-repeat" data-nk-action="repeat" aria-label="Άκου ξανά">🔊</button>
         </div>
         ${visualHtml(mission)}
+        ${mission.kind === 'memory' && !this.memoryRevealed && this.phase !== 'dropping' ? '<button type="button" class="nk-big-btn nk-memory-replay" data-nk-action="memory-replay">👀 Ξαναδές τις μπίλιες</button>' : ''}
         ${help}
         <div class="nk-answers" data-nk-answers></div>`;
     }
@@ -584,6 +716,9 @@ export class NecklaceGame {
             title: '🧚 Τέλος γύρου!',
             stats: [
               `Μάζεψες <strong>${this.roundMarbles.length} μπίλιες</strong> ${this.roundMarbles.map((id) => marbleHtml(id, 'nk-marble-inline')).join('')}`,
+              this.roundStardust > 0
+                ? `Κέρδισες <strong>✨ ${this.roundStardust} αστερόσκονη</strong> με την πρώτη!`
+                : `Η αστερόσκονή σου είναι ✨ ${stardustTotal(state)}.`, 
               `Το κολιέ έχει <strong>${state.current.marbles.length} από ${NECKLACE_SIZE}</strong> μπίλιες.`,
               state.current.marbles.length === 0 && state.completed.length > 0
                 ? 'Ένα ολοκαίνουργιο κολιέ σε περιμένει!'
@@ -600,7 +735,7 @@ export class NecklaceGame {
       <div class="nk-necklace-wrap">${necklace}
         <span class="nk-necklace-count">${this.celebration ? NECKLACE_SIZE : state.current.marbles.length}/${NECKLACE_SIZE}</span>
       </div>
-      <div class="nk-round-dots" aria-hidden="true">${dots}</div>
+      <div class="nk-round-dots" aria-hidden="true">${dots}<span class="nk-stardust-chip" title="Αστερόσκονη">✨ ${stardustTotal(state)}</span></div>
       ${body}
       ${endCard}
     </div>`;
@@ -624,11 +759,21 @@ export class NecklaceGame {
       oddGrid.innerHTML = mission.options
         .map(
           (option, index) =>
-            `<button type="button" class="nk-odd-btn${optionState(index)} data-nk-option="${index}" aria-label="Μπίλια ${index + 1}">${option.item ? patternItemHtml(option.item) : ''}</button>`,
+            `<button type="button" class="nk-odd-btn${option.item ? '' : ' nk-odd-num'}${optionState(index)} data-nk-option="${index}" aria-label="${option.item ? `Μπίλια ${index + 1}` : `Αριθμός ${option.label}`}">${option.item ? patternItemHtml(option.item) : escapeHtml(option.label)}</button>`,
         )
         .join('');
       if (answers) answers.remove();
       return;
+    }
+    const memoryBox = this.root.querySelector<HTMLElement>('[data-nk-memory]');
+    if (memoryBox && mission.visual.type === 'memory') {
+      memoryBox.innerHTML = this.memoryRevealed
+        ? mission.visual.items.map(patternItemHtml).join('')
+        : mission.visual.items.map(() => '<span class="nk-memory-hidden">?</span>').join('');
+      if (this.memoryRevealed && answers) {
+        answers.innerHTML = '<p class="nk-memory-wait">Κοίτα καλά… 👀</p>';
+        return;
+      }
     }
     if (compare && mission.visual.type === 'compare') {
       const { left, right } = mission.visual;
@@ -647,7 +792,7 @@ export class NecklaceGame {
       .map((option, index) =>
         option.item
           ? `<button type="button" class="nk-answer nk-answer-item${optionState(index)} data-nk-option="${index}" aria-label="Επιλογή ${index + 1}">${patternItemHtml(option.item)}</button>`
-          : `<button type="button" class="nk-answer ${marbleClasses[index % 3]}${optionState(index)} data-nk-option="${index}">${escapeHtml(option.label)}</button>`,
+          : `<button type="button" class="nk-answer ${marbleClasses[index % 3]}${option.label.length > 6 ? ' nk-answer-long' : ''}${optionState(index)} data-nk-option="${index}">${escapeHtml(option.label)}</button>`,
       )
       .join('');
   }
@@ -656,11 +801,15 @@ export class NecklaceGame {
     const state = this.deps.getState();
     const gem = nextGem(state.completed.length);
     const completed = [...state.completed].reverse();
+    const dust = stardustTotal(state);
+    const frame = collectionFrameClass(dust);
+    const unlocked = unlockedMilestones(dust);
+    const next = nextMilestone(dust);
     const cards = completed.length
       ? completed
           .map((entry) => {
             const entryGem = gemById(entry.gemId);
-            return `<figure class="nk-collection-card">
+            return `<figure class="nk-collection-card ${frame}">
               ${necklaceSvg(entry.marbles, entryGem, true)}
               <figcaption>💎 ${escapeHtml(entryGem.name)}</figcaption>
             </figure>`;
@@ -669,6 +818,9 @@ export class NecklaceGame {
       : '<p class="nk-empty">Ακόμα κανένα ολοκληρωμένο κολιέ. Το πρώτο σπάνιο πετράδι σε περιμένει!</p>';
     return `<div class="nk-stage nk-scroll">
       <h2 class="nk-title">💎 Η συλλογή μου</h2>
+      <p class="nk-stardust-total">✨ Αστερόσκονη: <strong>${dust}</strong></p>
+      ${unlocked.length ? `<p class="nk-milestones">Ξεκλείδωσες: ${unlocked.map((m) => escapeHtml(m.name)).join(' · ')}</p>` : ''}
+      ${next ? `<p class="nk-next-gem">Στα ✨ ${next.at} ξεκλειδώνεις: <strong>${escapeHtml(next.name)}</strong> (ακόμα ${next.at - dust})</p>` : '<p class="nk-next-gem">Ξεκλείδωσες όλα τα στολίδια! 👑</p>'}
       <div class="nk-necklace-wrap">${necklaceSvg(state.current.marbles, gem, false)}
         <span class="nk-necklace-count">${state.current.marbles.length}/${NECKLACE_SIZE}</span>
       </div>
@@ -709,13 +861,13 @@ export class NecklaceGame {
               : struggle === 'helped'
                 ? '<span class="nk-badge warn">χρειάζεται βοήθεια τελευταία</span>'
                 : '<span class="nk-badge ok">σταθερά</span>';
-          const levelDots = Array.from({ length: 5 }, (_, i) =>
+          const levelDots = Array.from({ length: MAX_LEVEL }, (_, i) =>
             `<span class="nk-level-dot${i < cat.level ? ' on' : ''}"></span>`,
           ).join('');
           return `<div class="nk-parent-row">
             <span class="nk-parent-cat">${CATEGORY_LABELS[category]}</span>
             <span class="nk-level-dots" title="Επίπεδο ${cat.level}">${levelDots}</span>
-            <span class="nk-parent-nums">✅ ${cat.firstTry} με την πρώτη · 💡 ${cat.assisted} με βοήθεια</span>
+            <span class="nk-parent-nums">✅ ${cat.firstTry} με την πρώτη · 💡 ${cat.assisted} με βοήθεια${medianDurationSeconds(cat) !== null ? ` · ⏱️ ~${medianDurationSeconds(cat)} δευτ.` : ''}</span>
             ${badge}
           </div>`;
         }).join('');
@@ -727,7 +879,7 @@ export class NecklaceGame {
           .join('');
         return `<section class="nk-parent-card">
           <h3>${escapeHtml(entry.profile.avatar)} ${escapeHtml(entry.profile.displayName)}</h3>
-          <p class="nk-parent-summary">💎 ${state.completed.length} ολοκληρωμένα κολιέ · τρέχον ${state.current.marbles.length}/${NECKLACE_SIZE} μπίλιες · ${state.roundsPlayed} γύροι</p>
+          <p class="nk-parent-summary">💎 ${state.completed.length} ολοκληρωμένα κολιέ · τρέχον ${state.current.marbles.length}/${NECKLACE_SIZE} μπίλιες · ${state.roundsPlayed} γύροι · ✨ ${stardustTotal(state)} αστερόσκονη</p>
           ${rows}
           <p class="nk-parent-focus-label">Έμφαση αποστολών:</p>
           <div class="nk-focus-row">${focusButtons}</div>
@@ -736,7 +888,7 @@ export class NecklaceGame {
       .join('');
     return `<div class="nk-stage nk-scroll">
       <h2 class="nk-title">👨‍👩‍👧 Πρόοδος</h2>
-      <p class="nk-parent-note">Μόνο για γονείς. Η έμφαση αλλάζει τις αποστολές που θα δει το παιδί στον επόμενο γύρο.</p>
+      <p class="nk-parent-note">Μόνο για γονείς. Η έμφαση αλλάζει τις αποστολές του επόμενου γύρου. Ο χρόνος ⏱️ είναι διάμεσος χρόνος απάντησης — το παιδί δεν βλέπει ποτέ χρονόμετρο.</p>
       ${cards}
       <div class="nk-celebrate-actions">
         <button type="button" class="nk-big-btn" data-nk-action="home">🏠 Αρχική</button>

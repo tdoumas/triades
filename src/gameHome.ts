@@ -5,7 +5,7 @@
  */
 
 import { speakGreek, stopSpeaking } from './speech';
-import { NECKLACE_SIZE, type NecklaceState } from './necklace/engine';
+import { NECKLACE_SIZE, stardustTotal, type NecklaceState } from './necklace/engine';
 
 export type GameId =
   | 'tiles'
@@ -155,7 +155,7 @@ export const GAMES: Record<GameId, GameInfo> = {
     cardClass: 'home-card-necklace',
     help: [
       { icon: '🧚', text: 'Η νεράιδα σου δίνει αποστολές με εικόνες και φωνή. Πάτα τη σωστή απάντηση!' },
-      { icon: '🔮', text: 'Κάθε σωστή απάντηση ρίχνει μια γυάλινη μπίλια-έκπληξη στο κολιέ σου.' },
+      { icon: '🔮', text: 'Κάθε σωστή απάντηση ρίχνει μια γυάλινη μπίλια-έκπληξη στο κολιέ σου. Με την πρώτη κερδίζεις και αστερόσκονη ✨ για στολίδια στη συλλογή!' },
       { icon: '💎', text: 'Στις 10 μπίλιες το κολιέ ολοκληρώνεται και κερδίζεις ένα σπάνιο πετράδι στη μέση!' },
       { icon: '💡', text: 'Αν κάνεις λάθος, δεν χάνεις τίποτα: η νεράιδα βοηθάει με εικόνα και φωνή.' },
       { icon: '🏠', text: 'Παίζεις μόνη σου, χωρίς χρόνο. Μπορείς να σταματήσεις όποτε θέλεις, το κολιέ σε περιμένει!' },
@@ -453,6 +453,10 @@ export function necklaceRecordRows(state: NecklaceState): RecordRow[] {
     {
       label: '⭐ Αποστολές που έλυσες',
       value: state.totalMissions > 0 ? String(state.totalMissions) : DASH,
+    },
+    {
+      label: '✨ Αστερόσκονη',
+      value: stardustTotal(state) > 0 ? String(stardustTotal(state)) : DASH,
     },
   ];
 }

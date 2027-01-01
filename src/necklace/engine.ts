@@ -36,7 +36,7 @@ export const FOCUS_LABELS: Record<NecklaceFocus, string> = {
 export const NECKLACE_SIZE = 10;
 export const ROUND_SIZE = 5;
 export const MIN_LEVEL = 1;
-export const MAX_LEVEL = 5;
+export const MAX_LEVEL = 7;
 
 // ---------------------------------------------------------------- marbles
 
@@ -130,6 +130,11 @@ export interface CategoryState {
   assisted: number;
   /** Recent outcomes, oldest first, capped at 8. `at` makes merges union-able. */
   recent: Array<{ at: number; helped: boolean }>;
+  /**
+   * Recent invisible response times (mission shown → correct tap), capped
+   * at 12. Parent screen only; never shown to the child, no countdown.
+   */
+  durations: Array<{ at: number; ms: number }>;
 }
 
 export interface CompletedNecklace {
@@ -148,10 +153,17 @@ export interface NecklaceState {
   categories: Record<NecklaceCategory, CategoryState>;
   roundsPlayed: number;
   totalMissions: number;
+  /**
+   * True once the pre-v2 rounds counter has been reconciled (see
+   * normalizeNecklaceState). After that, roundsPlayed is exact.
+   */
+  roundsReconciled: boolean;
+  /** Recent mission signatures for anti-repetition, capped at 30. */
+  recentSignatures: Array<{ sig: string; at: number }>;
 }
 
 function emptyCategory(): CategoryState {
-  return { level: MIN_LEVEL, firstTry: 0, assisted: 0, recent: [] };
+  return { level: MIN_LEVEL, firstTry: 0, assisted: 0, recent: [], durations: [] };
 }
 
 export function defaultNecklaceState(): NecklaceState {
@@ -169,6 +181,8 @@ export function defaultNecklaceState(): NecklaceState {
     },
     roundsPlayed: 0,
     totalMissions: 0,
+    roundsReconciled: true,
+    recentSignatures: [],
   };
 }
 
@@ -211,8 +225,32 @@ function normalizeCategory(value: unknown): CategoryState {
         .sort((a, b) => a.at - b.at)
         .slice(-8)
     : [];
-  return { level, firstTry: nonNegInt(r.firstTry), assisted: nonNegInt(r.assisted), recent };
+  const durations = Array.isArray(r.durations)
+    ? r.durations
+        .map((entry) => {
+          const e = asRecord(entry);
+          return typeof e.at === 'number' && Number.isFinite(e.at) &&
+            typeof e.ms === 'number' && Number.isFinite(e.ms) &&
+            e.ms >= MIN_DURATION_MS && e.ms <= MAX_DURATION_MS
+            ? { at: e.at, ms: Math.round(e.ms) }
+            : null;
+        })
+        .filter((entry): entry is { at: number; ms: number } => entry !== null)
+        .sort((a, b) => a.at - b.at)
+        .slice(-12)
+    : [];
+  return {
+    level,
+    firstTry: nonNegInt(r.firstTry),
+    assisted: nonNegInt(r.assisted),
+    recent,
+    durations,
+  };
 }
+
+/** Plausible response-time window; outside it the app was backgrounded. */
+export const MIN_DURATION_MS = 300;
+export const MAX_DURATION_MS = 180_000;
 
 const FOCUS_SET = new Set<NecklaceFocus>(['mixed', 'addsub', 'multiplication', 'logic']);
 
@@ -251,6 +289,30 @@ export function normalizeNecklaceState(value: unknown): NecklaceState {
     typeof currentRaw.id === 'string' && currentRaw.id
       ? currentRaw.id.slice(0, 64)
       : defaults.current.id;
+  const totalMissions = nonNegInt(r.totalMissions);
+  // Pre-v2 the rounds counter only incremented when the child pressed
+  // "continue" past the round-end/celebration card, so rounds finished
+  // by tapping Collection/Home (or exiting) were never counted — the
+  // stored counter lagged totalMissions/5. Reconcile once from the
+  // mission total; from v2 on the counter increments exactly when the
+  // 5th mission of a round is solved.
+  const roundsReconciled = r.roundsReconciled === true;
+  const roundsPlayed = roundsReconciled
+    ? nonNegInt(r.roundsPlayed)
+    : Math.max(nonNegInt(r.roundsPlayed), Math.floor(totalMissions / ROUND_SIZE));
+  const recentSignatures = Array.isArray(r.recentSignatures)
+    ? r.recentSignatures
+        .map((entry) => {
+          const e = asRecord(entry);
+          return typeof e.sig === 'string' && e.sig &&
+            typeof e.at === 'number' && Number.isFinite(e.at)
+            ? { sig: e.sig.slice(0, 120), at: e.at }
+            : null;
+        })
+        .filter((entry): entry is { sig: string; at: number } => entry !== null)
+        .sort((a, b) => a.at - b.at)
+        .slice(-30)
+    : [];
   return {
     version: 1,
     current: {
@@ -262,8 +324,10 @@ export function normalizeNecklaceState(value: unknown): NecklaceState {
     focus: FOCUS_SET.has(r.focus as NecklaceFocus) ? (r.focus as NecklaceFocus) : 'mixed',
     focusUpdatedAt: nonNegInt(r.focusUpdatedAt),
     categories,
-    roundsPlayed: nonNegInt(r.roundsPlayed),
-    totalMissions: nonNegInt(r.totalMissions),
+    roundsPlayed,
+    totalMissions,
+    roundsReconciled: true,
+    recentSignatures,
   };
 }
 
@@ -280,11 +344,20 @@ function mergeCategory(a: CategoryState, b: CategoryState): CategoryState {
     .map(([at, helped]) => ({ at, helped }))
     .sort((x, y) => x.at - y.at)
     .slice(-8);
+  const durationsByAt = new Map<number, number>();
+  for (const entry of [...a.durations, ...b.durations]) {
+    durationsByAt.set(entry.at, entry.ms);
+  }
+  const durations = [...durationsByAt.entries()]
+    .map(([at, ms]) => ({ at, ms }))
+    .sort((x, y) => x.at - y.at)
+    .slice(-12);
   return {
     level,
     firstTry: Math.max(a.firstTry, b.firstTry),
     assisted: Math.max(a.assisted, b.assisted),
     recent,
+    durations,
   };
 }
 
@@ -364,7 +437,20 @@ export function mergeNecklaceState(a: NecklaceState, b: NecklaceState): Necklace
     categories,
     roundsPlayed: Math.max(left.roundsPlayed, right.roundsPlayed),
     totalMissions: Math.max(left.totalMissions, right.totalMissions),
+    roundsReconciled: true,
+    recentSignatures: mergeSignatures(left.recentSignatures, right.recentSignatures),
   };
+}
+
+function mergeSignatures(
+  a: Array<{ sig: string; at: number }>,
+  b: Array<{ sig: string; at: number }>,
+): Array<{ sig: string; at: number }> {
+  const byKey = new Map<string, { sig: string; at: number }>();
+  for (const entry of [...a, ...b]) byKey.set(`${entry.at}|${entry.sig}`, entry);
+  return [...byKey.values()]
+    .sort((x, y) => x.at - y.at || x.sig.localeCompare(y.sig))
+    .slice(-30);
 }
 
 // --------------------------------------------------------------- adaptive
@@ -379,11 +465,20 @@ export function recordCategoryResult(
   category: NecklaceCategory,
   helped: boolean,
   at: number,
+  durationMs?: number,
 ): NecklaceState {
   const next = normalizeNecklaceState(state);
   const cat = { ...next.categories[category] };
   if (helped) cat.assisted += 1;
   else cat.firstTry += 1;
+  if (
+    typeof durationMs === 'number' &&
+    Number.isFinite(durationMs) &&
+    durationMs >= MIN_DURATION_MS &&
+    durationMs <= MAX_DURATION_MS
+  ) {
+    cat.durations = [...cat.durations, { at, ms: Math.round(durationMs) }].slice(-12);
+  }
   cat.recent = [...cat.recent, { at, helped }].slice(-8);
   const lastThree = cat.recent.slice(-3);
   if (lastThree.length === 3 && lastThree.every((entry) => !entry.helped)) {
@@ -406,6 +501,79 @@ export function categoryStruggle(cat: CategoryState): 'new' | 'steady' | 'helped
     return 'helped';
   }
   return 'steady';
+}
+
+// -------------------------------------------------------------- stardust
+
+/**
+ * Stardust ✨: one per first-try solve, on top of the marble. Helped
+ * solves earn the marble normally; stardust is never subtracted. The
+ * total is derived from the per-category first-try counters, so it is
+ * retroactive, merges with the same max rule as those counters and can
+ * never go down. (Parallel offline play on two devices in the same
+ * category may undercount, exactly like the counters themselves.)
+ */
+export function stardustTotal(state: NecklaceState): number {
+  return NECKLACE_CATEGORIES.reduce(
+    (sum, category) => sum + state.categories[category].firstTry,
+    0,
+  );
+}
+
+export interface StardustMilestone {
+  at: number;
+  name: string;
+  /** CSS class applied to collection cards once unlocked. */
+  frameClass: string;
+}
+
+/** Cosmetic collection decorations unlocked by stardust milestones. */
+export const STARDUST_MILESTONES: StardustMilestone[] = [
+  { at: 25, name: 'Ροζ κορνίζα', frameClass: 'nk-frame-pink' },
+  { at: 60, name: 'Τιρκουάζ λάμψη', frameClass: 'nk-frame-turquoise' },
+  { at: 120, name: 'Χρυσή κορνίζα', frameClass: 'nk-frame-gold' },
+  { at: 200, name: 'Μωβ ουράνιο τόξο', frameClass: 'nk-frame-rainbow' },
+  { at: 350, name: 'Κορώνα της νεράιδας', frameClass: 'nk-frame-crown' },
+];
+
+export function unlockedMilestones(total: number): StardustMilestone[] {
+  return STARDUST_MILESTONES.filter((milestone) => total >= milestone.at);
+}
+
+export function nextMilestone(total: number): StardustMilestone | null {
+  return STARDUST_MILESTONES.find((milestone) => total < milestone.at) ?? null;
+}
+
+/** Highest unlocked collection frame class, or '' when none yet. */
+export function collectionFrameClass(total: number): string {
+  const unlocked = unlockedMilestones(total);
+  return unlocked.length ? (unlocked[unlocked.length - 1] as StardustMilestone).frameClass : '';
+}
+
+/** Median invisible response time in seconds, or null with no data. */
+export function medianDurationSeconds(cat: CategoryState): number | null {
+  if (cat.durations.length === 0) return null;
+  const sorted = cat.durations.map((entry) => entry.ms).sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median =
+    sorted.length % 2 === 1
+      ? (sorted[mid] as number)
+      : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
+  return Math.round((median / 1000) * 10) / 10;
+}
+
+/** Remember a round's mission signatures so they are not repeated soon. */
+export function recordRoundSignatures(
+  state: NecklaceState,
+  missions: Mission[],
+  at: number,
+): NecklaceState {
+  const next = normalizeNecklaceState(state);
+  next.recentSignatures = mergeSignatures(
+    next.recentSignatures,
+    missions.map((mission, index) => ({ sig: mission.signature, at: at + index })),
+  );
+  return next;
 }
 
 // -------------------------------------------------------------- necklace
@@ -455,7 +623,23 @@ export type MissionKind =
   | 'sequence'
   | 'missing-number'
   | 'compare'
-  | 'story';
+  | 'story'
+  | 'missing-position'
+  | 'true-false'
+  | 'place-value'
+  | 'number-line'
+  | 'coins'
+  | 'two-step'
+  | 'pairs-100'
+  | 'doubles'
+  | 'sharing'
+  | 'multiples'
+  | 'growing-pattern'
+  | 'matrix'
+  | 'order-numbers'
+  | 'balance'
+  | 'odd-rule'
+  | 'memory';
 
 export type PatternShape = 'circle' | 'star' | 'heart' | 'diamond' | 'flower';
 export type PatternColor = 'purple' | 'pink' | 'turquoise' | 'gold';
@@ -471,12 +655,23 @@ export type MissionVisual =
   | { type: 'array'; rows: number; cols: number; bare: boolean }
   | { type: 'pattern'; items: PatternItem[] }
   | { type: 'odd'; items: PatternItem[] }
-  | { type: 'symmetry'; left: PatternItem[]; right: PatternItem[] }
+  | { type: 'symmetry'; left: PatternItem[]; right: Array<PatternItem | null> }
   | { type: 'sequence'; values: Array<number | null> }
   | { type: 'missing'; a: number; total: number }
   | { type: 'compare'; left: number; right: number }
   | { type: 'story'; icon: string; a: number; b: number; op: '+' | '−' }
-  | { type: 'equation'; text: string };
+  | { type: 'equation'; text: string }
+  | { type: 'coins'; coins: number[]; paid: number | null }
+  | { type: 'number-line'; start: number; jump: number }
+  | { type: 'place-value'; n: number }
+  | { type: 'sharing'; total: number; groups: number }
+  | { type: 'growing'; groups: number[] }
+  | { type: 'matrix'; size: number; cells: Array<PatternItem | null> }
+  | { type: 'order'; values: number[] }
+  | { type: 'balance'; left: number; right: number }
+  | { type: 'odd-numbers'; values: number[] }
+  | { type: 'memory'; items: PatternItem[] }
+  | { type: 'two-step'; icon: string; text: string };
 
 export interface MissionOption {
   label: string;
@@ -500,9 +695,18 @@ export interface Mission {
   hintSpoken: string;
   /** Second-wrong: the fairy shows the step, then she taps the answer. */
   step: string;
+  /** Anti-repetition signature: kind + key numbers/items. */
+  signature: string;
 }
 
 type Rng = () => number;
+
+/** Generator output before the anti-repetition signature is attached. */
+type MissionDraft = Omit<Mission, 'signature'>;
+
+function missionSignature(draft: MissionDraft): string {
+  return `${draft.kind}|${draft.prompt}|${JSON.stringify(draft.visual)}`.slice(0, 120);
+}
 
 function randInt(rng: Rng, min: number, max: number): number {
   return min + Math.floor(rng() * (max - min + 1));
@@ -556,7 +760,7 @@ function tensOnes(n: number): string {
   return ones === 0 ? String(n) : `${tens} και ${ones}`;
 }
 
-function additionMission(rng: Rng, level: number): Mission {
+function additionMission(rng: Rng, level: number): MissionDraft {
   let a = 0;
   let b = 0;
   for (let tries = 0; tries < 60; tries++) {
@@ -576,10 +780,15 @@ function additionMission(rng: Rng, level: number): Mission {
       a = randInt(rng, 21, 68);
       b = randInt(rng, 11, 38);
       if (a + b <= 100 && (a % 10) + (b % 10) < 10) break;
-    } else {
+    } else if (level === 5) {
       a = randInt(rng, 26, 78);
       b = randInt(rng, 14, 49);
       if (a + b <= 100 && (a % 10) + (b % 10) >= 10) break;
+    } else {
+      // Levels 6-7: same ≤100 world, tighter to 100, always crossing a ten.
+      a = randInt(rng, 38, 86);
+      b = randInt(rng, 15, 55);
+      if (a + b <= 100 && a + b >= 72 && (a % 10) + (b % 10) >= 10) break;
     }
   }
   if (a + b > 100) b = 100 - a;
@@ -611,7 +820,7 @@ function additionMission(rng: Rng, level: number): Mission {
   };
 }
 
-function subtractionMission(rng: Rng, level: number): Mission {
+function subtractionMission(rng: Rng, level: number): MissionDraft {
   let a = 0;
   let b = 0;
   for (let tries = 0; tries < 60; tries++) {
@@ -631,9 +840,13 @@ function subtractionMission(rng: Rng, level: number): Mission {
       a = randInt(rng, 42, 98);
       b = randInt(rng, 11, 47);
       if (b < a && a % 10 >= b % 10) break;
-    } else {
+    } else if (level === 5) {
       a = randInt(rng, 41, 99);
       b = randInt(rng, 14, 58);
+      if (b < a && a % 10 < b % 10) break;
+    } else {
+      a = randInt(rng, 52, 99);
+      b = randInt(rng, 18, 68);
       if (b < a && a % 10 < b % 10) break;
     }
   }
@@ -666,13 +879,29 @@ function subtractionMission(rng: Rng, level: number): Mission {
   };
 }
 
-function multiplicationMission(rng: Rng, level: number): Mission {
+function multiplicationMission(rng: Rng, level: number): MissionDraft {
+  // New tables arrive gradually and always visually first: 6 and 7 at
+  // level 6, 8 and 9 at level 7; known tables may be bare by then.
   const tables =
-    level <= 2 ? [2, 5, 10] : level === 3 ? [3, 4] : [2, 3, 4, 5, 10];
+    level <= 2
+      ? [2, 5, 10]
+      : level === 3
+        ? [3, 4]
+        : level <= 5
+          ? [2, 3, 4, 5, 10]
+          : level === 6
+            ? [6, 6, 7, 7, 3, 4, 5]
+            : [8, 8, 9, 9, 6, 7, 4, 5];
   const table = pick(rng, tables);
-  const factor = level === 1 ? randInt(rng, 2, 5) : level === 3 ? randInt(rng, 2, 6) : randInt(rng, 2, 10);
+  const isNewTable = (level === 6 && table >= 6) || (level === 7 && table >= 8);
+  const factor =
+    level === 1
+      ? randInt(rng, 2, 5)
+      : level === 3 || isNewTable
+        ? randInt(rng, 2, 6)
+        : randInt(rng, 2, 10);
   const answer = table * factor;
-  const bare = level >= 5 || (level === 4 && rng() < 0.5);
+  const bare = !isNewTable && (level >= 5 || (level === 4 && rng() < 0.5));
   if (level >= 5 && rng() < 0.35) {
     // Missing factor: ? × table = answer, options are small factors.
     const options = numericOptions(rng, factor, 2).map((option) => ({
@@ -739,16 +968,16 @@ function itemOptions(rng: Rng, correct: PatternItem, pool: PatternItem[]): {
   };
 }
 
-function patternMission(rng: Rng, level: number): Mission {
+function patternMission(rng: Rng, level: number): MissionDraft {
   const colors = shuffled(rng, PATTERN_COLORS);
   const shapes = shuffled(rng, PATTERN_SHAPES);
-  const unitLength = level <= 2 ? 2 : 3;
+  const unitLength = level <= 2 ? 2 : level >= 6 ? 4 : 3;
   const unit: PatternItem[] = Array.from({ length: unitLength }, (_, i) => ({
     color: colors[i % colors.length] as PatternColor,
     shape: shapes[i % shapes.length] as PatternShape,
     size: level >= 4 && i === unitLength - 1 ? 'big' : 'small',
   }));
-  const shown = level <= 2 ? 5 : 6;
+  const shown = level <= 2 ? 5 : level >= 6 ? 7 : 6;
   const items = Array.from({ length: shown }, (_, i) => unit[i % unitLength] as PatternItem);
   const correct = unit[shown % unitLength] as PatternItem;
   const pool: PatternItem[] = [];
@@ -773,10 +1002,10 @@ function patternMission(rng: Rng, level: number): Mission {
   };
 }
 
-function oddOneMission(rng: Rng, level: number): Mission {
+function oddOneMission(rng: Rng, level: number): MissionDraft {
   const color = pick(rng, PATTERN_COLORS);
   const shape = pick(rng, PATTERN_SHAPES);
-  const count = level <= 2 ? 6 : 8;
+  const count = level <= 2 ? 6 : level >= 6 ? 10 : 8;
   const oddIndex = randInt(rng, 0, count - 1);
   const odd: PatternItem =
     level <= 3
@@ -802,19 +1031,22 @@ function oddOneMission(rng: Rng, level: number): Mission {
   };
 }
 
-function symmetryMission(rng: Rng, level: number): Mission {
+function symmetryMission(rng: Rng, level: number): MissionDraft {
   const colors = shuffled(rng, PATTERN_COLORS);
   const shapes = shuffled(rng, PATTERN_SHAPES);
-  const half = level <= 2 ? 3 : 4;
+  const half = level <= 2 ? 3 : level >= 6 ? 5 : 4;
   const left: PatternItem[] = Array.from({ length: half }, (_, i) => ({
     color: colors[i % colors.length] as PatternColor,
     shape: shapes[i % shapes.length] as PatternShape,
     size: 'small',
   }));
-  // Right side mirrors the left; the last slot (nearest the clasp) is missing.
+  // Right side mirrors the left; one slot is missing (anywhere at 6-7).
   const rightFull = [...left].reverse();
-  const correct = rightFull[rightFull.length - 1] as PatternItem;
-  const right = rightFull.slice(0, -1);
+  const missingAt = level >= 6 ? randInt(rng, 0, half - 1) : half - 1;
+  const correct = rightFull[missingAt] as PatternItem;
+  const right: Array<PatternItem | null> = rightFull.map((item, i) =>
+    i === missingAt ? null : item,
+  );
   const pool: PatternItem[] = [];
   for (const color of PATTERN_COLORS) {
     for (const shape of PATTERN_SHAPES) pool.push({ color, shape, size: 'small' });
@@ -835,11 +1067,21 @@ function symmetryMission(rng: Rng, level: number): Mission {
   };
 }
 
-function sequenceMission(rng: Rng, level: number): Mission {
-  const step = level <= 2 ? pick(rng, [1, 2, 5, 10]) : pick(rng, [2, 3, 5, 10]);
-  const start = randInt(rng, 2, Math.max(3, 60 - step * 5));
-  const values: Array<number | null> = Array.from({ length: 5 }, (_, i) => start + step * i);
-  const missingAt = level <= 2 ? 4 : randInt(rng, 2, 4);
+function sequenceMission(rng: Rng, level: number): MissionDraft {
+  const down = level >= 6 && rng() < 0.45;
+  const step =
+    level <= 2
+      ? pick(rng, [1, 2, 5, 10])
+      : level >= 6
+        ? pick(rng, [3, 4, 6, 7, 9])
+        : pick(rng, [2, 3, 5, 10]);
+  const start = down
+    ? randInt(rng, step * 4 + 3, 96)
+    : randInt(rng, 2, Math.max(3, 60 - step * 5));
+  const values: Array<number | null> = Array.from({ length: 5 }, (_, i) =>
+    down ? start - step * i : start + step * i,
+  );
+  const missingAt = level <= 2 ? 4 : randInt(rng, 1, 4);
   const answer = values[missingAt] as number;
   values[missingAt] = null;
   const options = numericOptions(rng, answer, step);
@@ -848,26 +1090,23 @@ function sequenceMission(rng: Rng, level: number): Mission {
     kind: 'sequence',
     level,
     prompt: 'Ποιος αριθμός λείπει;',
-    spoken: 'Οι αριθμοί ανεβαίνουν με τον ίδιο ρυθμό. Ποιος λείπει;',
+    spoken: down
+      ? 'Οι αριθμοί κατεβαίνουν με τον ίδιο ρυθμό. Ποιος λείπει;'
+      : 'Οι αριθμοί ανεβαίνουν με τον ίδιο ρυθμό. Ποιος λείπει;',
     visual: { type: 'sequence', values },
     options,
     correctIndex: correctIndexOf(options, answer),
-    hint: `Κάθε φορά προσθέτουμε ${step}. Μέτρα από τον προηγούμενο αριθμό!`,
-    hintSpoken: `Κάθε φορά προσθέτουμε ${step}. Ξεκίνα από τον προηγούμενο αριθμό και πρόσθεσε ${step}.`,
+    hint: down
+      ? `Κάθε φορά βγάζουμε ${step}. Μέτρα από τον προηγούμενο αριθμό!`
+      : `Κάθε φορά προσθέτουμε ${step}. Μέτρα από τον προηγούμενο αριθμό!`,
+    hintSpoken: down
+      ? `Κάθε φορά βγάζουμε ${step}. Ξεκίνα από τον προηγούμενο αριθμό και βγάλε ${step}.`
+      : `Κάθε φορά προσθέτουμε ${step}. Ξεκίνα από τον προηγούμενο αριθμό και πρόσθεσε ${step}.`,
     step: `Ο αριθμός που λείπει είναι το ${answer}. Πάτα το!`,
   };
 }
 
-function logicMission(rng: Rng, level: number): Mission {
-  const kinds = ['pattern', 'odd', 'symmetry', 'sequence'] as const;
-  const kind = pick(rng, kinds);
-  if (kind === 'pattern') return patternMission(rng, level);
-  if (kind === 'odd') return oddOneMission(rng, level);
-  if (kind === 'symmetry') return symmetryMission(rng, level);
-  return sequenceMission(rng, level);
-}
-
-function missingNumberMission(rng: Rng, level: number): Mission {
+function missingNumberMission(rng: Rng, level: number): MissionDraft {
   const total = level <= 1 ? pick(rng, [10, 20]) : level <= 3 ? pick(rng, [20, 50, 100]) : 100;
   const a = randInt(rng, Math.floor(total * 0.25), Math.floor(total * 0.85));
   const answer = total - a;
@@ -887,7 +1126,7 @@ function missingNumberMission(rng: Rng, level: number): Mission {
   };
 }
 
-function compareMission(rng: Rng, level: number): Mission {
+function compareMission(rng: Rng, level: number): MissionDraft {
   const max = level <= 2 ? 50 : 99;
   let left = randInt(rng, 12, max);
   let right = randInt(rng, 12, max);
@@ -926,7 +1165,7 @@ const STORIES: Array<{ icon: string; add: string; sub: string }> = [
   { icon: '🐚', add: 'κοχύλια στην άμμο', sub: 'κοχύλια στην άμμο' },
 ];
 
-function storyMission(rng: Rng, level: number): Mission {
+function storyMission(rng: Rng, level: number): MissionDraft {
   const story = pick(rng, STORIES);
   const isAdd = rng() < 0.5;
   const max = level <= 2 ? 30 : 80;
@@ -956,13 +1195,687 @@ function storyMission(rng: Rng, level: number): Mission {
   };
 }
 
-function mixedMission(rng: Rng, state: NecklaceState): Mission {
-  const kind = pick(rng, ['missing', 'compare', 'story'] as const);
-  if (kind === 'missing') {
-    return missingNumberMission(rng, state.categories.addition.level);
+// ------------------------------------------------------- v2 mission kinds
+
+function textOptions(
+  rng: Rng,
+  correctLabel: string,
+  wrongLabels: string[],
+): { options: MissionOption[]; correctIndex: number } {
+  const labels = shuffled(rng, [correctLabel, ...wrongLabels]);
+  return {
+    options: labels.map((label) => ({ label, value: null, item: null })),
+    correctIndex: labels.indexOf(correctLabel),
+  };
+}
+
+/** Missing number in any position: ?+24=71, 58+?=100, 71−?=47, ?−24=47. */
+function missingPositionMission(rng: Rng, level: number, op: '+' | '−'): MissionDraft {
+  const form = randInt(rng, 0, 1); // 0: unknown first, 1: unknown second
+  const hi = level >= 6 ? 98 : level >= 4 ? 90 : 60;
+  let text = '';
+  let answer = 0;
+  let hint = '';
+  let step = '';
+  if (op === '+') {
+    const total = randInt(rng, Math.floor(hi * 0.55), hi);
+    const known = randInt(rng, 12, total - 11);
+    answer = total - known;
+    text = form === 0 ? `? + ${known} = ${total}` : `${known} + ? = ${total}`;
+    hint = `Μέτρα από το ${known} μέχρι το ${total}. Πόσα βήματα έκανες;`;
+    step = `${known} + ${answer} = ${total}. Πάτα το ${answer}!`;
+  } else if (form === 0) {
+    const result = randInt(rng, 14, Math.floor(hi * 0.7));
+    const taken = randInt(rng, 11, hi - result);
+    answer = result + taken;
+    text = `? − ${taken} = ${result}`;
+    hint = `Πριν βγάλουμε ${taken}, είχαμε περισσότερες. Πρόσθεσε ${result} και ${taken}!`;
+    step = `${result} + ${taken} = ${answer}, άρα ${answer} − ${taken} = ${result}. Πάτα το ${answer}!`;
+  } else {
+    const start = randInt(rng, Math.floor(hi * 0.6), hi);
+    const result = randInt(rng, 11, start - 12);
+    answer = start - result;
+    text = `${start} − ? = ${result}`;
+    hint = `Μέτρα από το ${result} μέχρι το ${start}. Πόσες βγάλαμε;`;
+    step = `${start} − ${answer} = ${result}. Πάτα το ${answer}!`;
   }
-  if (kind === 'compare') return compareMission(rng, state.categories.logic.level);
-  return storyMission(rng, state.categories.addition.level);
+  const options = numericOptions(rng, answer, 10);
+  return {
+    category: op === '+' ? 'addition' : 'subtraction',
+    kind: 'missing-position',
+    level,
+    prompt: text.replace('?', ';'),
+    spoken: `Ποιος αριθμός λείπει; ${text.replace('?', 'πόσο').replace('−', 'μείον').replace('=', 'κάνει')};`,
+    visual: { type: 'equation', text },
+    options,
+    correctIndex: correctIndexOf(options, answer),
+    hint,
+    hintSpoken: hint,
+    step,
+  };
+}
+
+/** Is the equation right or wrong? */
+function trueFalseMission(rng: Rng, level: number, op: '+' | '−'): MissionDraft {
+  const hi = level >= 6 ? 95 : level >= 4 ? 85 : 60;
+  let a = randInt(rng, 18, hi);
+  let b = randInt(rng, 11, 45);
+  if (op === '+' && a + b > 100) b = 100 - a;
+  if (op === '−' && b >= a) b = Math.max(11, a - randInt(rng, 12, 40));
+  const truth = op === '+' ? a + b : a - b;
+  const isTrue = rng() < 0.5;
+  const shown = isTrue ? truth : truth + pick(rng, [1, -1, 2, -2, 10, -10].filter((d) => truth + d >= 0 && truth + d <= 100));
+  const text = `${a} ${op} ${b} = ${shown}`;
+  const options: MissionOption[] = [
+    { label: '✅ Σωστό', value: 1, item: null },
+    { label: '❌ Λάθος', value: 0, item: null },
+  ];
+  return {
+    category: op === '+' ? 'addition' : 'subtraction',
+    kind: 'true-false',
+    level,
+    prompt: `${text} ;`,
+    spoken: `Είναι σωστό; ${a} ${op === '+' ? 'και' : 'μείον'} ${b} κάνει ${shown};`,
+    visual: { type: 'equation', text },
+    options,
+    correctIndex: isTrue ? 0 : 1,
+    hint: `Κάνε πρώτα την πράξη μόνη σου: ${a} ${op} ${b} = ; Μετά σύγκρινε με το ${shown}.`,
+    hintSpoken: `Κάνε πρώτα την πράξη: ${a} ${op === '+' ? 'και' : 'μείον'} ${b}. Μετά σύγκρινε με το ${shown}.`,
+    step: `${a} ${op} ${b} = ${truth}, άρα είναι ${isTrue ? 'σωστό' : 'λάθος'}. Πάτα το ${isTrue ? '✅ Σωστό' : '❌ Λάθος'}!`,
+  };
+}
+
+/** Tens and ones, both directions. */
+function placeValueMission(rng: Rng, level: number): MissionDraft {
+  const n = randInt(rng, 23, 99);
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  const form = pick(rng, ['tens', 'ones', 'reverse'] as const);
+  if (form === 'reverse') {
+    const options = numericOptions(rng, n, 9);
+    return {
+      category: 'addition',
+      kind: 'place-value',
+      level,
+      prompt: `${tens} δεκάδες και ${ones} μονάδες = ;`,
+      spoken: `Έχουμε ${tens} δεκάδες και ${ones} μονάδες. Ποιος αριθμός είναι;`,
+      visual: { type: 'place-value', n },
+      options,
+      correctIndex: correctIndexOf(options, n),
+      hint: `${tens} δεκάδες κάνουν ${tens * 10}. Πρόσθεσε και τις ${ones} μονάδες!`,
+      hintSpoken: `${tens} δεκάδες κάνουν ${tens * 10}. Πρόσθεσε τις ${ones} μονάδες.`,
+      step: `${tens * 10} + ${ones} = ${n}. Πάτα το ${n}!`,
+    };
+  }
+  const answer = form === 'tens' ? tens : ones;
+  const options = numericOptions(rng, answer, 2);
+  return {
+    category: 'addition',
+    kind: 'place-value',
+    level,
+    prompt: form === 'tens' ? `Πόσες δεκάδες έχει το ${n};` : `Πόσες μονάδες έχει το ${n};`,
+    spoken:
+      form === 'tens'
+        ? `Κοίτα τις δέσμες. Πόσες δεκάδες έχει το ${n};`
+        : `Κοίτα τις μονάδες μπίλιες. Πόσες μονάδες έχει το ${n};`,
+    visual: { type: 'place-value', n },
+    options,
+    correctIndex: correctIndexOf(options, answer),
+    hint:
+      form === 'tens'
+        ? 'Μέτρα τις δέσμες των δέκα, μία μία.'
+        : 'Μέτρα τις μονάδες μπίλιες που περισσεύουν.',
+    hintSpoken:
+      form === 'tens' ? 'Μέτρα τις δέσμες των δέκα.' : 'Μέτρα τις μονάδες που περισσεύουν.',
+    step: `Το ${n} έχει ${tens} δεκάδες και ${ones} μονάδες. Πάτα το ${answer}!`,
+  };
+}
+
+/** Jump along the 0–100 number line. */
+function numberLineMission(rng: Rng, level: number, forward: boolean): MissionDraft {
+  const jump = level >= 5 ? pick(rng, [7, 8, 9, 12, 15, 18, 20, 25]) : pick(rng, [5, 10, 10, 15, 20]);
+  const start = forward ? randInt(rng, 8, 100 - jump) : randInt(rng, jump + 5, 98);
+  const answer = forward ? start + jump : start - jump;
+  const options = numericOptions(rng, answer, 10);
+  return {
+    category: forward ? 'addition' : 'subtraction',
+    kind: 'number-line',
+    level,
+    prompt: forward ? `${start} + ${jump} = ;` : `${start} − ${jump} = ;`,
+    spoken: forward
+      ? `Είμαστε στο ${start}. Πηδάμε ${jump} μπροστά. Πού φτάνουμε;`
+      : `Είμαστε στο ${start}. Πηδάμε ${jump} πίσω. Πού φτάνουμε;`,
+    visual: { type: 'number-line', start, jump: forward ? jump : -jump },
+    options,
+    correctIndex: correctIndexOf(options, answer),
+    hint: forward
+      ? `Πήδα πρώτα στις δεκάδες: από το ${start} μέτρα ${jump} βήματα μπροστά.`
+      : `Πήδα πρώτα στις δεκάδες: από το ${start} μέτρα ${jump} βήματα πίσω.`,
+    hintSpoken: `Μέτρα ${jump} βήματα ${forward ? 'μπροστά' : 'πίσω'} από το ${start} στην αριθμογραμμή.`,
+    step: `${start} ${forward ? '+' : '−'} ${jump} = ${answer}. Πάτα το ${answer}!`,
+  };
+}
+
+const COIN_VALUES = [1, 2, 5, 10, 20, 50];
+
+/** Coins: add them up, or work out the change. */
+function coinsMission(rng: Rng, level: number, change: boolean): MissionDraft {
+  if (change) {
+    const paid = pick(rng, [50, 100, 100]);
+    const price = randInt(rng, 13, paid - 7);
+    const answer = paid - price;
+    const options = numericOptions(rng, answer, 10);
+    return {
+      category: 'subtraction',
+      kind: 'coins',
+      level,
+      prompt: `Ρέστα από ${paid} λεπτά;`,
+      spoken: `Ένα πετράδι κοστίζει ${price} λεπτά. Δίνουμε ${paid} λεπτά. Πόσα ρέστα παίρνουμε;`,
+      visual: { type: 'coins', coins: [price], paid },
+      options,
+      correctIndex: correctIndexOf(options, answer),
+      hint: `Μέτρα από το ${price} μέχρι το ${paid}. Πόσα λεπτά είναι η διαφορά;`,
+      hintSpoken: `Μέτρα από το ${price} μέχρι το ${paid}.`,
+      step: `${paid} − ${price} = ${answer} λεπτά ρέστα. Πάτα το ${answer}!`,
+    };
+  }
+  const count = level >= 6 ? randInt(rng, 4, 5) : randInt(rng, 3, 4);
+  let coins: number[] = [];
+  let answer = 0;
+  for (let tries = 0; tries < 40; tries++) {
+    coins = Array.from({ length: count }, () => pick(rng, COIN_VALUES));
+    answer = coins.reduce((sum, coin) => sum + coin, 0);
+    if (answer >= 17 && answer <= 100) break;
+  }
+  if (answer > 100) {
+    coins = [50, 20, 10, 5];
+    answer = 85;
+  }
+  const options = numericOptions(rng, answer, 10);
+  const biggest = Math.max(...coins);
+  return {
+    category: 'addition',
+    kind: 'coins',
+    level,
+    prompt: 'Πόσα λεπτά είναι όλα;',
+    spoken: 'Μέτρα τα κέρματα. Πόσα λεπτά είναι όλα μαζί;',
+    visual: { type: 'coins', coins, paid: null },
+    options,
+    correctIndex: correctIndexOf(options, answer),
+    hint: `Ξεκίνα από το μεγαλύτερο κέρμα, το ${biggest}, και πρόσθετε τα άλλα ένα ένα.`,
+    hintSpoken: `Ξεκίνα από το ${biggest} και πρόσθετε τα κέρματα ένα ένα.`,
+    step: `Όλα μαζί κάνουν ${answer} λεπτά. Πάτα το ${answer}!`,
+  };
+}
+
+/** Two-step picture story. */
+function twoStepMission(rng: Rng, level: number): MissionDraft {
+  const story = pick(rng, STORIES);
+  const addFirst = rng() < 0.5;
+  const a = randInt(rng, 18, 55);
+  const b = randInt(rng, 7, 28);
+  const c = randInt(rng, 5, 24);
+  const mid = addFirst ? a + b : a - b;
+  const answer = addFirst ? mid - c : mid + c;
+  if (mid < 5 || mid > 100 || answer < 2 || answer > 100) {
+    return twoStepMission(rng, level);
+  }
+  const text = addFirst ? `${a} + ${b} − ${c} = ?` : `${a} − ${b} + ${c} = ?`;
+  const options = numericOptions(rng, answer, 10);
+  return {
+    category: addFirst ? 'addition' : 'subtraction',
+    kind: 'two-step',
+    level,
+    prompt: text.replace('?', ';'),
+    spoken: addFirst
+      ? `Υπάρχουν ${a} ${story.add}. Έρχονται άλλες ${b}, και μετά φεύγουν ${c}. Πόσες έμειναν;`
+      : `Υπάρχουν ${a} ${story.sub}. Φεύγουν ${b}, και μετά έρχονται άλλες ${c}. Πόσες έγιναν;`,
+    visual: { type: 'two-step', icon: story.icon, text },
+    options,
+    correctIndex: correctIndexOf(options, answer),
+    hint: addFirst
+      ? `Πρώτα ${a} + ${b}. Μετά βγάλε ${c}.`
+      : `Πρώτα ${a} − ${b}. Μετά πρόσθεσε ${c}.`,
+    hintSpoken: addFirst
+      ? `Κάνε πρώτα την πρόσθεση, μετά την αφαίρεση.`
+      : `Κάνε πρώτα την αφαίρεση, μετά την πρόσθεση.`,
+    step: addFirst
+      ? `${a} + ${b} = ${mid}, και ${mid} − ${c} = ${answer}. Πάτα το ${answer}!`
+      : `${a} − ${b} = ${mid}, και ${mid} + ${c} = ${answer}. Πάτα το ${answer}!`,
+  };
+}
+
+/** Which pair makes 100? */
+function pairs100Mission(rng: Rng, level: number): MissionDraft {
+  const a = randInt(rng, 17, 83);
+  const correct = `${a} + ${100 - a}`;
+  const wrongs: string[] = [];
+  while (wrongs.length < 2) {
+    const x = randInt(rng, 15, 85);
+    const y = 100 - x + pick(rng, [2, -2, 5, -5, 10, -10]);
+    if (y < 5 || y > 95) continue;
+    const label = `${x} + ${y}`;
+    if (label !== correct && !wrongs.includes(label)) wrongs.push(label);
+  }
+  const { options, correctIndex } = textOptions(rng, correct, wrongs);
+  return {
+    category: 'addition',
+    kind: 'pairs-100',
+    level,
+    prompt: 'Ποιο ζευγάρι κάνει 100;',
+    spoken: 'Ποιο ζευγάρι αριθμών κάνει ακριβώς εκατό;',
+    visual: { type: 'equation', text: '? + ? = 100' },
+    options,
+    correctIndex,
+    hint: 'Οι μονάδες πρέπει να κάνουν 10 και οι δεκάδες 9 δεκάδες!',
+    hintSpoken: 'Κοίτα τις μονάδες: πρέπει να κάνουν δέκα.',
+    step: `${correct} = 100. Πάτα το!`,
+  };
+}
+
+/** Doubles and near-doubles. */
+function doublesMission(rng: Rng, level: number): MissionDraft {
+  const a = level >= 5 ? randInt(rng, 14, 47) : randInt(rng, 6, 25);
+  const near = rng() < 0.5;
+  const b = near ? a + 1 : a;
+  const answer = a + b;
+  const options = numericOptions(rng, answer, 2);
+  return {
+    category: 'addition',
+    kind: 'doubles',
+    level,
+    prompt: `${a} + ${b} = ;`,
+    spoken: near
+      ? `Πόσο κάνουν ${a} και ${b}; Είναι σχεδόν διπλάσιο!`
+      : `Πόσο είναι το διπλάσιο του ${a};`,
+    visual: { type: 'operation', a, b, op: '+' },
+    options,
+    correctIndex: correctIndexOf(options, answer),
+    hint: near
+      ? `Πρώτα το διπλάσιο: ${a} + ${a} = ${2 * a}. Μετά ένα ακόμα!`
+      : `Δύο ίδιες ομάδες των ${a}. Μέτρα ανά ${a}, δύο φορές.`,
+    hintSpoken: near
+      ? `Κάνε πρώτα ${a} και ${a}, μετά πρόσθεσε ένα.`
+      : `Δύο ομάδες των ${a} μπιλιών.`,
+    step: `${a} + ${b} = ${answer}. Πάτα το ${answer}!`,
+  };
+}
+
+/** Sharing equally — division introduction without the symbol. */
+function sharingMission(rng: Rng, level: number): MissionDraft {
+  const groups = level >= 6 ? randInt(rng, 3, 7) : randInt(rng, 2, 5);
+  const each = randInt(rng, 2, 9);
+  const total = groups * each;
+  const options = numericOptions(rng, each, 2);
+  return {
+    category: 'multiplication',
+    kind: 'sharing',
+    level,
+    prompt: `${total} μπίλιες σε ${groups} νεράιδες;`,
+    spoken: `Μοιράζουμε ${total} μπίλιες ίσα σε ${groups} νεράιδες. Πόσες παίρνει η καθεμία;`,
+    visual: { type: 'sharing', total, groups },
+    options,
+    correctIndex: correctIndexOf(options, each),
+    hint: `Μέτρα ανά ${groups}: ${groups}, ${groups * 2}, ${groups * 3}… μέχρι το ${total}. Πόσες φορές μέτρησες;`,
+    hintSpoken: `Μέτρα ανά ${groups} μέχρι το ${total}.`,
+    step: `${groups} νεράιδες με ${each} μπίλιες κάνουν ${total}. Πάτα το ${each}!`,
+  };
+}
+
+/** Multiples sequence for the table being learned. */
+function multiplesMission(rng: Rng, level: number): MissionDraft {
+  const table =
+    level >= 7 ? pick(rng, [6, 7, 8, 9]) : level === 6 ? pick(rng, [6, 7, 4, 5]) : pick(rng, [3, 4, 5, 10]);
+  const startAt = randInt(rng, 1, 5);
+  const values: Array<number | null> = Array.from({ length: 5 }, (_, i) => table * (startAt + i));
+  const missingAt = randInt(rng, 1, 4);
+  const answer = values[missingAt] as number;
+  values[missingAt] = null;
+  const options = numericOptions(rng, answer, table);
+  return {
+    category: 'multiplication',
+    kind: 'multiples',
+    level,
+    prompt: `Πολλαπλάσια του ${table};`,
+    spoken: `Μετράμε ανά ${table}. Ποιος αριθμός λείπει;`,
+    visual: { type: 'sequence', values },
+    options,
+    correctIndex: correctIndexOf(options, answer),
+    hint: `Κάθε φορά προσθέτουμε ${table}.`,
+    hintSpoken: `Μέτρα ανά ${table} από τον προηγούμενο αριθμό.`,
+    step: `Ο αριθμός που λείπει είναι το ${answer}. Πάτα το!`,
+  };
+}
+
+/** Growing (or shrinking) marble groups. */
+function growingPatternMission(rng: Rng, level: number): MissionDraft {
+  const down = level >= 6 && rng() < 0.35;
+  const step = pick(rng, [1, 2, 3]);
+  const start = down ? randInt(rng, step * 3 + 2, 14) : randInt(rng, 1, 6);
+  const groups = Array.from({ length: 3 }, (_, i) => (down ? start - step * i : start + step * i));
+  const answer = down ? start - step * 3 : start + step * 3;
+  const options = numericOptions(rng, answer, step);
+  return {
+    category: 'logic',
+    kind: 'growing-pattern',
+    level,
+    prompt: 'Πόσες μπίλιες έχει η επόμενη ομάδα;',
+    spoken: down
+      ? 'Οι ομάδες μικραίνουν με τον ίδιο ρυθμό. Πόσες μπίλιες έχει η επόμενη;'
+      : 'Οι ομάδες μεγαλώνουν με τον ίδιο ρυθμό. Πόσες μπίλιες έχει η επόμενη;',
+    visual: { type: 'growing', groups },
+    options,
+    correctIndex: correctIndexOf(options, answer),
+    hint: down
+      ? `Κάθε ομάδα έχει ${step} λιγότερες. Μέτρα τις ομάδες!`
+      : `Κάθε ομάδα έχει ${step} περισσότερες. Μέτρα τις ομάδες!`,
+    hintSpoken: `Μέτρα πόσες μπίλιες έχει κάθε ομάδα και δες πώς αλλάζει.`,
+    step: `Η επόμενη ομάδα έχει ${answer} μπίλιες. Πάτα το ${answer}!`,
+  };
+}
+
+/** Matrix: shape by row, colour by column; last cell missing. */
+function matrixMission(rng: Rng, level: number): MissionDraft {
+  const size = level >= 6 ? 3 : 2;
+  const colors = shuffled(rng, PATTERN_COLORS);
+  const shapes = shuffled(rng, PATTERN_SHAPES);
+  const cells: Array<PatternItem | null> = [];
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      cells.push({
+        color: colors[col % colors.length] as PatternColor,
+        shape: shapes[row % shapes.length] as PatternShape,
+        size: 'small',
+      });
+    }
+  }
+  const correct = cells[cells.length - 1] as PatternItem;
+  cells[cells.length - 1] = null;
+  const pool: PatternItem[] = [];
+  for (const color of PATTERN_COLORS) {
+    for (const shape of PATTERN_SHAPES) pool.push({ color, shape, size: 'small' });
+  }
+  const { options, correctIndex } = itemOptions(rng, correct, pool);
+  return {
+    category: 'logic',
+    kind: 'matrix',
+    level,
+    prompt: 'Ποια μπίλια λείπει από τον πίνακα;',
+    spoken: 'Κοίτα τον πίνακα: κάθε σειρά έχει το δικό της σχήμα και κάθε στήλη το δικό της χρώμα. Ποια λείπει;',
+    visual: { type: 'matrix', size, cells },
+    options,
+    correctIndex,
+    hint: 'Κοίτα τη σειρά για το σχήμα και τη στήλη για το χρώμα!',
+    hintSpoken: 'Το σχήμα το λέει η σειρά, το χρώμα η στήλη.',
+    step: 'Η σωστή μπίλια λάμπει από κάτω. Πάτα την!',
+  };
+}
+
+/** Put three numbers in order. */
+function orderNumbersMission(rng: Rng, level: number): MissionDraft {
+  const values = new Set<number>();
+  while (values.size < 3) values.add(randInt(rng, 12, 99));
+  const list = [...values];
+  const ascending = level < 6 || rng() < 0.6;
+  const sorted = [...list].sort((x, y) => (ascending ? x - y : y - x));
+  const sep = ascending ? ' < ' : ' > ';
+  const correct = sorted.join(sep);
+  const wrongs: string[] = [];
+  const perms = [
+    [list[0], list[2], list[1]],
+    [list[1], list[0], list[2]],
+    [list[2], list[1], list[0]],
+    [...sorted].reverse(),
+  ] as number[][];
+  for (const perm of shuffled(rng, perms)) {
+    const label = perm.join(sep);
+    if (label !== correct && !wrongs.includes(label)) wrongs.push(label);
+    if (wrongs.length === 2) break;
+  }
+  const { options, correctIndex } = textOptions(rng, correct, wrongs);
+  return {
+    category: 'logic',
+    kind: 'order-numbers',
+    level,
+    prompt: ascending ? 'Από τον μικρότερο στον μεγαλύτερο;' : 'Από τον μεγαλύτερο στον μικρότερο;',
+    spoken: ascending
+      ? 'Ποια σειρά πάει από τον μικρότερο αριθμό στον μεγαλύτερο;'
+      : 'Ποια σειρά πάει από τον μεγαλύτερο αριθμό στον μικρότερο;',
+    visual: { type: 'order', values: list },
+    options,
+    correctIndex,
+    hint: 'Κοίτα πρώτα τις δεκάδες κάθε αριθμού.',
+    hintSpoken: 'Σύγκρινε τις δεκάδες πρώτα.',
+    step: `Η σωστή σειρά είναι ${correct}. Πάτα την!`,
+  };
+}
+
+/** Balance scale: which side is heavier, or are they equal? */
+function balanceMission(rng: Rng, level: number): MissionDraft {
+  const equal = rng() < 0.25;
+  let left = randInt(rng, 15, 90);
+  let right = equal ? left : randInt(rng, 15, 90);
+  if (!equal && left === right) right += 4;
+  if (!equal && level >= 6 && rng() < 0.6) {
+    const tens = randInt(rng, 3, 8) * 10;
+    left = tens + randInt(rng, 1, 8);
+    right = tens + randInt(rng, 1, 8);
+    if (left === right) right += 1;
+  }
+  const correctLabel = left === right ? 'Ίσα' : left > right ? 'Αριστερά' : 'Δεξιά';
+  const { options, correctIndex } = textOptions(
+    rng,
+    correctLabel,
+    ['Αριστερά', 'Ίσα', 'Δεξιά'].filter((label) => label !== correctLabel),
+  );
+  return {
+    category: 'logic',
+    kind: 'balance',
+    level,
+    prompt: 'Ποια πλευρά είναι πιο βαριά;',
+    spoken: `Αριστερά έχουμε ${left} μπίλιες, δεξιά ${right}. Ποια πλευρά είναι πιο βαριά;`,
+    visual: { type: 'balance', left, right },
+    options,
+    correctIndex,
+    hint: 'Σύγκρινε τους δύο αριθμούς: πρώτα τις δεκάδες!',
+    hintSpoken: `Σύγκρινε το ${left} με το ${right}.`,
+    step:
+      left === right
+        ? `Και οι δύο πλευρές έχουν ${left}. Είναι ίσα! Πάτα το Ίσα!`
+        : `Το ${Math.max(left, right)} είναι μεγαλύτερο. Πάτα το ${correctLabel}!`,
+  };
+}
+
+/** Odd one out by a number rule (even/odd, over/under 50). */
+function oddRuleMission(rng: Rng, level: number): MissionDraft {
+  const rule = pick(rng, ['even', 'odd', 'over50', 'under50'] as const);
+  const fits = (n: number): boolean =>
+    rule === 'even' ? n % 2 === 0 : rule === 'odd' ? n % 2 === 1 : rule === 'over50' ? n > 50 : n < 50;
+  const values = new Set<number>();
+  while (values.size < 5) {
+    const n = randInt(rng, 11, 98);
+    if (fits(n)) values.add(n);
+  }
+  let odd = randInt(rng, 11, 98);
+  while (fits(odd) || values.has(odd)) odd = randInt(rng, 11, 98);
+  const list = shuffled(rng, [...values, odd]);
+  const correctIndex = list.indexOf(odd);
+  const ruleText =
+    rule === 'even'
+      ? 'Όλοι είναι ζυγοί, εκτός από έναν!'
+      : rule === 'odd'
+        ? 'Όλοι είναι μονοί, εκτός από έναν!'
+        : rule === 'over50'
+          ? 'Όλοι είναι πάνω από 50, εκτός από έναν!'
+          : 'Όλοι είναι κάτω από 50, εκτός από έναν!';
+  return {
+    category: 'logic',
+    kind: 'odd-rule',
+    level,
+    prompt: 'Ποιος αριθμός δεν ταιριάζει;',
+    spoken: `${ruleText} Πάτα αυτόν που δεν ταιριάζει!`,
+    visual: { type: 'odd-numbers', values: list },
+    options: list.map((value) => ({ label: String(value), value, item: null })),
+    correctIndex,
+    hint: ruleText,
+    hintSpoken: ruleText,
+    step: `Το ${odd} δεν ταιριάζει. Πάτα το!`,
+  };
+}
+
+/** Brief memory: marbles shown, then hidden; tap one you saw. Replayable. */
+function memoryMission(rng: Rng, level: number): MissionDraft {
+  const count = level >= 7 ? 4 : 3;
+  const pool: PatternItem[] = [];
+  for (const color of PATTERN_COLORS) {
+    for (const shape of PATTERN_SHAPES) pool.push({ color, shape, size: 'small' });
+  }
+  const items = shuffled(rng, pool).slice(0, count);
+  const correct = pick(rng, items);
+  const key = (item: PatternItem) => `${item.color}-${item.shape}`;
+  const unseen = pool.filter((item) => !items.some((seen) => key(seen) === key(item)));
+  const { options, correctIndex } = itemOptions(rng, correct, unseen);
+  return {
+    category: 'logic',
+    kind: 'memory',
+    level,
+    prompt: 'Θυμήσου τις μπίλιες!',
+    spoken: 'Κοίτα καλά τις μπίλιες. Μετά θα κρυφτούν και θα πατήσεις μία που είδες!',
+    visual: { type: 'memory', items },
+    options,
+    correctIndex,
+    hint: 'Πάτα το κουμπί για να τις ξαναδείς!',
+    hintSpoken: 'Μπορείς να τις ξαναδείς όσες φορές θέλεις.',
+    step: 'Η μπίλια που είδες λάμπει. Πάτα την!',
+  };
+}
+
+function pickWeighted<T>(rng: Rng, entries: Array<[T, number]>): T {
+  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+  let roll = rng() * total;
+  for (const [value, weight] of entries) {
+    roll -= weight;
+    if (roll < 0) return value;
+  }
+  return (entries[entries.length - 1] as [T, number])[0];
+}
+
+type AddKind =
+  | 'plain' | 'doubles' | 'missing-number' | 'place-value' | 'true-false'
+  | 'number-line' | 'pairs-100' | 'missing-position' | 'coins' | 'two-step';
+
+function additionSlotMission(rng: Rng, level: number): MissionDraft {
+  const pool: Array<[AddKind, number]> =
+    level === 1
+      ? [['plain', 3], ['doubles', 1]]
+      : level === 2
+        ? [['plain', 3], ['doubles', 1], ['missing-number', 1]]
+        : level === 3
+          ? [['plain', 3], ['place-value', 1], ['missing-number', 1], ['doubles', 1]]
+          : level === 4
+            ? [['plain', 3], ['true-false', 1], ['number-line', 1], ['place-value', 1], ['pairs-100', 1]]
+            : level === 5
+              ? [['plain', 2], ['missing-position', 2], ['coins', 1], ['two-step', 1], ['true-false', 1], ['number-line', 1], ['pairs-100', 1]]
+              : [['plain', 2], ['missing-position', 2], ['coins', 2], ['two-step', 2], ['place-value', 1], ['true-false', 1], ['number-line', 1], ['pairs-100', 1], ['doubles', 1]];
+  switch (pickWeighted(rng, pool)) {
+    case 'doubles': return doublesMission(rng, level);
+    case 'missing-number': return missingNumberMission(rng, level);
+    case 'place-value': return placeValueMission(rng, level);
+    case 'true-false': return trueFalseMission(rng, level, '+');
+    case 'number-line': return numberLineMission(rng, level, true);
+    case 'pairs-100': return pairs100Mission(rng, level);
+    case 'missing-position': return missingPositionMission(rng, level, '+');
+    case 'coins': return coinsMission(rng, level, false);
+    case 'two-step': return twoStepMission(rng, level);
+    default: return additionMission(rng, level);
+  }
+}
+
+function subtractionSlotMission(rng: Rng, level: number): MissionDraft {
+  const pool: Array<[AddKind, number]> =
+    level === 1
+      ? [['plain', 3], ['number-line', 1]]
+      : level === 2
+        ? [['plain', 3], ['number-line', 1]]
+        : level === 3
+          ? [['plain', 3], ['true-false', 1], ['number-line', 1]]
+          : level === 4
+            ? [['plain', 3], ['missing-position', 1], ['coins', 1], ['number-line', 1]]
+            : level === 5
+              ? [['plain', 2], ['missing-position', 2], ['coins', 1], ['two-step', 1], ['true-false', 1]]
+              : [['plain', 2], ['missing-position', 2], ['coins', 2], ['two-step', 2], ['true-false', 1], ['number-line', 1]];
+  switch (pickWeighted(rng, pool)) {
+    case 'missing-position': return missingPositionMission(rng, level, '−');
+    case 'coins': return coinsMission(rng, level, true);
+    case 'two-step': return twoStepMission(rng, level);
+    case 'true-false': return trueFalseMission(rng, level, '−');
+    case 'number-line': return numberLineMission(rng, level, false);
+    default: return subtractionMission(rng, level);
+  }
+}
+
+function multiplicationSlotMission(rng: Rng, level: number): MissionDraft {
+  const pool: Array<['plain' | 'sharing' | 'multiples', number]> =
+    level <= 2
+      ? [['plain', 1]]
+      : level === 3
+        ? [['plain', 3], ['sharing', 1]]
+        : [['plain', 3], ['sharing', 1], ['multiples', 1]];
+  switch (pickWeighted(rng, pool)) {
+    case 'sharing': return sharingMission(rng, level);
+    case 'multiples': return multiplesMission(rng, level);
+    default: return multiplicationMission(rng, level);
+  }
+}
+
+type LogicKind =
+  | 'pattern' | 'odd' | 'symmetry' | 'sequence' | 'growing' | 'matrix'
+  | 'order' | 'balance' | 'odd-rule' | 'memory' | 'compare';
+
+function logicSlotMission(rng: Rng, level: number): MissionDraft {
+  const pool: Array<[LogicKind, number]> =
+    level === 1
+      ? [['pattern', 2], ['odd', 2]]
+      : level === 2
+        ? [['pattern', 2], ['odd', 1], ['symmetry', 1], ['sequence', 1]]
+        : level === 3
+          ? [['pattern', 1], ['odd', 1], ['symmetry', 1], ['sequence', 1]]
+          : level === 4
+            ? [['pattern', 1], ['odd', 1], ['symmetry', 1], ['sequence', 1], ['growing', 1], ['order', 1], ['balance', 1]]
+            : [['pattern', 1], ['odd', 1], ['symmetry', 1], ['sequence', 1], ['growing', 1], ['matrix', 1], ['order', 1], ['balance', 1], ['odd-rule', 1], ['memory', 1]];
+  switch (pickWeighted(rng, pool)) {
+    case 'pattern': return patternMission(rng, level);
+    case 'odd': return oddOneMission(rng, level);
+    case 'symmetry': return symmetryMission(rng, level);
+    case 'sequence': return sequenceMission(rng, level);
+    case 'growing': return growingPatternMission(rng, level);
+    case 'matrix': return matrixMission(rng, level);
+    case 'order': return orderNumbersMission(rng, level);
+    case 'balance': return balanceMission(rng, level);
+    case 'odd-rule': return oddRuleMission(rng, level);
+    case 'memory': return memoryMission(rng, level);
+    default: return compareMission(rng, level);
+  }
+}
+
+function mixedMission(rng: Rng, state: NecklaceState): MissionDraft {
+  const addLevel = state.categories.addition.level;
+  const logicLevel = state.categories.logic.level;
+  const level = Math.max(addLevel, logicLevel);
+  const pool: Array<[string, number]> =
+    level <= 3
+      ? [['missing', 1], ['compare', 1], ['story', 1]]
+      : [['missing', 1], ['compare', 1], ['story', 1], ['place-value', 1], ['coins', 1], ['order', 1], ['balance', 1], ['pairs-100', 1]];
+  switch (pickWeighted(rng, pool)) {
+    case 'compare': return compareMission(rng, logicLevel);
+    case 'story': return storyMission(rng, addLevel);
+    case 'place-value': return placeValueMission(rng, addLevel);
+    case 'coins': return coinsMission(rng, addLevel, rng() < 0.5);
+    case 'order': return orderNumbersMission(rng, logicLevel);
+    case 'balance': return balanceMission(rng, logicLevel);
+    case 'pairs-100': return pairs100Mission(rng, addLevel);
+    default: return missingNumberMission(rng, addLevel);
+  }
 }
 
 /**
@@ -982,28 +1895,72 @@ export function roundPlan(focus: NecklaceFocus, rng: Rng = Math.random): Mission
   return shuffled(rng, plans[focus]);
 }
 
-export function generateMission(
+function generateMissionDraft(
   slot: MissionSlot,
   state: NecklaceState,
-  rng: Rng = Math.random,
-): Mission {
+  rng: Rng,
+): MissionDraft {
   switch (slot) {
     case 'addition':
-      return additionMission(rng, state.categories.addition.level);
+      return additionSlotMission(rng, state.categories.addition.level);
     case 'subtraction':
-      return subtractionMission(rng, state.categories.subtraction.level);
+      return subtractionSlotMission(rng, state.categories.subtraction.level);
     case 'multiplication':
-      return multiplicationMission(rng, state.categories.multiplication.level);
+      return multiplicationSlotMission(rng, state.categories.multiplication.level);
     case 'logic':
-      return logicMission(rng, state.categories.logic.level);
+      return logicSlotMission(rng, state.categories.logic.level);
     case 'mixed':
       return mixedMission(rng, state);
   }
 }
 
+export function generateMission(
+  slot: MissionSlot,
+  state: NecklaceState,
+  rng: Rng = Math.random,
+): Mission {
+  const draft = generateMissionDraft(slot, state, rng);
+  return { ...draft, signature: missionSignature(draft) };
+}
+
+function signatureNumbers(sig: string): number[] {
+  const prompt = sig.split('|')[1] ?? '';
+  return (prompt.match(/\d+/g) ?? []).map(Number);
+}
+
+/**
+ * One round of 5 with anti-repetition: no signature from the recent
+ * history or earlier in the round, no same kind twice in a row, and no
+ * mission sharing two key numbers with another in the round.
+ */
 export function generateRound(
   state: NecklaceState,
   rng: Rng = Math.random,
 ): Mission[] {
-  return roundPlan(state.focus, rng).map((slot) => generateMission(slot, state, rng));
+  const recentSigs = new Set(state.recentSignatures.map((entry) => entry.sig));
+  const lastKind = state.recentSignatures.length
+    ? (state.recentSignatures[state.recentSignatures.length - 1] as { sig: string }).sig.split('|')[0]
+    : null;
+  const missions: Mission[] = [];
+  for (const slot of roundPlan(state.focus, rng)) {
+    let candidate = generateMission(slot, state, rng);
+    for (let tries = 0; tries < 16; tries++) {
+      const prev = missions[missions.length - 1];
+      const sameKindAsPrev =
+        (prev !== undefined && prev.kind === candidate.kind) ||
+        (missions.length === 0 && lastKind === candidate.kind);
+      const repeated =
+        recentSigs.has(candidate.signature) ||
+        missions.some((mission) => mission.signature === candidate.signature);
+      const candidateNumbers = signatureNumbers(candidate.signature);
+      const sharedNumbers = missions.some((mission) => {
+        const other = signatureNumbers(mission.signature);
+        return candidateNumbers.filter((n) => other.includes(n)).length >= 2;
+      });
+      if (!sameKindAsPrev && !repeated && !sharedNumbers) break;
+      candidate = generateMission(slot, state, rng);
+    }
+    missions.push(candidate);
+  }
+  return missions;
 }
