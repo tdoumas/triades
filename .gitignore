@@ -17,3 +17,7 @@ assets-src/
 public/icons/*.png
 public/solitaire/*.webp
 public/necklace/*.webp
+
+# Playwright E2E artifacts
+test-results/
+playwright-report/
