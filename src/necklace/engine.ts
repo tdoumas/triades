@@ -132,6 +132,8 @@ export interface Chapter {
   character: string;
   story: string;
   request: string;
+  /** Story/request variants for season 2, 3, … (cycled). */
+  seasonStories: Array<{ story: string; request: string }>;
 }
 
 /** Four story chapters, five necklaces each. Existing necklaces count
@@ -142,27 +144,59 @@ export const CHAPTERS: Chapter[] = [
     character: 'Η πεταλούδα Λίλα',
     story: 'Στον κήπο οι γυάλινες μπίλιες λάμπουν ανάμεσα στα λουλούδια.',
     request: 'Η Λίλα χρειάζεται κολιέ για τη γιορτή των λουλουδιών!',
+    seasonStories: [
+      { story: 'Στον κήπο οι ηλιαχτίδες ξυπνούν τα λουλούδια ένα ένα.', request: 'Η Λίλα ετοιμάζει χορό πεταλούδων και θέλει κολιέ που να λάμπει στον ήλιο!' },
+      { story: 'Στον κήπο τα δροσοσταλίδια κρατούν μικρά ουράνια τόξα.', request: 'Η Λίλα θέλει κολιέ για τη γιορτή της δροσιάς!' },
+    ],
   },
   {
     id: 'lake', name: 'Η Λίμνη των Αστεριών', icon: '🌙', bg: 'bg-lake',
     character: 'Ο βάτραχος Τυρκουάζ',
     story: 'Στη λίμνη τα νούφαρα ανοίγουν όταν πέφτει η αστερόσκονη.',
     request: 'Ο Τυρκουάζ θέλει κολιέ που να λάμπει στο νερό!',
+    seasonStories: [
+      { story: 'Στη λίμνη τα αστέρια καθρεφτίζονται στο νερό.', request: 'Ο Τυρκουάζ ετοιμάζει συναυλία βατράχων και θέλει λαμπερό κολιέ!' },
+      { story: 'Στη λίμνη οι πυγολαμπίδες ανάβουν τα φαναράκια τους.', request: 'Ο Τυρκουάζ θέλει κολιέ για τη νύχτα των πυγολαμπίδων!' },
+    ],
   },
   {
     id: 'workshop', name: 'Το Εργαστήριο Κοσμημάτων', icon: '💎', bg: 'bg-workshop',
     character: 'Η κουκουβάγια Σοφία',
     story: 'Στο εργαστήριο τα πετράδια περιμένουν σε γυάλινα βάζα.',
     request: 'Η Σοφία φτιάχνει κοσμήματα για όλα τα ζωάκια του δάσους!',
+    seasonStories: [
+      { story: 'Στο εργαστήριο τα εργαλεία της Σοφίας κουδουνίζουν χαρούμενα.', request: 'Η Σοφία φτιάχνει δώρα για τα γενέθλια του δάσους!' },
+      { story: 'Στο εργαστήριο τα πετράδια τραγουδούν όταν τα αγγίζει το φως.', request: 'Η Σοφία θέλει κολιέ για την έκθεση κοσμημάτων!' },
+    ],
   },
   {
     id: 'castle', name: 'Το Κρυστάλλινο Κάστρο', icon: '🏰', bg: 'bg-castle',
     character: 'Η πριγκίπισσα Αυγή',
     story: 'Στο κάστρο οι πύργοι αλλάζουν χρώμα κάθε βράδυ.',
     request: 'Η Αυγή ετοιμάζει τον χορό των πετραδιών!',
+    seasonStories: [
+      { story: 'Στο κάστρο οι σημαίες κυματίζουν με χρώματα πετραδιών.', request: 'Η Αυγή ετοιμάζει γιορτή στον κήπο του κάστρου!' },
+      { story: 'Στο κάστρο το φεγγάρι κοιτάει από τα κρυστάλλινα παράθυρα.', request: 'Η Αυγή θέλει κολιέ για τον χορό του φεγγαριού!' },
+    ],
   },
 ];
 export const NECKLACES_PER_CHAPTER = 5;
+/** Necklaces in one full pass through all chapters (one «εποχή»). */
+export const NECKLACES_PER_SEASON = CHAPTERS.length * NECKLACES_PER_CHAPTER;
+
+/** Story/request lines for a chapter in a given season (1-based). */
+export function chapterStory(
+  chapter: Chapter,
+  season: number,
+): { story: string; request: string } {
+  if (season <= 1 || chapter.seasonStories.length === 0) {
+    return { story: chapter.story, request: chapter.request };
+  }
+  return chapter.seasonStories[(season - 2) % chapter.seasonStories.length] as {
+    story: string;
+    request: string;
+  };
+}
 
 export interface CosmeticOption {
   id: string;
@@ -241,29 +275,44 @@ export function defaultWorld(): NecklaceWorld {
 export interface ChapterProgress {
   chapter: Chapter;
   index: number;
-  /** Necklaces completed inside this chapter (0..5). */
+  /** Necklaces completed inside this chapter (0..4). */
   inChapter: number;
-  /** Chapters fully unlocked (retroactive from completed necklaces). */
+  /** Chapters unlocked in the current season (retroactive). */
   unlocked: number;
   /** Necklaces still needed to finish the current chapter. */
   toNext: number;
+  /** Current «εποχή» (1-based); chapters cycle every 20 necklaces. */
+  season: number;
+  /** Fully completed seasons before the current one. */
+  completedSeasons: number;
+  /** Story/request lines resolved for the current season. */
+  story: string;
+  request: string;
 }
 
+/**
+ * Chapters never dead-end: after the castle (20 necklaces) a new season
+ * («εποχή») starts back at the garden with fresh story lines, so progress
+ * is never reset and there is always a next chapter.
+ */
 export function chapterProgress(completedCount: number): ChapterProgress {
-  const index = Math.min(
-    CHAPTERS.length - 1,
-    Math.floor(Math.max(0, completedCount) / NECKLACES_PER_CHAPTER),
-  );
-  const inChapter = Math.min(
-    NECKLACES_PER_CHAPTER,
-    Math.max(0, completedCount) - index * NECKLACES_PER_CHAPTER,
-  );
+  const count = Math.max(0, Math.floor(completedCount));
+  const season = Math.floor(count / NECKLACES_PER_SEASON) + 1;
+  const inSeason = count % NECKLACES_PER_SEASON;
+  const index = Math.floor(inSeason / NECKLACES_PER_CHAPTER);
+  const inChapter = inSeason % NECKLACES_PER_CHAPTER;
+  const chapter = CHAPTERS[index] as Chapter;
+  const { story, request } = chapterStory(chapter, season);
   return {
-    chapter: CHAPTERS[index] as Chapter,
+    chapter,
     index,
     inChapter,
     unlocked: index + 1,
     toNext: NECKLACES_PER_CHAPTER - inChapter,
+    season,
+    completedSeasons: season - 1,
+    story,
+    request,
   };
 }
 
@@ -1033,7 +1082,7 @@ export type MissionVisual =
   | { type: 'equation'; text: string }
   | { type: 'coins'; coins: number[]; paid: number | null }
   | { type: 'number-line'; start: number; jump: number }
-  | { type: 'place-value'; n: number }
+  | { type: 'place-value'; n: number; hideValue?: boolean }
   | { type: 'sharing'; total: number; groups: number }
   | { type: 'growing'; groups: number[] }
   | { type: 'matrix'; size: number; cells: Array<PatternItem | null> }
@@ -1371,7 +1420,7 @@ function multiplicationMission(rng: Rng, level: number): MissionDraft {
       visual: { type: 'equation', text: `? × ${table} = ${answer}` },
       options,
       correctIndex: correctIndexOf(options, factor),
-      hint: `Μέτρα ανά ${table}: ${table}, ${table * 2}, ${table * 3}… μέχρι το ${answer}.`,
+      hint: `Μέτρα ανά ${table} μέχρι το ${answer}. Πόσες φορές μέτρησες;`,
       hintSpoken: `Μέτρα ανά ${table} μέχρι να φτάσεις στο ${answer}. Πόσες φορές μέτρησες;`,
       step: `${factor} × ${table} = ${answer}. Πάτα το ${factor}!`,
     };
@@ -1388,7 +1437,7 @@ function multiplicationMission(rng: Rng, level: number): MissionDraft {
     visual: { type: 'array', rows: factor, cols: table, bare },
     options,
     correctIndex: correctIndexOf(options, answer),
-    hint: `Μέτρα ανά ${table}: ${Array.from({ length: Math.min(factor, 4) }, (_, i) => table * (i + 1)).join(', ')}…`,
+    hint: `Μέτρα ανά ${table}: ${Array.from({ length: Math.min(factor - 1, 4) }, (_, i) => table * (i + 1)).join(', ')}…`,
     hintSpoken: `Μέτρα τις ομάδες ανά ${table}, μία μία.`,
     step: `${factor} ομάδες των ${table} κάνουν ${answer}. Πάτα το ${answer}!`,
   };
@@ -1687,6 +1736,10 @@ function missingPositionMission(rng: Rng, level: number, op: '+' | '−'): Missi
   let answer = 0;
   let hint = '';
   let step = '';
+  let inversePrompt = '';
+  let inverseSpoken = '';
+  let inverseVisual: MissionVisual = { type: 'equation', text: '' };
+  let inverseScratch = '';
   if (op === '+') {
     const total = randInt(rng, Math.floor(hi * 0.55), hi);
     const known = randInt(rng, 12, total - 11);
@@ -1699,6 +1752,10 @@ function missingPositionMission(rng: Rng, level: number, op: '+' | '−'): Missi
     const taken = randInt(rng, 11, hi - result);
     answer = result + taken;
     text = `? − ${taken} = ${result}`;
+    inversePrompt = `${result} + ${taken} = ;`;
+    inverseSpoken = `Πρόσθεσε ανάποδα: ${result} και ${taken};`;
+    inverseVisual = { type: 'operation', a: result, b: taken, op: '+' };
+    inverseScratch = `${result} + ${taken} = ${answer}`;
     hint = `Πριν βγάλουμε ${taken}, είχαμε περισσότερες. Πρόσθεσε ${result} και ${taken}!`;
     step = `${result} + ${taken} = ${answer}, άρα ${answer} − ${taken} = ${result}. Πάτα το ${answer}!`;
   } else {
@@ -1706,20 +1763,38 @@ function missingPositionMission(rng: Rng, level: number, op: '+' | '−'): Missi
     const result = randInt(rng, 11, start - 12);
     answer = start - result;
     text = `${start} − ? = ${result}`;
+    inversePrompt = `${start} − ${result} = ;`;
+    inverseSpoken = `Βγάλε ανάποδα: ${start} μείον ${result};`;
+    inverseVisual = { type: 'operation', a: start, b: result, op: '−' };
+    inverseScratch = `${start} − ${result} = ${answer}`;
     hint = `Μέτρα από το ${result} μέχρι το ${start}. Πόσες βγάλαμε;`;
     step = `${start} − ${answer} = ${result}. Πάτα το ${answer}!`;
   }
   const options = numericOptions(rng, answer, 10);
+  // Subtraction scaffold solves the inverse operation; it must never
+  // print the missing number itself as a given operand.
   const scaffold =
     op === '−'
-      ? subtractionScaffold(rng, Math.max(answer, 20), Math.min(19, Math.max(11, Math.floor(answer / 3))))
+      ? scaffoldNumeric(
+          rng,
+          inversePrompt,
+          inverseSpoken,
+          inverseVisual,
+          answer,
+          inverseScratch,
+          'Σκέψου την πράξη ανάποδα!',
+        )
       : scaffoldNumeric(
           rng,
-          `${Math.floor(answer / 10) * 10} + ${answer % 10} = ;`,
+          answer % 10 === 0
+            ? `${answer - 10} + 10 = ;`
+            : `${Math.floor(answer / 10) * 10} + ${answer % 10} = ;`,
           `Σπάμε τον αριθμό που ψάχνουμε σε δεκάδες και μονάδες. Πόσο κάνουν μαζί;`,
-          { type: 'place-value', n: answer },
+          { type: 'place-value', n: answer, hideValue: true },
           answer,
-          `${Math.floor(answer / 10) * 10} + ${answer % 10} = ${answer}`,
+          answer % 10 === 0
+            ? `${answer - 10} + 10 = ${answer}`
+            : `${Math.floor(answer / 10) * 10} + ${answer % 10} = ${answer}`,
           'Μέτρα τις δέσμες και τις μονάδες.',
         );
   return {
@@ -1781,10 +1856,12 @@ function trueFalseMission(rng: Rng, level: number, op: '+' | '−'): MissionDraf
 
 /** Tens and ones, both directions. */
 function placeValueMission(rng: Rng, level: number): MissionDraft {
-  const n = randInt(rng, 23, 99);
+  const form = pick(rng, ['tens', 'ones', 'reverse'] as const);
+  let n = randInt(rng, 23, 99);
+  // Reverse form: ones >= 1, otherwise the hint would state the answer.
+  if (form === 'reverse' && n % 10 === 0) n += randInt(rng, 1, 9);
   const tens = Math.floor(n / 10);
   const ones = n % 10;
-  const form = pick(rng, ['tens', 'ones', 'reverse'] as const);
   if (form === 'reverse') {
     const options = numericOptions(rng, n, 9);
     return {
@@ -1793,7 +1870,8 @@ function placeValueMission(rng: Rng, level: number): MissionDraft {
       level,
       prompt: `${tens} δεκάδες και ${ones} μονάδες = ;`,
       spoken: `Έχουμε ${tens} δεκάδες και ${ones} μονάδες. Ποιος αριθμός είναι;`,
-      visual: { type: 'place-value', n },
+      // The number itself is the answer: show bars/ones with «?», no label.
+      visual: { type: 'place-value', n, hideValue: true },
       options,
       correctIndex: correctIndexOf(options, n),
       hint: `${tens} δεκάδες κάνουν ${tens * 10}. Πρόσθεσε και τις ${ones} μονάδες!`,
@@ -2065,7 +2143,7 @@ function sharingMission(rng: Rng, level: number): MissionDraft {
     visual: { type: 'sharing', total, groups },
     options,
     correctIndex: correctIndexOf(options, each),
-    hint: `Μέτρα ανά ${groups}: ${groups}, ${groups * 2}, ${groups * 3}… μέχρι το ${total}. Πόσες φορές μέτρησες;`,
+    hint: `Μοίρασε μία μία στις ${groups} νεράιδες, γύρο γύρο, μέχρι να τελειώσουν οι ${total}.`,
     hintSpoken: `Μέτρα ανά ${groups} μέχρι το ${total}.`,
     step: `${groups} νεράιδες με ${each} μπίλιες κάνουν ${total}. Πάτα το ${each}!`,
   };

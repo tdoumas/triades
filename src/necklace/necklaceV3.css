@@ -261,3 +261,15 @@
   .nk-jar-fill { transition: none; }
 }
 .nk-celebrate { overflow-y: auto; min-height: 0; }
+
+/* Seasons («εποχές»): chapters cycle with a badge, never a dead-end. */
+.nk-season-badge {
+  margin: 0; align-self: center; padding: 4px 16px; border-radius: 999px;
+  background: linear-gradient(90deg, rgba(247,131,172,.85), rgba(151,117,250,.85), rgba(56,217,169,.85));
+  font-weight: 900; font-size: 16px; color: #fff;
+  text-shadow: 0 1px 3px rgba(46,16,84,.6);
+}
+.nk-season-banner {
+  margin: 0; font-size: 24px; font-weight: 900; color: #ffe066;
+  text-shadow: 0 2px 6px rgba(46,16,84,.8);
+}

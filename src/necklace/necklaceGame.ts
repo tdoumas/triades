@@ -18,6 +18,7 @@ import {
   SURPRISE_LABELS,
   applySurpriseReward,
   chapterProgress,
+  chapterStory,
   FOCUS_LABELS,
   MARBLES,
   MAX_LEVEL,
@@ -250,18 +251,22 @@ export function necklaceSvg(
   </svg>`;
 }
 
-/** Number picture: tens as bundles of ten dots, ones as marbles. */
-function numberPicture(n: number, faded = false): string {
+/**
+ * Number picture: tens as bundles of ten dots, ones as marbles.
+ * When the number itself is the answer, hideValue shows «?» instead of
+ * printing the value above the bars.
+ */
+function numberPicture(n: number, faded = false, hideValue = false): string {
   const tens = Math.floor(n / 10);
   const ones = n % 10;
   const bars = Array.from({ length: tens }, () =>
     `<span class="nk-tenbar">${'<i></i>'.repeat(10)}</span>`,
   ).join('');
   const dots = Array.from({ length: ones }, () => '<span class="nk-one"></span>').join('');
-  return `<span class="nk-number${faded ? ' faded' : ''}"><span class="nk-number-value">${n}</span><span class="nk-number-dots">${bars}${dots}</span></span>`;
+  return `<span class="nk-number${faded ? ' faded' : ''}"><span class="nk-number-value">${hideValue ? '?' : n}</span><span class="nk-number-dots">${bars}${dots}</span></span>`;
 }
 
-function visualHtml(mission: Mission): string {
+export function visualHtml(mission: Mission): string {
   const visual = mission.visual;
   switch (visual.type) {
     case 'operation':
@@ -337,7 +342,7 @@ function visualHtml(mission: Mission): string {
       </div>`;
     }
     case 'place-value':
-      return `<div class="nk-visual nk-operation">${numberPicture(visual.n)}</div>`;
+      return `<div class="nk-visual nk-operation">${numberPicture(visual.n, false, visual.hideValue === true)}</div>`;
     case 'sharing': {
       const fairies = Array.from({ length: visual.groups }, () => '<span class="nk-share-fairy">🧚</span>').join('');
       const dots = Array.from({ length: visual.total }, () => '<span class="nk-one"></span>').join('');
@@ -367,7 +372,9 @@ function visualHtml(mission: Mission): string {
         .map((value) => `<span class="nk-seq-chip">${value}</span>`)
         .join('')}</div>`;
     case 'balance': {
-      const tilt = visual.left === visual.right ? 0 : visual.left > visual.right ? -7 : 7;
+      // Beam stays level: a tilt would reveal the heavier side before
+      // she compares the numbers herself.
+      const tilt = 0;
       return `<div class="nk-visual nk-balance">
         <div class="nk-balance-beam" style="transform:rotate(${tilt}deg)">
           <span class="nk-pan">${numberPicture(visual.left)}</span>
@@ -609,8 +616,8 @@ export class NecklaceGame {
       } else if (action === 'mini-another') {
         this.deps.play('button'); this.startMiniGame();
       } else if (action === 'story') {
-        const chapter = chapterProgress(this.deps.getState().completed.length).chapter;
-        speakGreek(`${chapter.story} ${chapter.request}`, 0.95);
+        const progress = chapterProgress(this.deps.getState().completed.length);
+        speakGreek(`${progress.story} ${progress.request}`, 0.95);
       } else if (action === 'memory-replay') {
         this.deps.play('button');
         this.memoryRevealed = true;
@@ -643,7 +650,11 @@ export class NecklaceGame {
     const chapterBtn = target.closest<HTMLButtonElement>('[data-nk-chapter]');
     if (chapterBtn) {
       const chapter = CHAPTERS[Number(chapterBtn.dataset.nkChapter)];
-      if (chapter) speakGreek(`${chapter.name}. ${chapter.story} ${chapter.request}`, 0.95);
+      if (chapter) {
+        const season = chapterProgress(this.deps.getState().completed.length).season;
+        const lines = chapterStory(chapter, season);
+        speakGreek(`${chapter.name}. ${lines.story} ${lines.request}`, 0.95);
+      }
       return;
     }
     const catchBtn = target.closest<HTMLButtonElement>('[data-nk-catch]');
@@ -1034,8 +1045,12 @@ export class NecklaceGame {
   }
 
   private bgStyle(state: NecklaceState): string {
-    const chapter = chapterProgress(state.completed.length).chapter;
-    return `background-image:linear-gradient(180deg,rgba(29,15,61,0.38),rgba(29,15,61,0.72) 62%,rgba(29,15,61,0.88)),url(${import.meta.env.BASE_URL}necklace/${chapter.bg}.webp)`;
+    const progress = chapterProgress(state.completed.length);
+    // Each season re-tints the same illustrated scenes so a new «εποχή»
+    // feels new without new artwork.
+    const tints = ['29,15,61', '8,60,70', '80,20,50', '70,45,10'];
+    const tint = tints[(progress.season - 1) % tints.length] as string;
+    return `background-image:linear-gradient(180deg,rgba(${tint},0.38),rgba(${tint},0.72) 62%,rgba(${tint},0.88)),url(${import.meta.env.BASE_URL}necklace/${progress.chapter.bg}.webp)`;
   }
 
   private outfitOf(state: NecklaceState): CosmeticOption {
@@ -1100,7 +1115,8 @@ export class NecklaceGame {
         <span class="nk-fairy-wrap nk-fairy-big">${fairySvg('celebrating', this.outfitOf(state))}${this.petBadge(state)}</span>
         <p class="nk-celebrate-title">${['🎉 Το κολιέ ολοκληρώθηκε!', '🌈 Υπέροχο κολιέ!', '👑 Κολιέ για πριγκίπισσα!'][variant]}</p>
         <p class="nk-celebrate-gem">Σπάνιο πετράδι: <strong>${escapeHtml(won.name)}</strong></p>
-        <p class="nk-story-beat">${progress.chapter.icon} ${escapeHtml(progress.chapter.request)} <button type="button" class="nk-story-listen" data-nk-action="story" aria-label="Άκου την ιστορία">🔊</button></p>
+        ${progress.season > 1 && progress.inChapter === 0 && progress.index === 0 ? `<p class="nk-season-banner">🌈 Νέα εποχή! Εποχή ${progress.season}</p>` : ''}
+        <p class="nk-story-beat">${progress.chapter.icon} ${escapeHtml(progress.request)} <button type="button" class="nk-story-listen" data-nk-action="story" aria-label="Άκου την ιστορία">🔊</button></p>
         <div class="nk-celebrate-actions">
           <button type="button" class="nk-big-btn primary" data-nk-action="celebrate-continue">▶️ Συνέχεια</button>
           <button type="button" class="nk-big-btn" data-nk-action="collection">💎 Συλλογή</button>
@@ -1165,7 +1181,7 @@ export class NecklaceGame {
       <div class="nk-sparkle-layer" aria-hidden="true">${'<i></i>'.repeat(10)}</div>
       <div class="nk-necklace-wrap nk-cushion nk-theme-${escapeHtml(state.current.theme)}">${necklace}
         <span class="nk-clasp" aria-hidden="true">${clasp.icon}</span>
-        <span class="nk-chapter-chip">${chapter.chapter.icon} ${chapter.inChapter}/${5}</span>
+        <span class="nk-chapter-chip">${chapter.chapter.icon} ${chapter.inChapter}/5${chapter.season > 1 ? ` · Εποχή ${chapter.season}` : ''}</span>
         <span class="nk-necklace-count">${this.celebration ? NECKLACE_SIZE : state.current.marbles.length}/${NECKLACE_SIZE}</span>
       </div>
       <div class="nk-round-dots" aria-hidden="true">${dots}<span class="nk-stardust-chip" title="Αστερόσκονη">✨ ${stardustTotal(state)}</span></div>
@@ -1250,19 +1266,20 @@ export class NecklaceGame {
     const cards = CHAPTERS.map((chapter, index) => {
       const unlocked = index < progress.unlocked;
       const current = index === progress.index;
-      const done = index < progress.index || (current && progress.inChapter >= 5);
+      const done = index < progress.index;
       return `<button type="button" class="nk-chapter-card${current ? ' current' : ''}${unlocked ? '' : ' locked'}"
         data-nk-chapter="${index}" ${unlocked ? '' : 'disabled'}
         style="background-image:linear-gradient(180deg,transparent 30%,rgba(29,15,61,0.88)),url(${import.meta.env.BASE_URL}necklace/${chapter.bg}.webp)">
         <span class="nk-chapter-state">${done ? '✅' : current ? '⭐ Είσαι εδώ' : unlocked ? chapter.icon : '🔒'}</span>
         <span class="nk-chapter-name">${chapter.icon} ${escapeHtml(chapter.name)}</span>
-        <span class="nk-chapter-req">${unlocked ? escapeHtml(chapter.request) : `Ξεκλειδώνει στα ${(index) * 5} κολιέ`}</span>
+        <span class="nk-chapter-req">${unlocked ? escapeHtml(chapterStory(chapter, progress.season).request) : `Ξεκλειδώνει στα ${(progress.season - 1) * 20 + index * 5} κολιέ`}</span>
         ${current ? `<span class="nk-chapter-progress">${'💎'.repeat(progress.inChapter)}${'🤍'.repeat(Math.max(0, 5 - progress.inChapter))} ${progress.inChapter}/5</span>` : ''}
       </button>`;
     }).join('');
     return `<div class="nk-stage nk-scroll nk-stage-v3" style="${this.bgStyle(state)}">
       <h2 class="nk-title">🗺️ Ο χάρτης της νεράιδας</h2>
-      <p class="nk-map-note">Έχεις ${state.completed.length} κολιέ! ${progress.toNext > 0 ? `Ακόμα ${progress.toNext} για να ολοκληρώσεις το κεφάλαιο.` : 'Ολοκλήρωσες όλα τα κεφάλαια! 👑'}</p>
+      <p class="nk-map-note">Έχεις ${state.completed.length} κολιέ! Ακόμα ${progress.toNext} για να ολοκληρώσεις το κεφάλαιο.</p>
+      ${progress.season > 1 ? `<p class="nk-season-badge">🌈 Εποχή ${progress.season}${progress.completedSeasons > 0 ? ` · ✅ Ολοκληρωμένες εποχές: ${progress.completedSeasons}` : ''}</p>` : ''}
       ${this.navRow()}
       <div class="nk-chapter-grid">${cards}</div>
       <div class="nk-celebrate-actions">
