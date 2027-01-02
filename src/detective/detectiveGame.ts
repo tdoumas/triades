@@ -17,11 +17,15 @@ import {
   DETECTIVE_STAGES,
   emptyStageStat,
   firstTryRate,
+  freshAttemptStages,
+  normalizeCurrent,
   rankFor,
   STAGE_LABELS,
   type CaseAttempt,
   type DetectiveAvatar,
   type DetectiveCategory,
+  type DetectiveCurrent,
+  type DetectiveScratch,
   type DetectiveStage,
   type DetectiveState,
   type MistakeRecord,
@@ -130,6 +134,11 @@ export class DetectiveGame {
   private calcExpr = '';
   private calcResult = '';
   private note = '';
+  private scratchByClue: Record<string, DetectiveScratch> = {};
+  private pendingConfirm: { kind: 'restart' | 'switch'; caseId: string } | null =
+    null;
+  private leftCaseToastShown = false;
+  private noteSaveTimer: number | null = null;
   private timer = new ActiveTimer();
   private attemptStages: Record<DetectiveStage, StageStat> = this.freshStages();
   private attemptCategories: Partial<Record<DetectiveCategory, StageStat>> = {};
@@ -169,27 +178,45 @@ export class DetectiveGame {
   }
 
   show(): void {
-    this.timer.setHidden(document.hidden);
+    if (this.isPlaying) {
+      this.timer.resume();
+      this.timer.setHidden(document.hidden);
+      this.leftCaseToastShown = false;
+    }
     this.render();
   }
 
   hide(): void {
     stopSpeaking();
-    this.timer.setHidden(true);
+    // Back / exit / leaving the screen: everything is already
+    // autosaved, so just fold the clock and say where she left off.
+    if (this.isPlaying) {
+      this.autosave();
+      this.timer.pause();
+      if (!this.leftCaseToastShown) {
+        this.leftCaseToastShown = true;
+        this.deps.toast('💾 Ο φάκελος έμεινε ανοιχτός εκεί που ήσουν.');
+      }
+    } else {
+      this.timer.pause();
+    }
     this.tool = 'none';
   }
 
   openSolo(): void {
+    this.timer.pause();
     this.view = 'files';
     this.render();
   }
 
   openFiles(): void {
+    this.timer.pause();
     this.view = 'files';
     this.render();
   }
 
   openReport(): void {
+    this.timer.pause();
     this.view = 'report';
     this.reportEntries = null;
     this.reportProfileId = this.deps.getProfile()?.id ?? null;
@@ -202,9 +229,43 @@ export class DetectiveGame {
   }
 
   private freshStages(): Record<DetectiveStage, StageStat> {
-    const stages = {} as Record<DetectiveStage, StageStat>;
-    for (const stage of STAGE_ORDER) stages[stage] = emptyStageStat();
-    return stages;
+    return freshAttemptStages();
+  }
+
+  /**
+   * Autosave the whole half-finished case. Called on every render
+   * while a case is open (every tap, key, hint, mistake, stage
+   * change), so back / exit / app close never loses work and the
+   * attempt statistics continue instead of resetting.
+   */
+  private autosave(): void {
+    if (!this.caseId || !this.isPlaying) return;
+    const timing = this.timer.snapshot();
+    const current: DetectiveCurrent = {
+      caseId: this.caseId,
+      clueIndex: this.clueIndex,
+      updatedAt: Date.now(),
+      view: this.view as DetectiveCurrent['view'],
+      stage: this.stage,
+      dataSelected: [...this.dataSelected],
+      input: this.input,
+      planDone: this.planDone,
+      combined: this.combined,
+      hintLevel: this.hintLevel,
+      stageMistakes: this.stageMistakes,
+      stageHints: this.stageHints,
+      attemptStages: this.attemptStages,
+      attemptCategories: this.attemptCategories,
+      attemptMistakes: this.attemptMistakes,
+      attemptHints: this.attemptHints,
+      cluesSolved: this.cluesSolved,
+      conclusionSel: Object.fromEntries(this.conclusionSel),
+      evidenceSel: [...this.evidenceSel],
+      scratch: this.scratchByClue,
+      activeMs: timing.activeMs,
+      totalMs: timing.totalMs,
+    };
+    this.save((state) => ({ ...state, current, currentUpdatedAt: current.updatedAt }));
   }
 
   private get currentCase(): DetectiveCase | null {
@@ -229,14 +290,39 @@ export class DetectiveGame {
     const value = btn.dataset.value ?? '';
     if (action !== 'hint') this.deps.play('button');
     switch (action) {
-      case 'open-case':
-        this.startCase(value, 0);
-        break;
-      case 'resume-case': {
-        const current = this.deps.getState().current;
-        if (current) this.startCase(current.caseId, current.clueIndex);
+      case 'open-case': {
+        const current = normalizeCurrent(this.deps.getState().current);
+        if (current?.caseId === value) {
+          // The open case's card continues it — never restarts it.
+          this.resumeCurrent();
+        } else if (current) {
+          // Opening another case must not silently drop progress.
+          this.pendingConfirm = { kind: 'switch', caseId: value };
+          this.view = 'files';
+          this.render();
+        } else {
+          this.startCase(value);
+        }
         break;
       }
+      case 'resume-case':
+        this.resumeCurrent();
+        break;
+      case 'restart-case':
+        this.pendingConfirm = { kind: 'restart', caseId: value };
+        this.view = 'files';
+        this.render();
+        break;
+      case 'confirm-pending': {
+        const pending = this.pendingConfirm;
+        this.pendingConfirm = null;
+        if (pending) this.startCase(pending.caseId);
+        break;
+      }
+      case 'cancel-pending':
+        this.pendingConfirm = null;
+        this.render();
+        break;
       case 'avatar':
         this.avatarDraft = { ...this.deps.getState().avatar };
         if (!this.avatarDraft.name) {
@@ -281,6 +367,7 @@ export class DetectiveGame {
       }
       case 'files':
         stopSpeaking();
+        this.timer.pause();
         this.view = 'files';
         this.render();
         break;
@@ -293,6 +380,7 @@ export class DetectiveGame {
         break;
       case 'game-home':
         stopSpeaking();
+        this.timer.pause();
         this.deps.goGameHome();
         break;
       case 'begin-clues':
@@ -349,6 +437,8 @@ export class DetectiveGame {
         const canvas = this.root.querySelector<HTMLCanvasElement>('#dtScratch');
         const ctx = canvas?.getContext('2d');
         if (canvas && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        this.storeScratch('');
+        this.autosave();
         break;
       }
       case 'calc-key':
@@ -388,7 +478,7 @@ export class DetectiveGame {
         const next = CASES.find(
           (c) => c.number === (this.currentCase?.number ?? 0) + 1,
         );
-        if (next) this.startCase(next.id, 0);
+        if (next) this.startCase(next.id);
         else {
           this.view = 'files';
           this.render();
@@ -400,28 +490,75 @@ export class DetectiveGame {
     }
   }
 
-  private startCase(caseId: string, clueIndex: number): void {
+  /** Start a case from scratch (explicit restart / new case only). */
+  private startCase(caseId: string): void {
     const detectiveCase = caseById(caseId);
     if (!detectiveCase) return;
     stopSpeaking();
     this.caseId = caseId;
-    this.clueIndex = Math.min(clueIndex, detectiveCase.clues.length - 1);
+    this.clueIndex = 0;
+    this.stage = 'unknown';
+    this.resetStage();
+    this.planDone = false;
+    this.combined = false;
+    this.conclusionSel.clear();
+    this.evidenceSel.clear();
+    this.scratchByClue = {};
+    this.note = '';
     this.attemptStages = this.freshStages();
     this.attemptCategories = {};
     this.attemptMistakes = [];
     this.attemptHints = 0;
-    this.cluesSolved = detectiveCase.clues
-      .slice(0, this.clueIndex)
-      .map((clue) => clue.id);
+    this.cluesSolved = [];
     this.lastAttempt = null;
     this.promoted = false;
+    this.pendingConfirm = null;
+    this.leftCaseToastShown = false;
     this.timer.start();
-    this.save((state) => ({
-      ...state,
-      current: { caseId, clueIndex: this.clueIndex, updatedAt: Date.now() },
-    }));
     this.view = 'intro';
     this.feedback = '';
+    this.feedbackKind = '';
+    this.render(); // autosaves the fresh open case
+  }
+
+  /** Continue the autosaved case exactly where she left it. */
+  private resumeCurrent(): void {
+    const current = normalizeCurrent(this.deps.getState().current);
+    if (!current) return;
+    const detectiveCase = caseById(current.caseId);
+    if (!detectiveCase) return;
+    stopSpeaking();
+    this.caseId = current.caseId;
+    this.clueIndex = Math.min(current.clueIndex, detectiveCase.clues.length - 1);
+    this.stage = current.stage;
+    this.dataSelected = new Set(current.dataSelected);
+    this.input = current.input;
+    this.planDone = current.planDone;
+    this.combined = current.combined;
+    this.hintLevel = current.hintLevel;
+    this.stageMistakes = current.stageMistakes;
+    this.stageHints = current.stageHints;
+    this.attemptStages = current.attemptStages;
+    this.attemptCategories = current.attemptCategories;
+    this.attemptMistakes = current.attemptMistakes;
+    this.attemptHints = current.attemptHints;
+    this.cluesSolved =
+      current.cluesSolved.length > 0
+        ? current.cluesSolved
+        : detectiveCase.clues.slice(0, this.clueIndex).map((clue) => clue.id);
+    this.conclusionSel = new Map(Object.entries(current.conclusionSel));
+    this.evidenceSel = new Set(current.evidenceSel);
+    this.scratchByClue = current.scratch;
+    this.note = this.scratchByClue[this.clue?.id ?? '']?.note ?? '';
+    this.lastAttempt = null;
+    this.promoted = false;
+    this.pendingConfirm = null;
+    this.leftCaseToastShown = false;
+    this.tool = 'none';
+    this.feedback = '';
+    this.feedbackKind = '';
+    this.timer.start(current.activeMs, current.totalMs);
+    this.view = current.view;
     this.render();
   }
 
@@ -430,7 +567,7 @@ export class DetectiveGame {
     if (!detectiveCase) return;
     if (index >= detectiveCase.clues.length) {
       this.view = 'conclusion';
-      this.render();
+      this.render(); // autosaves
       return;
     }
     this.clueIndex = index;
@@ -438,13 +575,11 @@ export class DetectiveGame {
     this.resetStage();
     this.planDone = false;
     this.combined = false;
+    this.note = this.scratchByClue[this.clue?.id ?? '']?.note ?? '';
     this.view = 'clue';
+    this.timer.resume();
     this.deps.play('clue');
-    this.save((state) => ({
-      ...state,
-      current: { caseId: detectiveCase.id, clueIndex: index, updatedAt: Date.now() },
-    }));
-    this.render();
+    this.render(); // autosaves
   }
 
   private resetStage(): void {
@@ -656,6 +791,7 @@ export class DetectiveGame {
       ...state,
       history: [...state.history, attempt].slice(-40),
       current: null,
+      currentUpdatedAt: Date.now(),
     }));
     const after = closedCaseIds(this.deps.getState()).length;
     this.promoted = rankFor(after).title !== rankFor(before).title;
@@ -668,11 +804,27 @@ export class DetectiveGame {
 
   // ---------------------------------------------------------------- tools
 
+  private storeScratch(drawing: string): void {
+    const clueId = this.clue?.id;
+    if (!clueId) return;
+    const entry = this.scratchByClue[clueId] ?? { note: '', drawing: '' };
+    entry.note = this.note;
+    entry.drawing = drawing;
+    if (entry.note || entry.drawing) this.scratchByClue[clueId] = entry;
+    else delete this.scratchByClue[clueId];
+  }
+
   private bindScratchpad(): void {
     const canvas = this.root.querySelector<HTMLCanvasElement>('#dtScratch');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+    const savedDrawing = this.scratchByClue[this.clue?.id ?? '']?.drawing;
+    if (savedDrawing) {
+      const img = new Image();
+      img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      img.src = savedDrawing;
+    }
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#26355e';
@@ -700,6 +852,10 @@ export class DetectiveGame {
       last = next;
     });
     const stop = () => {
+      if (drawing) {
+        this.storeScratch(canvas.toDataURL('image/png'));
+        this.autosave();
+      }
       drawing = false;
       last = null;
     };
@@ -737,6 +893,7 @@ export class DetectiveGame {
   // -------------------------------------------------------------- render
 
   private render(): void {
+    this.autosave();
     switch (this.view) {
       case 'files':
         this.root.innerHTML = this.filesHtml();
@@ -769,6 +926,18 @@ export class DetectiveGame {
       noteEl.value = this.note;
       noteEl.addEventListener('input', () => {
         this.note = noteEl.value;
+        const clueId = this.clue?.id;
+        if (clueId) {
+          const entry = this.scratchByClue[clueId] ?? { note: '', drawing: '' };
+          entry.note = this.note;
+          if (entry.note || entry.drawing) this.scratchByClue[clueId] = entry;
+          else delete this.scratchByClue[clueId];
+        }
+        if (this.noteSaveTimer !== null) window.clearTimeout(this.noteSaveTimer);
+        this.noteSaveTimer = window.setTimeout(() => {
+          this.noteSaveTimer = null;
+          this.autosave();
+        }, 400);
       });
     }
   }
@@ -826,26 +995,61 @@ export class DetectiveGame {
     return '';
   }
 
+  private resumeLabel(current: DetectiveCurrent): string {
+    const detectiveCase = caseById(current.caseId);
+    if (!detectiveCase) return '';
+    const where =
+      current.view === 'conclusion'
+        ? 'στο συμπέρασμα'
+        : current.view === 'recap'
+          ? `στοιχείο ${current.clueIndex + 1} από ${detectiveCase.clues.length} · ανακεφαλαίωση`
+          : current.view === 'intro'
+            ? 'στην αρχή της υπόθεσης'
+            : `στοιχείο ${current.clueIndex + 1} από ${detectiveCase.clues.length} · ${STAGE_TITLES[current.stage]}`;
+    return `Φάκελος ${String(detectiveCase.number).padStart(3, '0')} — ${detectiveCase.title} · ${where}`;
+  }
+
   private filesHtml(): string {
     const state = this.deps.getState();
     const closed = new Set(closedCaseIds(state));
     const report = buildReport(state);
     const name = state.avatar.name || this.deps.getProfile()?.displayName || 'Ντετέκτιβ';
+    const current = normalizeCurrent(state.current);
+    const openCase = current ? caseById(current.caseId) : null;
     const cards = CASES.map((detectiveCase, index) => {
       const previous = CASES[index - 1];
       const unlocked =
         index === 0 || closed.has(detectiveCase.id) || (previous ? closed.has(previous.id) : false);
       const done = closed.has(detectiveCase.id);
-      return `<button type="button" class="dt-file${done ? ' done' : ''}${unlocked ? '' : ' locked'}"
-        data-dt="open-case" data-value="${detectiveCase.id}" ${unlocked ? '' : 'disabled'}>
-        <span class="dt-file-icon" aria-hidden="true">${unlocked ? detectiveCase.icon : '🔒'}</span>
-        <span class="dt-file-main">
-          <strong>Φάκελος ${String(detectiveCase.number).padStart(3, '0')} — ${escapeHtml(detectiveCase.title)}</strong>
-          <small>${escapeHtml(detectiveCase.setting)} · ${detectiveCase.clues.length} στοιχεία${detectiveCase.challenge ? ' · ⭐ Φάκελος πρόκλησης' : ''}</small>
-        </span>
-        <span class="dt-file-stamp">${done ? '✔️ ΚΛΕΙΣΤΟΣ' : unlocked ? '▶️' : ''}</span>
-      </button>`;
+      const isOpen = current?.caseId === detectiveCase.id;
+      return `<div class="dt-file${done ? ' done' : ''}${unlocked ? '' : ' locked'}${isOpen ? ' open' : ''}">
+        <button type="button" class="dt-file-open" data-dt="open-case" data-value="${detectiveCase.id}" ${unlocked ? '' : 'disabled'}>
+          <span class="dt-file-icon" aria-hidden="true">${unlocked ? detectiveCase.icon : '🔒'}</span>
+          <span class="dt-file-main">
+            <strong>Φάκελος ${String(detectiveCase.number).padStart(3, '0')} — ${escapeHtml(detectiveCase.title)}</strong>
+            <small>${escapeHtml(detectiveCase.setting)} · ${detectiveCase.clues.length} στοιχεία${detectiveCase.challenge ? ' · ⭐ Φάκελος πρόκλησης' : ''}${isOpen && current ? ` · 💾 ανοιχτός: ${escapeHtml(this.resumeLabel(current).split('· ').slice(1).join('· '))}` : ''}</small>
+          </span>
+          <span class="dt-file-stamp">${isOpen ? '💾 ΑΝΟΙΧΤΟΣ' : done ? '✔️ ΚΛΕΙΣΤΟΣ' : unlocked ? '▶️' : ''}</span>
+        </button>
+        ${isOpen ? `<button type="button" class="dt-file-restart" data-dt="restart-case" data-value="${detectiveCase.id}">↺ Από την αρχή</button>` : ''}
+      </div>`;
     }).join('');
+    const pending = this.pendingConfirm;
+    const pendingCase = pending ? caseById(pending.caseId) : null;
+    const confirmHtml =
+      pending && pendingCase
+        ? `<div class="dt-confirm" role="alertdialog" aria-label="Επιβεβαίωση">
+            <p>${
+              pending.kind === 'restart'
+                ? `⚠️ Να ξεκινήσει ο «${escapeHtml(pendingCase.title)}» από την αρχή; Η πρόοδος στον ανοιχτό φάκελο θα χαθεί.`
+                : `⚠️ Έχεις ανοιχτό τον φάκελο «${escapeHtml(openCase?.title ?? '')}» (${current ? escapeHtml(this.resumeLabel(current).split('· ').slice(1).join('· ')) : ''}). Αν ανοίξεις τον «${escapeHtml(pendingCase.title)}», η πρόοδος του ανοιχτού θα χαθεί.`
+            }</p>
+            <div class="dt-confirm-actions">
+              <button type="button" class="dt-big" data-dt="cancel-pending">${pending.kind === 'restart' ? 'Όχι, συνέχισε εκεί που ήμουν' : 'Μείνε στον ανοιχτό φάκελο'}</button>
+              <button type="button" class="dt-big dt-danger" data-dt="confirm-pending">${pending.kind === 'restart' ? 'Ναι, από την αρχή' : 'Άνοιξε τον νέο φάκελο'}</button>
+            </div>
+          </div>`
+        : '';
     return `<div class="dt-stage">
       <div class="dt-office">
         ${avatarSvg(state.avatar, 86)}
@@ -858,7 +1062,15 @@ export class DetectiveGame {
           </div>
         </div>
       </div>
-      ${state.current && caseById(state.current.caseId) ? `<button type="button" class="dt-resume" data-dt="resume-case">▶️ Συνέχισε τον ανοιχτό φάκελο: ${escapeHtml(caseById(state.current.caseId)?.title ?? '')}</button>` : ''}
+      ${confirmHtml}
+      ${
+        current && openCase
+          ? `<div class="dt-resume-wrap">
+              <button type="button" class="dt-resume" data-dt="resume-case">▶️ Συνέχισε τον ανοιχτό φάκελο<br/><small>${escapeHtml(this.resumeLabel(current))}</small></button>
+              <button type="button" class="dt-file-restart" data-dt="restart-case" data-value="${openCase.id}">↺ Από την αρχή</button>
+            </div>`
+          : ''
+      }
       <div class="dt-files">${cards}</div>
     </div>`;
   }
@@ -922,7 +1134,7 @@ export class DetectiveGame {
         ${list('📍 Χώροι', detectiveCase.places)}
         ${list('🧳 Αντικείμενα', detectiveCase.objects)}
       </div>
-      <button type="button" class="dt-big primary" data-dt="begin-clues">🔎 Ξεκίνα την έρευνα</button>
+      <button type="button" class="dt-big primary" data-dt="begin-clues">${this.clueIndex > 0 ? `🔎 Συνέχισε την έρευνα — στοιχείο ${this.clueIndex + 1}` : '🔎 Ξεκίνα την έρευνα'}</button>
     </div>`;
   }
 

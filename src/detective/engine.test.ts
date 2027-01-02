@@ -3,12 +3,15 @@ import {
   ActiveTimer,
   buildReport,
   closedCaseIds,
+  defaultCurrent,
   defaultDetectiveState,
   emptyStageStat,
   mergeDetectiveState,
+  normalizeCurrent,
   normalizeDetectiveState,
   rankFor,
   type CaseAttempt,
+  type DetectiveCurrent,
   type DetectiveState,
 } from './engine';
 import { evaluateExpression } from './detectiveGame';
@@ -110,6 +113,131 @@ describe('detective state', () => {
   });
 });
 
+describe('autosaved half-finished case', () => {
+  function richCurrent(): DetectiveCurrent {
+    const current = defaultCurrent('case-3', 2, 123_456);
+    current.view = 'clue';
+    current.stage = 'plan';
+    current.dataSelected = ['d1', 'd3'];
+    current.input = '12,5';
+    current.planDone = false;
+    current.combined = true;
+    current.hintLevel = 2;
+    current.stageMistakes = 1;
+    current.stageHints = 2;
+    current.attemptStages.unknown = { done: 3, firstTry: 2, mistakes: 1, hints: 0 };
+    current.attemptStages.data = { done: 3, firstTry: 3, mistakes: 0, hints: 0 };
+    current.attemptCategories = {
+      equation: { done: 2, firstTry: 1, mistakes: 1, hints: 2 },
+    };
+    current.attemptMistakes = [
+      {
+        caseId: 'case-3',
+        clueId: 'c2',
+        stage: 'plan',
+        category: 'equation',
+        chosen: '2□ = 27',
+        at: 999,
+      },
+    ];
+    current.attemptHints = 2;
+    current.cluesSolved = ['c1', 'c2'];
+    current.conclusionSel = { who: 'kara', where: 'stage' };
+    current.evidenceSel = ['ev1', 'ev4'];
+    current.scratch = { c3: { note: 'σκέψη', drawing: 'data:image/png;base64,AAAA' } };
+    current.activeMs = 240_000;
+    current.totalMs = 300_000;
+    return current;
+  }
+
+  it('round-trips stage, selections, stats, scratch and time whole', () => {
+    const current = richCurrent();
+    const restored = normalizeDetectiveState({
+      ...defaultDetectiveState(),
+      current: JSON.parse(JSON.stringify(current)) as unknown,
+    }).current;
+    expect(restored).toEqual(current);
+  });
+
+  it('upgrades the old {caseId, clueIndex} save safely', () => {
+    const restored = normalizeCurrent({ caseId: 'case-2', clueIndex: 3, updatedAt: 42 });
+    expect(restored).toMatchObject({
+      caseId: 'case-2',
+      clueIndex: 3,
+      updatedAt: 42,
+      view: 'intro',
+      stage: 'unknown',
+      dataSelected: [],
+      input: '',
+      attemptHints: 0,
+      cluesSolved: [],
+      activeMs: 0,
+    });
+    expect(normalizeCurrent(null)).toBeNull();
+    expect(normalizeCurrent({ clueIndex: 2 })).toBeNull();
+    expect(normalizeCurrent('junk')).toBeNull();
+  });
+
+  it('caps and sanitizes corrupt autosave fields', () => {
+    const restored = normalizeCurrent({
+      caseId: 'case-1',
+      clueIndex: 99,
+      view: 'nope',
+      stage: 'nope',
+      hintLevel: 99,
+      input: '123456789012345',
+      dataSelected: ['a', 'a', 5, 'b'],
+      scratch: {
+        c1: { note: 'x'.repeat(900), drawing: 'javascript:alert(1)' },
+        c2: { note: '', drawing: `data:image/png;base64,${'A'.repeat(500_000)}` },
+      },
+    });
+    expect(restored?.clueIndex).toBe(11);
+    expect(restored?.view).toBe('intro');
+    expect(restored?.stage).toBe('unknown');
+    expect(restored?.hintLevel).toBe(3);
+    expect(restored?.input).toHaveLength(12);
+    expect(restored?.dataSelected).toEqual(['a', 'b']);
+    expect(restored?.scratch.c1?.note).toHaveLength(500);
+    expect(restored?.scratch.c1?.drawing).toBe('');
+    expect(restored?.scratch.c2).toBeUndefined();
+  });
+
+  it('merge keeps the most recently autosaved case, furthest on ties', () => {
+    const older: DetectiveState = {
+      ...defaultDetectiveState(),
+      current: { ...richCurrent(), updatedAt: 100, clueIndex: 1 },
+    };
+    const newer: DetectiveState = {
+      ...defaultDetectiveState(),
+      current: { ...richCurrent(), updatedAt: 200, clueIndex: 2 },
+    };
+    expect(mergeDetectiveState(older, newer).current?.clueIndex).toBe(2);
+    expect(mergeDetectiveState(newer, older).current?.clueIndex).toBe(2);
+    const tieFurther: DetectiveState = {
+      ...defaultDetectiveState(),
+      current: { ...richCurrent(), updatedAt: 200, clueIndex: 3, stage: 'solve' },
+    };
+    expect(mergeDetectiveState(newer, tieFurther).current?.clueIndex).toBe(3);
+    // A case closed later on another device (current cleared with a
+    // newer timestamp) must not resurrect from the stale autosave.
+    const finished: DetectiveState = {
+      ...defaultDetectiveState(),
+      current: null,
+      currentUpdatedAt: 300,
+    };
+    expect(mergeDetectiveState(newer, finished).current).toBeNull();
+    expect(mergeDetectiveState(finished, newer).current).toBeNull();
+    // But a genuinely newer autosave after that close wins again.
+    const reopened: DetectiveState = {
+      ...defaultDetectiveState(),
+      current: { ...richCurrent(), updatedAt: 400 },
+      currentUpdatedAt: 400,
+    };
+    expect(mergeDetectiveState(finished, reopened).current?.caseId).toBe('case-3');
+  });
+});
+
 describe('invisible active time', () => {
   it('excludes hidden time and gaps over 60 seconds', () => {
     let now = 0;
@@ -127,6 +255,26 @@ describe('invisible active time', () => {
     expect(result.activeMs).toBe(30_000 + 60_000 + 20_000);
     expect(result.totalMs).toBe(530_000);
     expect(result.interactions).toBe(2);
+  });
+
+
+  it('snapshot, pause and resume keep accumulated time across exits', () => {
+    let now = 0;
+    const timer = new ActiveTimer(() => now);
+    timer.start(120_000, 180_000); // resumed autosaved attempt
+    now += 30_000;
+    timer.interact();
+    expect(timer.snapshot().activeMs).toBe(150_000);
+    expect(timer.snapshot().totalMs).toBe(210_000);
+    timer.pause(); // back / exit
+    now += 600_000; // away: counts for nothing
+    expect(timer.snapshot().activeMs).toBe(150_000);
+    expect(timer.snapshot().totalMs).toBe(210_000);
+    timer.resume();
+    now += 10_000;
+    const result = timer.finish();
+    expect(result.activeMs).toBe(160_000);
+    expect(result.totalMs).toBe(220_000);
   });
 
   it('finish without start is zero', () => {

@@ -15,6 +15,7 @@ const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 const openBattles = readFileSync(new URL('../cloud/openBattles.ts', import.meta.url), 'utf8');
 const queue = readFileSync(new URL('../cloud/queue.ts', import.meta.url), 'utf8');
 const sync = readFileSync(new URL('../cloud/sync.ts', import.meta.url), 'utf8');
+const game = readFileSync(new URL('./detectiveGame.ts', import.meta.url), 'utf8');
 
 describe('detective registry audit', () => {
   it('is a registered game with help and a home card (no battle badge)', () => {
@@ -53,6 +54,25 @@ describe('detective registry audit', () => {
   it('progress sync carries the detective column with staged fallback', () => {
     expect(sync).toContain('necklace,detective,updated_at');
     expect(sync).toContain('PROGRESS_COLUMNS_NO_DETECTIVE');
+  });
+
+  it('autosaves the open case and never restarts it silently', () => {
+    // Every render while playing autosaves; hide (back/exit) saves,
+    // pauses the clock and toasts where she left off.
+    expect(game).toContain('private autosave(): void');
+    expect(game).toContain('this.autosave();\n    switch (this.view)');
+    expect(game).toContain('Ο φάκελος έμεινε ανοιχτός εκεί που ήσουν');
+    expect(game).toContain('this.timer.pause()');
+    // Open case card = continue; restart and switching cases need
+    // an explicit confirmation.
+    expect(game).toContain('current?.caseId === value');
+    expect(game).toContain('this.resumeCurrent()');
+    expect(game).toContain("kind: 'switch'");
+    expect(game).toContain("kind: 'restart'");
+    expect(game).toContain('data-dt="restart-case"');
+    expect(game).toContain('Συνέχισε τον ανοιχτό φάκελο');
+    expect(css).toContain('.dt-file.open');
+    expect(css).toContain('.dt-confirm');
   });
 
   it('home grid fits ten games and phone layout rules exist', () => {

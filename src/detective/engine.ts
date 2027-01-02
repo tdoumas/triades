@@ -143,6 +143,91 @@ export interface CaseAttempt {
   cluesSolved: string[];
 }
 
+export type DetectiveCaseView = 'intro' | 'clue' | 'recap' | 'conclusion';
+
+export const DETECTIVE_CASE_VIEWS: DetectiveCaseView[] = [
+  'intro',
+  'clue',
+  'recap',
+  'conclusion',
+];
+
+export interface DetectiveScratch {
+  note: string;
+  /** Canvas drawing as a data URL, capped on normalize. */
+  drawing: string;
+}
+
+/**
+ * Half-finished case, autosaved at every meaningful step so back /
+ * exit / closing the app never loses work: the exact view, clue and
+ * stage, selections, half-typed answer, hint/mistake counters, the
+ * attempt statistics so far, conclusion selections, scratchpad and
+ * accumulated invisible active/total time. Older saves only carried
+ * {caseId, clueIndex}; normalize fills the rest with safe defaults.
+ */
+export interface DetectiveCurrent {
+  caseId: string;
+  clueIndex: number;
+  updatedAt: number;
+  view: DetectiveCaseView;
+  stage: DetectiveStage;
+  dataSelected: string[];
+  input: string;
+  planDone: boolean;
+  combined: boolean;
+  hintLevel: number;
+  stageMistakes: number;
+  stageHints: number;
+  attemptStages: Record<DetectiveStage, StageStat>;
+  attemptCategories: Partial<Record<DetectiveCategory, StageStat>>;
+  attemptMistakes: MistakeRecord[];
+  attemptHints: number;
+  cluesSolved: string[];
+  conclusionSel: Record<string, string>;
+  evidenceSel: string[];
+  scratch: Record<string, DetectiveScratch>;
+  activeMs: number;
+  totalMs: number;
+}
+
+export function freshAttemptStages(): Record<DetectiveStage, StageStat> {
+  const stages = {} as Record<DetectiveStage, StageStat>;
+  for (const stage of DETECTIVE_STAGES) stages[stage] = emptyStageStat();
+  return stages;
+}
+
+export function defaultCurrent(
+  caseId: string,
+  clueIndex = 0,
+  updatedAt = 0,
+): DetectiveCurrent {
+  return {
+    caseId,
+    clueIndex,
+    updatedAt,
+    view: 'intro',
+    stage: 'unknown',
+    dataSelected: [],
+    input: '',
+    planDone: false,
+    combined: false,
+    hintLevel: 0,
+    stageMistakes: 0,
+    stageHints: 0,
+    attemptStages: freshAttemptStages(),
+    attemptCategories: {},
+    attemptMistakes: [],
+    attemptHints: 0,
+    cluesSolved: [],
+    conclusionSel: {},
+    evidenceSel: [],
+    scratch: {},
+    activeMs: 0,
+    totalMs: 0,
+  };
+}
+
 export interface DetectiveState {
   version: 1;
   avatar: DetectiveAvatar;
@@ -152,11 +237,13 @@ export interface DetectiveState {
   /** Finished case attempts, oldest first, capped. */
   history: CaseAttempt[];
   /** Half-finished case, so she can stop and continue later. */
-  current: {
-    caseId: string;
-    clueIndex: number;
-    updatedAt: number;
-  } | null;
+  current: DetectiveCurrent | null;
+  /**
+   * When `current` last changed, including being cleared on case
+   * close — so a stale autosave from another device cannot
+   * resurrect a case that was already closed.
+   */
+  currentUpdatedAt: number;
 }
 
 export const HISTORY_CAP = 40;
@@ -169,6 +256,7 @@ export function defaultDetectiveState(): DetectiveState {
     musicUpdatedAt: 0,
     history: [],
     current: null,
+    currentUpdatedAt: 0,
   };
 }
 
@@ -224,17 +312,64 @@ export class ActiveTimer {
   private lastInteractionAt = 0;
   private hiddenSince: number | null = null;
   private activeMs = 0;
+  private baseTotalMs = 0;
   private interactions = 0;
 
   constructor(private readonly now: () => number = () => Date.now()) {}
 
-  start(): void {
+  /** Start (or resume an autosaved attempt with its accumulated time). */
+  start(baseActiveMs = 0, baseTotalMs = 0): void {
     const t = this.now();
     this.startedAt = t;
     this.lastInteractionAt = t;
     this.hiddenSince = null;
-    this.activeMs = 0;
+    this.activeMs = Math.max(0, baseActiveMs);
+    this.baseTotalMs = Math.max(0, baseTotalMs);
     this.interactions = 0;
+  }
+
+  /** Accumulated time so far, without stopping the clock. */
+  snapshot(): { activeMs: number; totalMs: number; interactions: number } {
+    if (this.startedAt === null) {
+      return {
+        activeMs: Math.round(this.activeMs),
+        totalMs: Math.round(this.baseTotalMs),
+        interactions: this.interactions,
+      };
+    }
+    const t = this.now();
+    let active = this.activeMs;
+    if (this.hiddenSince === null) {
+      const gap = t - this.lastInteractionAt;
+      active += Math.min(Math.max(gap, 0), IDLE_LIMIT_MS);
+    }
+    return {
+      activeMs: Math.round(active),
+      totalMs: Math.round(this.baseTotalMs + Math.max(0, t - this.startedAt)),
+      interactions: this.interactions,
+    };
+  }
+
+  /**
+   * Pause when leaving the case (back / exit / files): fold the
+   * current segment into the accumulated totals so time away never
+   * counts, then resume() continues the same attempt.
+   */
+  pause(): void {
+    if (this.startedAt === null) return;
+    const snap = this.snapshot();
+    this.activeMs = snap.activeMs;
+    this.baseTotalMs = snap.totalMs;
+    this.startedAt = null;
+    this.hiddenSince = null;
+  }
+
+  resume(): void {
+    if (this.startedAt !== null) return;
+    const t = this.now();
+    this.startedAt = t;
+    this.lastInteractionAt = t;
+    this.hiddenSince = null;
   }
 
   get running(): boolean {
@@ -264,19 +399,12 @@ export class ActiveTimer {
   }
 
   finish(): { activeMs: number; totalMs: number; interactions: number } {
-    if (this.startedAt === null) return { activeMs: 0, totalMs: 0, interactions: 0 };
-    const t = this.now();
-    if (this.hiddenSince === null) {
-      const gap = t - this.lastInteractionAt;
-      this.activeMs += Math.min(Math.max(gap, 0), IDLE_LIMIT_MS);
-    }
-    const result = {
-      activeMs: Math.round(this.activeMs),
-      totalMs: Math.max(0, t - this.startedAt),
-      interactions: this.interactions,
-    };
+    const result = this.snapshot();
     this.startedAt = null;
     this.hiddenSince = null;
+    this.activeMs = 0;
+    this.baseTotalMs = 0;
+    this.interactions = 0;
     return result;
   }
 }
@@ -326,6 +454,116 @@ function normalizeStageStat(value: unknown): StageStat {
   };
 }
 
+
+function normalizeCategories(
+  value: unknown,
+): Partial<Record<DetectiveCategory, StageStat>> {
+  const raw = asRecord(value);
+  const categories: Partial<Record<DetectiveCategory, StageStat>> = {};
+  for (const category of DETECTIVE_CATEGORIES) {
+    if (raw[category] !== undefined) {
+      categories[category] = normalizeStageStat(raw[category]);
+    }
+  }
+  return categories;
+}
+
+function normalizeMistakes(value: unknown, caseId: string): MistakeRecord[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((entry) => {
+      const m = asRecord(entry);
+      if (typeof m.clueId !== 'string') return null;
+      return {
+        caseId: typeof m.caseId === 'string' ? m.caseId : caseId,
+        clueId: m.clueId.slice(0, 64),
+        stage: pick(m.stage, DETECTIVE_STAGES, 'solve'),
+        category: pick(m.category, DETECTIVE_CATEGORIES, 'compound'),
+        chosen: typeof m.chosen === 'string' ? m.chosen.slice(0, 80) : '',
+        at: nonNeg(m.at),
+      } satisfies MistakeRecord;
+    })
+    .filter((m): m is MistakeRecord => m !== null)
+    .slice(0, 60);
+}
+
+function stringList(value: unknown, cap: number): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((v): v is string => typeof v === 'string'))]
+    .map((v) => v.slice(0, 64))
+    .slice(0, cap);
+}
+
+const MAX_SCRATCH_DRAWING_CHARS = 400_000;
+
+function normalizeScratch(
+  value: unknown,
+): Record<string, DetectiveScratch> {
+  const raw = asRecord(value);
+  const scratch: Record<string, DetectiveScratch> = {};
+  for (const [clueId, entry] of Object.entries(raw).slice(0, 12)) {
+    const r = asRecord(entry);
+    const note = typeof r.note === 'string' ? r.note.slice(0, 500) : '';
+    const drawing =
+      typeof r.drawing === 'string' &&
+      r.drawing.startsWith('data:image/') &&
+      r.drawing.length <= MAX_SCRATCH_DRAWING_CHARS
+        ? r.drawing
+        : '';
+    if (note || drawing) scratch[clueId.slice(0, 64)] = { note, drawing };
+  }
+  return scratch;
+}
+
+/**
+ * Normalize the half-finished case. Old saves ({caseId, clueIndex}
+ * only) upgrade safely: resume lands on the intro of that clue with
+ * fresh stage state, exactly as before. New saves round-trip whole.
+ */
+export function normalizeCurrent(value: unknown): DetectiveCurrent | null {
+  const r = asRecord(value);
+  if (typeof r.caseId !== 'string' || !r.caseId) return null;
+  const caseId = r.caseId.slice(0, 64);
+  const stagesRaw = asRecord(r.attemptStages);
+  const attemptStages = freshAttemptStages();
+  for (const stage of DETECTIVE_STAGES) {
+    if (stagesRaw[stage] !== undefined) {
+      attemptStages[stage] = normalizeStageStat(stagesRaw[stage]);
+    }
+  }
+  const conclusionRaw = asRecord(r.conclusionSel);
+  const conclusionSel: Record<string, string> = {};
+  for (const [field, option] of Object.entries(conclusionRaw).slice(0, 8)) {
+    if (typeof option === 'string') {
+      conclusionSel[field.slice(0, 64)] = option.slice(0, 64);
+    }
+  }
+  return {
+    caseId,
+    clueIndex: Math.min(11, nonNeg(r.clueIndex)),
+    updatedAt: nonNeg(r.updatedAt),
+    view: pick(r.view, DETECTIVE_CASE_VIEWS, 'intro'),
+    stage: pick(r.stage, DETECTIVE_STAGES, 'unknown'),
+    dataSelected: stringList(r.dataSelected, 12),
+    input: typeof r.input === 'string' ? r.input.slice(0, 12) : '',
+    planDone: r.planDone === true,
+    combined: r.combined === true,
+    hintLevel: Math.min(3, nonNeg(r.hintLevel)),
+    stageMistakes: nonNeg(r.stageMistakes),
+    stageHints: nonNeg(r.stageHints),
+    attemptStages,
+    attemptCategories: normalizeCategories(r.attemptCategories),
+    attemptMistakes: normalizeMistakes(r.attemptMistakes, caseId),
+    attemptHints: nonNeg(r.attemptHints),
+    cluesSolved: stringList(r.cluesSolved, 12),
+    conclusionSel,
+    evidenceSel: stringList(r.evidenceSel, 12),
+    scratch: normalizeScratch(r.scratch),
+    activeMs: Math.min(86_400_000, nonNeg(r.activeMs)),
+    totalMs: Math.min(86_400_000, nonNeg(r.totalMs)),
+  };
+}
+
 function normalizeAttempt(value: unknown): CaseAttempt | null {
   const r = asRecord(value);
   if (typeof r.id !== 'string' || !r.id) return null;
@@ -333,30 +571,8 @@ function normalizeAttempt(value: unknown): CaseAttempt | null {
   const stagesRaw = asRecord(r.stages);
   const stages = {} as Record<DetectiveStage, StageStat>;
   for (const stage of DETECTIVE_STAGES) stages[stage] = normalizeStageStat(stagesRaw[stage]);
-  const categoriesRaw = asRecord(r.categories);
-  const categories: Partial<Record<DetectiveCategory, StageStat>> = {};
-  for (const category of DETECTIVE_CATEGORIES) {
-    if (categoriesRaw[category] !== undefined) {
-      categories[category] = normalizeStageStat(categoriesRaw[category]);
-    }
-  }
-  const mistakes: MistakeRecord[] = Array.isArray(r.mistakes)
-    ? r.mistakes
-        .map((entry) => {
-          const m = asRecord(entry);
-          if (typeof m.clueId !== 'string') return null;
-          return {
-            caseId: typeof m.caseId === 'string' ? m.caseId : (r.caseId as string),
-            clueId: m.clueId,
-            stage: pick(m.stage, DETECTIVE_STAGES, 'solve'),
-            category: pick(m.category, DETECTIVE_CATEGORIES, 'compound'),
-            chosen: typeof m.chosen === 'string' ? m.chosen.slice(0, 80) : '',
-            at: nonNeg(m.at),
-          } satisfies MistakeRecord;
-        })
-        .filter((m): m is MistakeRecord => m !== null)
-        .slice(0, 60)
-    : [];
+  const categories = normalizeCategories(r.categories);
+  const mistakes = normalizeMistakes(r.mistakes, r.caseId as string);
   return {
     id: r.id.slice(0, 64),
     caseId: r.caseId.slice(0, 64),
@@ -387,15 +603,7 @@ export function normalizeDetectiveState(value: unknown): DetectiveState {
   const history = [...byId.values()]
     .sort((a, b) => a.finishedAt - b.finishedAt || a.id.localeCompare(b.id))
     .slice(-HISTORY_CAP);
-  const currentRaw = asRecord(r.current);
-  const current =
-    typeof currentRaw.caseId === 'string' && currentRaw.caseId
-      ? {
-          caseId: currentRaw.caseId.slice(0, 64),
-          clueIndex: Math.min(11, nonNeg(currentRaw.clueIndex)),
-          updatedAt: nonNeg(currentRaw.updatedAt),
-        }
-      : null;
+  const current = normalizeCurrent(r.current);
   return {
     version: 1,
     avatar: normalizeAvatar(r.avatar),
@@ -403,6 +611,7 @@ export function normalizeDetectiveState(value: unknown): DetectiveState {
     musicUpdatedAt: nonNeg(r.musicUpdatedAt),
     history,
     current,
+    currentUpdatedAt: Math.max(nonNeg(r.currentUpdatedAt), current?.updatedAt ?? 0),
   };
 }
 
@@ -439,15 +648,27 @@ export function mergeDetectiveState(
   const currents = [left.current, right.current].filter(
     (c): c is NonNullable<DetectiveState['current']> => c !== null,
   );
-  const current =
+  // A cleared current (case closed) newer than the other copy's
+  // autosave wins, so closed cases never resurrect as open.
+  const clearedAt = Math.max(
+    left.current ? 0 : left.currentUpdatedAt,
+    right.current ? 0 : right.currentUpdatedAt,
+  );
+  const progressOf = (c: DetectiveCurrent): number =>
+    c.clueIndex * 100 +
+    DETECTIVE_CASE_VIEWS.indexOf(c.view) * 10 +
+    DETECTIVE_STAGES.indexOf(c.stage);
+  const freshest =
     currents.length === 0
       ? null
       : currents.reduce((best, c) =>
           c.updatedAt > best.updatedAt ||
-          (c.updatedAt === best.updatedAt && c.clueIndex > best.clueIndex)
+          (c.updatedAt === best.updatedAt && progressOf(c) > progressOf(best))
             ? c
             : best,
         );
+  const current =
+    freshest && clearedAt >= freshest.updatedAt ? null : freshest;
   return {
     version: 1,
     avatar,
@@ -455,6 +676,11 @@ export function mergeDetectiveState(
     musicUpdatedAt: musicWinner.musicUpdatedAt,
     history,
     current,
+    currentUpdatedAt: Math.max(
+      left.currentUpdatedAt,
+      right.currentUpdatedAt,
+      current?.updatedAt ?? 0,
+    ),
   };
 }
 

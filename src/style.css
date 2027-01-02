@@ -8682,6 +8682,9 @@ body.screen-detective .app {
   text-align: left;
 }
 .dt-files { display: flex; flex-direction: column; gap: 9px; overflow-y: auto; min-height: 0; padding-bottom: 4px; }
+.dt-files > .dt-file { flex: none; flex-wrap: wrap; }
+.dt-files .dt-file-restart { flex: 1 1 100%; }
+.dt-file-main { min-width: 150px; }
 .dt-file {
   display: flex;
   align-items: center;
@@ -8706,6 +8709,30 @@ body.screen-detective .app {
 .dt-file-main strong { font-size: 16.5px; line-height: 1.2; }
 .dt-file-main small { font-weight: 700; opacity: 0.78; }
 .dt-file-stamp { flex: none; font-weight: 900; color: #227a54; transform: rotate(-6deg); }
+.dt-file.open { border-left-color: #f08c00; outline: 2px solid rgba(240, 140, 0, 0.55); }
+.dt-file-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px;
+  background: none; border: 0; padding: 0; font: inherit; color: inherit;
+  text-align: left; cursor: pointer; min-height: 44px;
+}
+.dt-file-open:disabled { cursor: default; }
+.dt-file-restart {
+  flex: none; border: 2px solid rgba(51, 39, 15, 0.35); border-radius: 999px;
+  background: rgba(255, 255, 255, 0.55); color: #5c4300; font: inherit;
+  font-weight: 800; font-size: 13px; padding: 8px 12px; min-height: 44px; cursor: pointer;
+}
+.dt-resume-wrap { display: flex; gap: 8px; align-items: stretch; flex: none; }
+.dt-resume-wrap .dt-resume { flex: 1; }
+.dt-resume small { font-weight: 800; opacity: 0.85; }
+.dt-resume-wrap .dt-file-restart { align-self: center; }
+.dt-confirm {
+  flex: none;
+  border: 2px solid rgba(255, 212, 59, 0.65); border-radius: 16px;
+  background: rgba(92, 46, 30, 0.55); padding: 12px 14px; font-weight: 700;
+}
+.dt-confirm p { margin: 0 0 10px; }
+.dt-confirm-actions { display: flex; flex-direction: column; gap: 8px; }
+.dt-big.dt-danger { background: linear-gradient(180deg, #c0392b, #922b21); color: #fff; }
 .dt-avatar-preview { display: flex; justify-content: center; }
 .dt-name-label { display: flex; flex-direction: column; gap: 5px; font-weight: 900; }
 .dt-name {
