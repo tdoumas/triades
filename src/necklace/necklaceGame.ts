@@ -119,8 +119,12 @@ function shapePath(item: PatternItem): string {
 }
 
 export function patternItemHtml(item: PatternItem): string {
-  const size = item.size === 'big' ? 52 : 40;
-  return `<svg class="nk-item" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${shapePath(item)}</svg>`;
+  // Size carries meaning (odd-one-out, pattern unit), so it must survive
+  // CSS: mark it with a class + data attribute and keep the attribute
+  // size ratio dramatic. Context rules in style.css size .nk-item-big
+  // clearly larger than .nk-item-small in every container.
+  const size = item.size === 'big' ? 68 : 44;
+  return `<svg class="nk-item nk-item-${item.size}" data-size="${item.size}" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">${shapePath(item)}</svg>`;
 }
 
 function gemInnerSvg(gem: RareGem, silhouette: boolean): string {

@@ -8109,9 +8109,19 @@ body.screen-necklace .app {
   padding: 8px 2px;
   background: rgba(255, 255, 255, 0.14);
   cursor: pointer;
-  min-height: 78px;
+  min-height: 88px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.nk-odd-btn .nk-item, .nk-answer-item .nk-item { width: 56px; height: 56px; }
+/* Item size is gameplay information (odd-one-out, pattern unit): big must
+   be unmistakably bigger than small in every container, never clamped
+   to one size. flex:none so a flex row cannot shrink the difference. */
+.nk-item { flex: none; }
+.nk-odd-btn .nk-item-small { width: 44px; height: 44px; }
+.nk-odd-btn .nk-item-big { width: 68px; height: 68px; }
+.nk-answer-item .nk-item-small { width: 52px; height: 52px; }
+.nk-answer-item .nk-item-big { width: 72px; height: 72px; }
 .nk-sym-side { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; justify-content: center; }
 .nk-sym-centre { font-size: 30px; }
 .nk-sequence { flex-wrap: wrap; }
@@ -8207,6 +8217,7 @@ body.screen-necklace .app {
 .nk-answer-item {
   border-radius: 20px;
   aspect-ratio: auto;
+  min-height: 86px;
   background: rgba(255, 255, 255, 0.94);
   display: flex;
   align-items: center;
@@ -8533,7 +8544,8 @@ body.screen-necklace .app {
   width: 64px; height: 64px; border-radius: 16px;
   background: rgba(255,255,255,0.92);
 }
-.nk-matrix-cell .nk-item { width: 50px; height: 50px; }
+.nk-matrix-cell .nk-item-small { width: 50px; height: 50px; }
+.nk-matrix-cell .nk-item-big { width: 62px; height: 62px; }
 .nk-matrix-cell.missing { background: transparent; border: 3px dashed rgba(255,255,255,0.75); color: #ffd43b; font-size: 30px; font-weight: 900; }
 .nk-balance { width: 100%; }
 .nk-balance-beam {
@@ -8550,7 +8562,8 @@ body.screen-necklace .app {
 }
 .nk-balance-pivot { font-size: 40px; padding-top: 26px; }
 .nk-memory { gap: 12px; flex-wrap: wrap; align-content: center; }
-.nk-memory .nk-item { width: 62px; height: 62px; }
+.nk-memory .nk-item-small { width: 62px; height: 62px; }
+.nk-memory .nk-item-big { width: 80px; height: 80px; }
 .nk-memory-hidden {
   display: inline-flex; align-items: center; justify-content: center;
   width: 62px; height: 62px; border-radius: 50%;
@@ -8559,13 +8572,21 @@ body.screen-necklace .app {
 }
 .nk-memory-wait { margin: 0; width: 100%; text-align: center; font-weight: 900; font-size: 19px; padding: 18px 0; }
 .nk-memory-replay { align-self: center; flex: none; }
-.nk-symmetry .nk-item { width: clamp(30px, 9.5vw, 42px); height: clamp(30px, 9.5vw, 42px); }
-.nk-pattern .nk-item { width: clamp(32px, 10vw, 44px); height: clamp(32px, 10vw, 44px); }
+.nk-symmetry .nk-item-small { width: clamp(30px, 9.5vw, 42px); height: clamp(30px, 9.5vw, 42px); }
+.nk-symmetry .nk-item-big { width: clamp(46px, 14vw, 60px); height: clamp(46px, 14vw, 60px); }
+.nk-pattern { gap: 6px; }
+.nk-pattern .nk-item-small { width: clamp(28px, 8.5vw, 40px); height: clamp(28px, 8.5vw, 40px); }
+.nk-pattern .nk-item-big { width: clamp(46px, 13vw, 60px); height: clamp(46px, 13vw, 60px); }
 @media (min-width: 720px) {
   .nk-matrix-cell { width: 84px; height: 84px; }
-  .nk-matrix-cell .nk-item { width: 66px; height: 66px; }
+  .nk-matrix-cell .nk-item-small { width: 66px; height: 66px; }
+  .nk-matrix-cell .nk-item-big { width: 80px; height: 80px; }
   .nk-coin { width: 70px; height: 70px; font-size: 26px; }
-  .nk-memory .nk-item, .nk-memory-hidden { width: 78px; height: 78px; }
+  .nk-memory .nk-item-small, .nk-memory-hidden { width: 78px; height: 78px; }
+  .nk-memory .nk-item-big { width: 96px; height: 96px; }
+  .nk-odd-btn .nk-item-small { width: 56px; height: 56px; }
+  .nk-odd-btn .nk-item-big { width: 84px; height: 84px; }
+  .nk-odd-btn { min-height: 104px; }
 }
 
 /* --- «🕵️ Ο Φάκελος του Αγνώστου» ----------------------------------------
