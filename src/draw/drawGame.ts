@@ -1,3 +1,4 @@
+import { symbolArtHtml } from '../game/gameArt';
 import type { SoundEffect } from '../audio';
 import { stopSpeaking } from '../speech';
 import { friendlyError, isCloudConfigured } from '../cloud/client';
@@ -346,7 +347,7 @@ export class DrawGame {
       const card = cardById(combo[category]);
       return `<span class="draw-combo-chip">
         <span class="draw-combo-cat">${CATEGORY_ICON[category]} ${CATEGORY_LABEL[category]}</span>
-        <span class="draw-combo-emoji" aria-hidden="true">${card?.emoji ?? '❓'}</span>
+        <span class="draw-combo-emoji" aria-hidden="true">${symbolArtHtml(card?.emoji ?? '❓')}</span>
         <span class="draw-combo-label">${escapeHtml(card?.label ?? '')}</span>
       </span>`;
     }).join('');
@@ -512,7 +513,7 @@ export class DrawGame {
           return `<button type="button" class="draw-option${selected ? ' selected' : ''}"
             data-draw-action="guess" data-category="${category}" data-card="${cardId}"
             aria-pressed="${selected}" aria-label="${escapeHtml(card?.label ?? '')}">
-            <span class="draw-option-emoji" aria-hidden="true">${card?.emoji ?? '❓'}</span>
+            <span class="draw-option-emoji" aria-hidden="true">${symbolArtHtml(card?.emoji ?? '❓')}</span>
             <span class="draw-option-label">${escapeHtml(card?.label ?? '')}</span>
           </button>`;
         })

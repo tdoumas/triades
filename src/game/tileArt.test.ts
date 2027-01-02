@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { SYMBOLS } from './symbols';
+import { THEMES } from '../themes';
+// @ts-ignore - node built-in used only by tests
+import { existsSync } from 'node:fs';
 import { readTileArt, saveTileArt, tileArtPath, TILE_ART_KEY } from './tileArt';
 
-describe('classic illustrated tiles', () => {
-  it('maps all 24 original symbols uniquely without changing symbol IDs', () => {
-    const paths = SYMBOLS.map(({ emoji }) => tileArtPath('classic', 'illustrated', emoji));
-    expect(paths).toHaveLength(24);
-    expect(paths.every((path) => path?.startsWith('triades-art/'))).toBe(true);
-    expect(new Set(paths).size).toBe(24);
+describe('illustrated tiles', () => {
+  it('maps all 168 original symbols uniquely to committed assets', () => {
+    const paths = THEMES.flatMap(theme => theme.symbols.map(({ emoji }) => tileArtPath(theme.id, 'illustrated', emoji)));
+    expect(paths).toHaveLength(168);
+    expect(paths.every(path => path && existsSync('assets/' + path + '.b64'))).toBe(true);
+    expect(new Set(paths).size).toBe(168);
   });
-  it('preserves emojis for other themes, lite mode and unknown symbols', () => {
-    expect(tileArtPath('forest', 'illustrated', '🍎')).toBeNull();
-    expect(tileArtPath('classic', 'emoji', '🍎')).toBeNull();
-    expect(tileArtPath('classic', 'illustrated', '❓')).toBeNull();
+  it('preserves emoji mode and unknown symbols for every theme', () => {
+    for (const theme of THEMES) {
+      expect(tileArtPath(theme.id, 'emoji', theme.symbols[0]!.emoji)).toBeNull();
+      expect(tileArtPath(theme.id, 'illustrated', '❓')).toBeNull();
+    }
   });
   it('stores the visual mode locally and defaults safely', () => {
     const data = new Map<string, string>();

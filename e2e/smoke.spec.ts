@@ -94,6 +94,10 @@ test('offline: home and a guest game load from the service worker cache', async 
     await expect.poll(() => art.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
     await page.locator('#board .tile.free').first().click();
     await expect(page.locator('#tray .tray-slot.filled')).toHaveCount(1);
+    await page.locator('#settingsBtn').click();
+    await page.locator('[data-theme-id="chinese"]').click();
+    const chinese = page.locator('#board .tile.free img').first();
+    await expect.poll(() => chinese.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0 && img.src.includes('chinese-'))).toBe(true);
   } finally {
     await context.setOffline(false);
   }

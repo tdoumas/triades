@@ -1,3 +1,4 @@
+import { symbolArtHtml } from '../game/gameArt';
 import { escapeHtml } from '../cloud/helpers';
 import { fetchDetectiveFamily, type DetectiveFamilyEntry } from '../cloud/detectiveParent';
 import type { Profile } from '../cloud/types';
@@ -1024,7 +1025,7 @@ export class DetectiveGame {
       const isOpen = current?.caseId === detectiveCase.id;
       return `<div class="dt-file${done ? ' done' : ''}${unlocked ? '' : ' locked'}${isOpen ? ' open' : ''}">
         <button type="button" class="dt-file-open" data-dt="open-case" data-value="${detectiveCase.id}" ${unlocked ? '' : 'disabled'}>
-          <span class="dt-file-icon" aria-hidden="true">${unlocked ? detectiveCase.icon : '🔒'}</span>
+          <span class="dt-file-icon" aria-hidden="true">${unlocked ? symbolArtHtml(detectiveCase.icon) : '🔒'}</span>
           <span class="dt-file-main">
             <strong>Φάκελος ${String(detectiveCase.number).padStart(3, '0')} — ${escapeHtml(detectiveCase.title)}</strong>
             <small>${escapeHtml(detectiveCase.setting)} · ${detectiveCase.clues.length} στοιχεία${detectiveCase.challenge ? ' · ⭐ Φάκελος πρόκλησης' : ''}${isOpen && current ? ` · 💾 ανοιχτός: ${escapeHtml(this.resumeLabel(current).split('· ').slice(1).join('· '))}` : ''}</small>
@@ -1117,7 +1118,7 @@ export class DetectiveGame {
     return `<div class="dt-stage dt-scroll">
       ${this.toolbarHtml()}
       <div class="dt-panel dt-panel-hero">
-        <span class="dt-panel-scene" aria-hidden="true">${detectiveCase.icon}</span>
+        <span class="dt-panel-scene" aria-hidden="true">${symbolArtHtml(detectiveCase.icon)}</span>
         <div>
           <p class="dt-case-kicker">Φάκελος ${String(detectiveCase.number).padStart(3, '0')}${detectiveCase.challenge ? ' · ⭐ Πρόκληση' : ''} · ${escapeHtml(detectiveCase.setting)}</p>
           <h2 class="dt-case-title">${escapeHtml(detectiveCase.title)}</h2>

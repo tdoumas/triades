@@ -1,3 +1,4 @@
+import { symbolArtHtml } from '../game/gameArt';
 import type { SoundEffect } from '../audio';
 import { speakGreek, stopSpeaking } from '../speech';
 import { endCardHtml, quizStars } from '../endCard';
@@ -332,7 +333,7 @@ export class QuizGame {
         (category) => `<button type="button"
           class="quiz-chip${selected === category.id ? ' active' : ''}"
           data-quiz-action="${action}" data-quiz-value="${category.id}"
-          aria-pressed="${selected === category.id}">${category.icon} ${category.label}</button>`,
+          aria-pressed="${selected === category.id}">${symbolArtHtml(category.icon)} ${category.label}</button>`,
       ).join('')}
     </div>`;
   }

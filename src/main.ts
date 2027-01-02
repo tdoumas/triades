@@ -66,10 +66,13 @@ import {
 } from './gameHome';
 import { decideBack, isNavState, navDepth, navState } from './navHistory';
 import { clearTileFace, readTileArt, renderTileFace, saveTileArt, tileArtPath, type TileArt } from './game/tileArt';
+import { gameCoverHtml, installArtFallback, themeIconHtml } from './game/gameArt';
 import './style.css';
 import './game/tileArt.css';
 
 const app = document.getElementById('app') as HTMLDivElement;
+
+installArtFallback();
 
 app.innerHTML = `
   <div class="app">
@@ -90,61 +93,61 @@ app.innerHTML = `
       <div class="home-grid">
       <button id="homeTilesBtn" class="home-card home-card-tiles" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
-        <span class="home-card-art" aria-hidden="true">🧩🍓🦊</span>
+        <span class="home-card-art" aria-hidden="true">${gameCoverHtml('tiles', '🧩🍓🦊')}</span>
         <span class="home-card-name">Τριάδες</span>
         <span class="home-card-sub">Μάζεψε τρία ίδια πλακίδια</span>
       </button>
       <button id="homeSpotBtn" class="home-card home-card-spot" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
-        <span class="home-card-art" aria-hidden="true">🔍🌻🦋</span>
+        <span class="home-card-art" aria-hidden="true">${gameCoverHtml('spot', '🔍🌻🦋')}</span>
         <span class="home-card-name">Βρες τη Διαφορά</span>
         <span class="home-card-sub">Βρες τις διαφορές</span>
       </button>
       <button id="homeDrawBtn" class="home-card home-card-draw" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
-        <span class="home-card-art" aria-hidden="true">🎨🦁🏖️</span>
+        <span class="home-card-art" aria-hidden="true">${gameCoverHtml('draw', '🎨🦁🏖️')}</span>
         <span class="home-card-name">Σκίτσο-Μάντεψε</span>
         <span class="home-card-sub">Ζωγράφισε και μάντεψε</span>
       </button>
       <button id="homeArrowsBtn" class="home-card home-card-arrows" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
-        <span class="home-card-art" aria-hidden="true">🏹🦋🏆</span>
+        <span class="home-card-art" aria-hidden="true">${gameCoverHtml('arrows', '🏹🦋🏆')}</span>
         <span class="home-card-name">Βέλη</span>
         <span class="home-card-sub">Διώξε όλα τα βέλη</span>
       </button>
       <button id="homeQuizBtn" class="home-card home-card-quiz" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
-        <span class="home-card-art" aria-hidden="true">❓🦁🌍</span>
+        <span class="home-card-art" aria-hidden="true">${gameCoverHtml('quiz', '❓🦁🌍')}</span>
         <span class="home-card-name">Κουίζ</span>
         <span class="home-card-sub">Απάντησε γρήγορα και σωστά</span>
       </button>
       <button id="homeLingoBtn" class="home-card home-card-lingo" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
-        <span class="home-card-art" aria-hidden="true">🔤🟩🟨</span>
+        <span class="home-card-art" aria-hidden="true">${gameCoverHtml('lingo', '🔤🟩🟨')}</span>
         <span class="home-card-name">Lingo</span>
         <span class="home-card-sub">Μάντεψε τη λέξη</span>
       </button>
       <button id="homeBlocksBtn" class="home-card home-card-blocks" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
-        <span class="home-card-art" aria-hidden="true">🧱🟧🟦</span>
+        <span class="home-card-art" aria-hidden="true">${gameCoverHtml('blocks', '🧱🟧🟦')}</span>
         <span class="home-card-name">Μπλοκάκια</span>
         <span class="home-card-sub">Γέμισε γραμμές και κουτιά</span>
       </button>
       <button id="homeSolitaireBtn" class="home-card home-card-solitaire" type="button">
         <span class="home-card-badge" aria-hidden="true">⚔️ Μάχη</span>
-        <span class="home-card-art" aria-hidden="true">🃏♥️♠️</span>
+        <span class="home-card-art" aria-hidden="true">${gameCoverHtml('solitaire', '🃏♥️♠️')}</span>
         <span class="home-card-name">Πασιέντζα</span>
         <span class="home-card-sub">Βάλε όλα τα φύλλα στις βάσεις</span>
       </button>
       <button id="homeNecklaceBtn" class="home-card home-card-necklace" type="button">
         <span class="home-card-badge" aria-hidden="true">🧚 Αποστολές</span>
-        <span class="home-card-art" aria-hidden="true">🧚💎🔮</span>
+        <span class="home-card-art" aria-hidden="true">${gameCoverHtml('necklace', '🧚💎🔮')}</span>
         <span class="home-card-name">Το Κολιέ της Νεράιδας</span>
         <span class="home-card-sub">Μπίλιες, μαθηματικά και λογική</span>
       </button>
       <button id="homeDetectiveBtn" class="home-card home-card-detective" type="button">
         <span class="home-card-badge" aria-hidden="true">🔍 Υποθέσεις</span>
-        <span class="home-card-art" aria-hidden="true">🕵️🔎🗂️</span>
+        <span class="home-card-art" aria-hidden="true">${gameCoverHtml('detective', '🕵️🔎🗂️')}</span>
         <span class="home-card-name">Ο Φάκελος του Αγνώστου</span>
         <span class="home-card-sub">Υποθέσεις που λύνονται με μαθηματικά</span>
       </button>
@@ -555,7 +558,7 @@ function renderThemeSelector(): void {
     const active = theme.id === progress.theme;
     return `<button type="button" class="theme-btn${active ? ' active' : ''}" data-theme-id="${theme.id}"
       aria-pressed="${active}" aria-label="Θέμα ${theme.label}">
-      <span aria-hidden="true">${theme.icon}</span> ${theme.label}
+      <span aria-hidden="true">${themeIconHtml(theme.id, theme.icon)}</span> ${theme.label}
     </button>`;
   }).join('');
 }
@@ -1039,12 +1042,12 @@ function showSettings(): void {
        <h3>Θέμα</h3>
        <div id="themeSelector" class="theme-selector" role="group" aria-label="Επιλογή θέματος"></div>
        <div class="tile-art-setting">
-         <h3>Γραφικά Τριάδων</h3>
-         <div class="tile-art-options" role="group" aria-label="Γραφικά Τριάδων">
+         <h3>Γραφικά παιχνιδιών</h3>
+         <div class="tile-art-options" role="group" aria-label="Γραφικά παιχνιδιών">
            <button type="button" class="theme-btn" data-tile-art-mode="illustrated">Εικονογράφηση</button>
            <button type="button" class="theme-btn" data-tile-art-mode="emoji">Emoji</button>
          </div>
-         <p class="settings-note">Η εικονογράφηση είναι διαθέσιμη στο Κλασικό θέμα. Η επιλογή ισχύει σε αυτή τη συσκευή.</p>
+         <p class="settings-note">Η επιλογή ισχύει για όλα τα παιχνίδια σε αυτή τη συσκευή.</p>
        </div>
      </div>
      <div class="settings-section">
@@ -1618,7 +1621,7 @@ function renderGameHome(): void {
          ${isSoloOnly(currentGameHome) ? '' : '<button type="button" class="game-home-speak" data-game-home="leaderboard">🏆 Βαθμολογία οικογένειας</button>'}`;
   $('gameHomeScreen').innerHTML = `
     <div class="game-home-header ${game.cardClass}">
-      <span class="game-home-art" aria-hidden="true">${game.art}</span>
+      <span class="game-home-art" aria-hidden="true">${gameCoverHtml(currentGameHome, game.art)}</span>
       <span class="game-home-name">${game.name}</span>
       <span class="game-home-sub">${game.sub}</span>
     </div>

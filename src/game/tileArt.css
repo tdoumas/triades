@@ -1,5 +1,4 @@
-/* Illustrated classic is a device visual preference only. Everything is
-   scoped so the other six themes and nine other games remain unchanged. */
+/* Illustrated art is a device-only visual preference. */
 .tile-art-setting { margin-top: 16px; }
 .tile-art-options { display: flex; gap: 8px; flex-wrap: wrap; }
 .tile-art-options .theme-btn { flex: 1; justify-content: center; min-height: 44px; font-size: 13px; }
@@ -15,7 +14,7 @@
   pointer-events: none;
   user-select: none;
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tray-slot > span {
+:root[data-tile-art='illustrated'] .tile-game .tray-slot > span {
   display: grid;
   place-items: center;
   width: 100%;
@@ -24,71 +23,169 @@
   min-height: 0;
 }
 
-:root[data-theme='classic'][data-tile-art='illustrated'] body.screen-tiles {
-  background: #c4e7d4 url('/triades-art/garden.webp') center / cover no-repeat fixed;
+:root[data-tile-art='illustrated'] body.screen-tiles {
+  background: var(--art-bg) var(--art-scene) center / cover no-repeat fixed;
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tile-face,
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tray-slot.filled {
+:root[data-tile-art='illustrated'] .tile-game .tile-face,
+:root[data-tile-art='illustrated'] .tile-game .tray-slot.filled {
   background: linear-gradient(160deg, #fffef9 18%, hsl(var(--hue) 65% 91%));
   border-color: hsl(var(--hue) 40% 42%);
   border-radius: 22%;
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tile.covered .tile-face {
+:root[data-tile-art='illustrated'] .tile-game .tile.covered .tile-face {
   background: linear-gradient(160deg, #e0e9e3, #a4b8af);
   border-color: #687f76;
   filter: saturate(.38) brightness(.87);
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tile.hinted .tile-face,
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tile.hinted-soft .tile-face {
+:root[data-tile-art='illustrated'] .tile-game .tile.hinted .tile-face,
+:root[data-tile-art='illustrated'] .tile-game .tile.hinted-soft .tile-face {
   border-color: #ffd43b;
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tray {
-  background: linear-gradient(165deg, #345b54, #183d35);
+:root[data-tile-art='illustrated'] .tile-game .tray {
+  background: linear-gradient(165deg, var(--art-light), var(--art-dark));
   border-color: #ecf7d8;
   box-shadow: 0 5px 0 #16372c, 0 9px 16px #16372c44, inset 0 1px 0 #ffffff66;
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tray.danger {
+:root[data-tile-art='illustrated'] .tile-game .tray.danger {
   box-shadow: 0 0 0 3px #ff5252, 0 5px 0 #16372c, 0 9px 16px #16372c44;
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tray-slot.empty {
-  background: #15362f;
+:root[data-tile-art='illustrated'] .tile-game .tray-slot.empty {
+  background: var(--art-dark);
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tiles-pill,
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tiles-restart-btn {
-  background: #204d40;
+:root[data-tile-art='illustrated'] .tile-game .tiles-pill,
+:root[data-tile-art='illustrated'] .tile-game .tiles-restart-btn {
+  background: var(--art-dark);
   border-color: #f2f7e3;
   box-shadow: 0 3px 6px #173a3038;
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tiles-level-pill {
+:root[data-tile-art='illustrated'] .tile-game .tiles-level-pill {
   background: #fffaf0;
-  color: #204d40;
+  color: var(--art-dark);
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .booster-btn {
-  background: radial-gradient(circle at 32% 22%, #6bbda3, #227861 70%);
+:root[data-tile-art='illustrated'] .tile-game .booster-btn {
+  background: radial-gradient(circle at 32% 22%, var(--art-light), var(--art-dark) 70%);
   border-color: #e7f6d5;
   box-shadow: 0 5px 0 #174e40, 0 8px 14px #174e4055;
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game #hintBtn {
+:root[data-tile-art='illustrated'] .tile-game #hintBtn {
   background: radial-gradient(circle at 32% 22%, #ffe6a1, #d4822c 70%);
   box-shadow: 0 5px 0 #8e4a1f, 0 8px 14px #8e4a1f55;
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game #shuffleBtn {
+:root[data-tile-art='illustrated'] .tile-game #shuffleBtn {
   background: radial-gradient(circle at 32% 22%, #9dd5f6, #407bb2 70%);
   box-shadow: 0 5px 0 #305782, 0 8px 14px #30578255;
 }
-:root[data-theme='classic'][data-tile-art='illustrated'] body.screen-tiles #endCard .endcard {
+:root[data-tile-art='illustrated'] body.screen-tiles #endCard .endcard {
   background: linear-gradient(165deg, #fffdf3, #e7f6df);
   border: 3px solid #e6c380;
   box-shadow: 0 7px 0 #426957, 0 16px 40px #173a3055;
 }
 /* The revised controls use crisp vector glyphs, with the original emoji
-   preserved in every other theme and the legacy appearance. */
+   preserved in the legacy appearance. */
 .booster-art-icon { display: none; }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .booster-emoji { display: none; }
-:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .booster-art-icon {
+:root[data-tile-art='illustrated'] .tile-game .booster-emoji { display: none; }
+:root[data-tile-art='illustrated'] .tile-game .booster-art-icon {
   display: inline-block;
   vertical-align: middle;
   width: 1em;
   height: 1em;
   filter: drop-shadow(0 2px 1px #173a3055);
+}
+
+:root[data-theme='classic'] { --art-scene: url('/triades-art/garden.webp'); --art-bg: #c4e7d4; --art-light: #345b54; --art-dark: #183d35; }
+:root[data-theme='wizard'] { --art-scene: url('/triades-art/wizard-scene.webp'); --art-bg: #261a46; --art-light: #7964a2; --art-dark: #362451; }
+:root[data-theme='forest'] { --art-scene: url('/triades-art/forest-scene.webp'); --art-bg: #b1d6ac; --art-light: #597b50; --art-dark: #214c37; }
+:root[data-theme='platform'] { --art-scene: url('/triades-art/platform-scene.webp'); --art-bg: #344c72; --art-light: #567db0; --art-dark: #24395b; }
+:root[data-theme='food'] { --art-scene: url('/triades-art/food-scene.webp'); --art-bg: #ecd1a9; --art-light: #c0703e; --art-dark: #783a24; }
+:root[data-theme='christmas'] { --art-scene: url('/triades-art/christmas-scene.webp'); --art-bg: #ddebf1; --art-light: #488567; --art-dark: #204a38; }
+:root[data-theme='chinese'] { --art-scene: url('/triades-art/chinese-scene.webp'); --art-bg: #f4e3bf; --art-light: #c46645; --art-dark: #792b29; }
+
+/* Original illustrations and a shared tactile treatment. Existing status colors,
+   game geometry, and the original emoji presentation remain intact. */
+.art-emblem { display: inline-block; vertical-align: middle; }
+.art-picture { display: none; }
+:root[data-tile-art='illustrated'] .art-emblem:not(.art-failed) {
+  display: inline-grid; place-items: center; width: 1.15em; height: 1.15em;
+}
+:root[data-tile-art='illustrated'] .art-emblem:not(.art-failed) .art-emoji { display: none; }
+:root[data-tile-art='illustrated'] .art-emblem:not(.art-failed) .art-picture {
+  display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none;
+}
+:root[data-tile-art='illustrated'] .home-card-art .art-emblem:not(.art-failed) {
+  width: clamp(42px, 8.2vh, 85px); height: clamp(42px, 8.2vh, 85px);
+}
+:root[data-tile-art='illustrated'] .game-home-art .art-emblem:not(.art-failed) {
+  width: clamp(58px, 10vh, 94px); height: clamp(58px, 10vh, 94px);
+}
+:root[data-tile-art='illustrated'] .home-card,
+:root[data-tile-art='illustrated'] .game-home-header {
+  background-image: radial-gradient(ellipse at 50% 0%, #fff5 0%, transparent 68%),
+    linear-gradient(155deg, var(--cover-light), var(--cover-dark));
+}
+:root[data-tile-art='illustrated'] .home-card::before,
+:root[data-tile-art='illustrated'] .game-home-header::before { opacity: .25; }
+.home-card-tiles { --cover-light: #449a78; --cover-dark: #1c5943; }
+.home-card-spot { --cover-light: #d3efce; --cover-dark: #75b397; }
+.home-card-draw { --cover-light: #ffebcf; --cover-dark: #dfa5c6; }
+.home-card-arrows { --cover-light: #fff3d4; --cover-dark: #d7ba81; }
+.home-card-quiz { --cover-light: #ffebda; --cover-dark: #d5b5e7; }
+.home-card-lingo { --cover-light: #e4f6cf; --cover-dark: #9dcac8; }
+.home-card-blocks { --cover-light: #6189c2; --cover-dark: #334d82; }
+.home-card-solitaire { --cover-light: #58957d; --cover-dark: #245c53; }
+.home-card-necklace { --cover-light: #b490df; --cover-dark: #6b459d; }
+.home-card-detective { --cover-light: #e9d2a4; --cover-dark: #b69a68; }
+:root[data-tile-art='illustrated'] .home-card-tiles,
+:root[data-tile-art='illustrated'] .home-card-blocks,
+:root[data-tile-art='illustrated'] .home-card-solitaire,
+:root[data-tile-art='illustrated'] .home-card-necklace { color: white; }
+:root[data-tile-art='illustrated'] .home-card-detective { color: #38291c; }
+
+:root[data-tile-art='illustrated'] .spot-panel {
+  border-color: #f2dfb9; box-shadow: 0 3px 0 #79674b, 0 5px 12px #122e3744;
+}
+:root[data-tile-art='illustrated'] .draw-canvas {
+  box-shadow: 0 3px 0 #9c8058, 0 6px 15px #523b402e;
+}
+:root[data-tile-art='illustrated'] .arrows-board {
+  box-shadow: 0 4px 0 #947d5b, 0 7px 16px #473c3333;
+}
+:root[data-tile-art='illustrated'] .quiz-stage .quiz-question-card {
+  box-shadow: inset 0 1px 0 #ffffff45, 0 4px 10px #101a3944;
+}
+:root[data-tile-art='illustrated'] .lingo-tile,
+:root[data-tile-art='illustrated'] .lingo-key {
+  box-shadow: inset 0 2px 0 #ffffff40, inset 0 -3px 0 #00000022;
+}
+:root[data-tile-art='illustrated'] .blocks-cell.filled,
+:root[data-tile-art='illustrated'] .blocks-piece-cell {
+  box-shadow: inset 0 2px 0 #ffffff66, inset 0 -3px 0 #00000030, inset 2px 0 0 #ffffff25;
+}
+:root[data-tile-art='illustrated'] .sol-card:not(.face-down):not(.hinted):not(.selected) {
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 4px #102f3944;
+}
+:root[data-tile-art='illustrated'] .nk-answer:not(.wrong):not(.reveal) {
+  box-shadow: inset 0 2px 0 #ffffff9e, inset 0 -5px 0 #38216a38, 0 3px 7px #130a3638;
+}
+:root[data-tile-art='illustrated'] .dt-file,
+:root[data-tile-art='illustrated'] .dt-clue-card {
+  box-shadow: inset 0 1px 0 #ffffff80, 0 3px 8px #281a1c30;
+}
+@media (max-height: 700px) {
+  :root[data-tile-art='illustrated'] .home-card-art .art-emblem:not(.art-failed) {
+    width: 36px; height: 36px;
+  }
+}
+/* Keep the compact labels readable on the smallest supported hub. */
+:root[data-tile-art='illustrated'] .home-card-badge { z-index: 1; }
+@media (max-width: 719px) {
+  :root[data-tile-art='illustrated'] .home-card-necklace .home-card-art .art-emblem:not(.art-failed),
+  :root[data-tile-art='illustrated'] .home-card-detective .home-card-art .art-emblem:not(.art-failed) {
+    width: clamp(36px, 6.7vh, 60px); height: clamp(36px, 6.7vh, 60px);
+  }
+}
+@media (max-height: 700px) and (max-width: 719px) {
+  :root[data-tile-art='illustrated'] .home-card-necklace .home-card-art .art-emblem:not(.art-failed),
+  :root[data-tile-art='illustrated'] .home-card-detective .home-card-art .art-emblem:not(.art-failed) {
+    width: 31px; height: 31px;
+  }
 }
