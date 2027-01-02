@@ -52,8 +52,12 @@ describe('detective registry audit', () => {
   });
 
   it('progress sync carries the detective column with staged fallback', () => {
-    expect(sync).toContain('necklace,detective,updated_at');
-    expect(sync).toContain('PROGRESS_COLUMNS_NO_DETECTIVE');
+    // Column sets are built per stage (full / no detective / legacy)
+    // and carry the row version for optimistic concurrency.
+    expect(sync).toContain("columns.push('necklace')");
+    expect(sync).toContain("columns.push('detective')");
+    expect(sync).toContain("columns.push('version')");
+    expect(sync).toContain('ProgressColumnStage');
   });
 
   it('autosaves the open case and never restarts it silently', () => {

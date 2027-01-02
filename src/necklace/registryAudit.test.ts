@@ -74,7 +74,9 @@ describe('necklace v3 world audit', () => {
     }
     expect(total).toBeLessThan(260_000);
     const vite = fs.readFileSync(new URL('../../vite.config.ts', import.meta.url), 'utf8');
-    expect(vite).toContain("'solitaire', 'necklace'");
+    expect(vite).toContain("{ dir: 'solitaire', suffix: '.webp.b64' }");
+    expect(vite).toContain("{ dir: 'necklace', suffix: '.webp.b64' }");
+    expect(vite).toContain("{ dir: 'icons', suffix: '.png.b64' }");
     const gitignore = fs.readFileSync(new URL('../../.gitignore', import.meta.url), 'utf8');
     expect(gitignore).toContain('public/necklace/*.webp');
   });

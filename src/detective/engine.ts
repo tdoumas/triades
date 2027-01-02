@@ -411,6 +411,26 @@ export class ActiveTimer {
 
 // -------------------------------------------------------------- normalize
 
+/** Canonical JSON (sorted keys) so tie-breaks never depend on the order
+ * two copies of the state were passed to a merge. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).sort(
+      ([a], [b]) => a.localeCompare(b),
+    );
+    return `{${entries
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/** Deterministic winner of two same-timestamp copies. */
+function deterministicWinner<T>(a: T, b: T): T {
+  return canonical(a) >= canonical(b) ? a : b;
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -597,7 +617,12 @@ export function normalizeDetectiveState(value: unknown): DetectiveState {
   if (Array.isArray(r.history)) {
     for (const entry of r.history) {
       const attempt = normalizeAttempt(entry);
-      if (attempt && !byId.has(attempt.id)) byId.set(attempt.id, attempt);
+      if (!attempt) continue;
+      const existing = byId.get(attempt.id);
+      byId.set(
+        attempt.id,
+        existing ? deterministicWinner(existing, attempt) : attempt,
+      );
     }
   }
   const history = [...byId.values()]
@@ -630,21 +655,31 @@ export function mergeDetectiveState(
   const right = normalizeDetectiveState(b);
   const byId = new Map<string, CaseAttempt>();
   for (const attempt of [...left.history, ...right.history]) {
-    if (!byId.has(attempt.id)) byId.set(attempt.id, attempt);
+    const existing = byId.get(attempt.id);
+    byId.set(
+      attempt.id,
+      existing ? deterministicWinner(existing, attempt) : attempt,
+    );
   }
   const history = [...byId.values()]
     .sort((x, y) => x.finishedAt - y.finishedAt || x.id.localeCompare(y.id))
     .slice(-HISTORY_CAP);
   const avatar =
     left.avatar.updatedAt === right.avatar.updatedAt
-      ? left.avatar.name >= right.avatar.name
-        ? left.avatar
-        : right.avatar
+      ? deterministicWinner(left.avatar, right.avatar)
       : left.avatar.updatedAt > right.avatar.updatedAt
         ? left.avatar
         : right.avatar;
-  const musicWinner =
-    left.musicUpdatedAt >= right.musicUpdatedAt ? left : right;
+  // Same timestamp, different switch position: there is no newer copy,
+  // so break the tie deterministically (music on) instead of letting
+  // the argument order decide.
+  const musicOn =
+    left.musicUpdatedAt === right.musicUpdatedAt
+      ? left.musicOn || right.musicOn
+      : left.musicUpdatedAt > right.musicUpdatedAt
+        ? left.musicOn
+        : right.musicOn;
+  const musicUpdatedAt = Math.max(left.musicUpdatedAt, right.musicUpdatedAt);
   const currents = [left.current, right.current].filter(
     (c): c is NonNullable<DetectiveState['current']> => c !== null,
   );
@@ -661,19 +696,22 @@ export function mergeDetectiveState(
   const freshest =
     currents.length === 0
       ? null
-      : currents.reduce((best, c) =>
-          c.updatedAt > best.updatedAt ||
-          (c.updatedAt === best.updatedAt && progressOf(c) > progressOf(best))
-            ? c
-            : best,
-        );
+      : currents.reduce((best, c) => {
+          if (c.updatedAt !== best.updatedAt) {
+            return c.updatedAt > best.updatedAt ? c : best;
+          }
+          if (progressOf(c) !== progressOf(best)) {
+            return progressOf(c) > progressOf(best) ? c : best;
+          }
+          return deterministicWinner(best, c);
+        });
   const current =
     freshest && clearedAt >= freshest.updatedAt ? null : freshest;
   return {
     version: 1,
     avatar,
-    musicOn: musicWinner.musicOn,
-    musicUpdatedAt: musicWinner.musicUpdatedAt,
+    musicOn,
+    musicUpdatedAt,
     history,
     current,
     currentUpdatedAt: Math.max(

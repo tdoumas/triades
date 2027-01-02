@@ -411,6 +411,25 @@ export function defaultNecklaceState(): NecklaceState {
   };
 }
 
+/** Canonical JSON (sorted keys) so merge tie-breaks never depend on
+ * the order two copies of the state were passed in. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>).sort(
+      ([a], [b]) => a.localeCompare(b),
+    );
+    return `{${entries
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+function deterministicWinner<T>(a: T, b: T): T {
+  return canonical(a) >= canonical(b) ? a : b;
+}
+
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -565,11 +584,24 @@ export function normalizeNecklaceState(value: unknown): NecklaceState {
         })
         .filter((entry): entry is CompletedNecklace => entry !== null)
     : [];
-  // Dedupe completed by id (keep the earliest record of each).
-  const seen = new Set<string>();
-  const deduped = completed
-    .sort((a, b) => a.completedAt - b.completedAt)
-    .filter((entry) => (seen.has(entry.id) ? false : (seen.add(entry.id), true)));
+  // Dedupe completed by id (keep the earliest record of each; exact
+  // timestamp ties break deterministically, never by input order).
+  const byCompletedId = new Map<string, CompletedNecklace>();
+  for (const entry of completed) {
+    const existing = byCompletedId.get(entry.id);
+    if (
+      !existing ||
+      entry.completedAt < existing.completedAt ||
+      (entry.completedAt === existing.completedAt &&
+        canonical(entry) > canonical(existing))
+    ) {
+      byCompletedId.set(entry.id, entry);
+    }
+  }
+  const seen = new Set(byCompletedId.keys());
+  const deduped = [...byCompletedId.values()].sort(
+    (a, b) => a.completedAt - b.completedAt || a.id.localeCompare(b.id),
+  );
   const categories = { ...defaults.categories };
   const categoriesRaw = asRecord(r.categories);
   for (const category of NECKLACE_CATEGORIES) {
@@ -633,14 +665,20 @@ function mergeCategory(a: CategoryState, b: CategoryState): CategoryState {
   const level =
     totalA === totalB ? Math.max(a.level, b.level) : totalA > totalB ? a.level : b.level;
   const byAt = new Map<number, boolean>();
-  for (const entry of [...a.recent, ...b.recent]) byAt.set(entry.at, entry.helped);
+  for (const entry of [...a.recent, ...b.recent]) {
+    // Same timestamp on both copies: helped wins, order-independently.
+    byAt.set(entry.at, (byAt.get(entry.at) ?? false) || entry.helped);
+  }
   const recent = [...byAt.entries()]
     .map(([at, helped]) => ({ at, helped }))
     .sort((x, y) => x.at - y.at)
     .slice(-8);
   const durationsByAt = new Map<number, number>();
   for (const entry of [...a.durations, ...b.durations]) {
-    durationsByAt.set(entry.at, entry.ms);
+    durationsByAt.set(
+      entry.at,
+      Math.max(durationsByAt.get(entry.at) ?? 0, entry.ms),
+    );
   }
   const durations = [...durationsByAt.entries()]
     .map(([at, ms]) => ({ at, ms }))
@@ -671,7 +709,7 @@ export function mergeNecklaceState(a: NecklaceState, b: NecklaceState): Necklace
       !existing ||
       entry.updatedAt > existing.updatedAt ||
       (entry.updatedAt === existing.updatedAt &&
-        JSON.stringify(entry) > JSON.stringify(existing))
+        canonical(entry) > canonical(existing))
     ) {
       completedById.set(entry.id, entry);
     }
@@ -685,9 +723,16 @@ export function mergeNecklaceState(a: NecklaceState, b: NecklaceState): Necklace
   );
   let current: NecklaceState['current'];
   if (currents.length === 0) {
+    // Tie-break on the cosmetic fields only, so re-merging the result
+    // with either copy cannot flip them.
+    const cosmetics =
+      canonical({ clasp: left.current.clasp, theme: left.current.theme }) >=
+      canonical({ clasp: right.current.clasp, theme: right.current.theme })
+        ? left.current
+        : right.current;
     current = {
       id: `necklace-after-${completed.length}`, marbles: [], startedAt: 0,
-      clasp: left.current.clasp, theme: left.current.theme,
+      clasp: cosmetics.clasp, theme: cosmetics.theme,
     };
   } else if (currents.length === 1) {
     current = currents[0] as NecklaceState['current'];
@@ -701,7 +746,8 @@ export function mergeNecklaceState(a: NecklaceState, b: NecklaceState): Necklace
           ? c1.marbles.length > c2.marbles.length
             ? c1
             : c2
-          : c1.marbles.join(',') >= c2.marbles.join(',')
+          : canonical({ marbles: c1.marbles, clasp: c1.clasp, theme: c1.theme }) >=
+              canonical({ marbles: c2.marbles, clasp: c2.clasp, theme: c2.theme })
             ? c1
             : c2;
       current = { ...winner, startedAt: Math.min(c1.startedAt, c2.startedAt) || winner.startedAt };
@@ -755,7 +801,9 @@ function mergeKindStats(
     const left = a[kind] ?? { firstTry: 0, assisted: 0, durations: [] };
     const right = b[kind] ?? { firstTry: 0, assisted: 0, durations: [] };
     const byAt = new Map<number, number>();
-    for (const entry of [...left.durations, ...right.durations]) byAt.set(entry.at, entry.ms);
+    for (const entry of [...left.durations, ...right.durations]) {
+      byAt.set(entry.at, Math.max(byAt.get(entry.at) ?? 0, entry.ms));
+    }
     out[kind] = {
       firstTry: Math.max(left.firstTry, right.firstTry),
       assisted: Math.max(left.assisted, right.assisted),
@@ -769,9 +817,20 @@ function mergeKindStats(
 }
 
 function mergeWorld(a: NecklaceWorld, b: NecklaceWorld): NecklaceWorld {
+  // Tie-break on the choice fields only: comparing the whole world
+  // would let the max-merged counters flip the winner on a re-merge.
+  const choicesOf = (world: NecklaceWorld) => ({
+    outfit: world.outfit,
+    pet: world.pet,
+    petAccessory: world.petAccessory,
+    clasp: world.clasp,
+    theme: world.theme,
+  });
   const choiceWinner =
     a.choicesUpdatedAt === b.choicesUpdatedAt
-      ? JSON.stringify(a) >= JSON.stringify(b) ? a : b
+      ? canonical(choicesOf(a)) >= canonical(choicesOf(b))
+        ? a
+        : b
       : a.choicesUpdatedAt > b.choicesUpdatedAt ? a : b;
   return {
     bonusStardust: Math.max(a.bonusStardust, b.bonusStardust),

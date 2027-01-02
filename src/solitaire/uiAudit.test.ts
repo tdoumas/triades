@@ -50,7 +50,7 @@ describe('solitaire UI audit', () => {
     }
     expect(total).toBeLessThan(220_000);
     expect(vite).toContain('webp');
-    expect(vite).toContain('decode-solitaire-assets');
+    expect(vite).toContain('decode-base64-assets');
     expect(game).toContain('--sol-bg:url(');
     expect(game).toContain('--sol-back-img:url(');
   });

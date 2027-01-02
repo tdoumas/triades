@@ -74,8 +74,14 @@ import {
   recordGameScore,
   recordSoloWin,
   syncOnLogin,
+  type LoginSyncResult,
   type SoloWinEvent,
 } from './sync';
+import {
+  ProfileGeneration,
+  SingleFlight,
+  completeGuardedSync,
+} from './syncGuard';
 import type { Battle, BattlePlayer, BattleState, Profile } from './types';
 
 export interface BattleSnapshot {
@@ -175,6 +181,10 @@ export class CloudUi {
   private lastCountdownShown = -1;
   private syncTimer: number | null = null;
   private initialized = false;
+  /** Bumped on every profile transition; syncs capture it at start and
+   * may only apply their result while it is still current. */
+  private readonly profileGeneration = new ProfileGeneration();
+  private readonly syncFlight = new SingleFlight<LoginSyncResult>();
 
   constructor(private readonly deps: CloudUiDeps) {
     this.overlay = document.createElement('div');
@@ -217,12 +227,23 @@ export class CloudUi {
       return;
     }
     // Show the cached profile immediately; verify against the session next.
+    const generation = this.profileGeneration.current();
     this.profile = cachedProfile();
     this.updateProfileButton();
     try {
-      this.profile = await currentProfile();
+      const verified = await currentProfile();
+      // A sign-in/out during verification wins over the session check.
+      if (!this.profileGeneration.isCurrent(generation)) {
+        this.initialized = true;
+        return;
+      }
+      this.profile = verified;
     } catch {
       // Keep the cached profile; cloud calls will report errors in Greek.
+      if (!this.profileGeneration.isCurrent(generation)) {
+        this.initialized = true;
+        return;
+      }
     }
     this.updateProfileButton();
     this.initialized = true;
@@ -252,12 +273,13 @@ export class CloudUi {
   /** Called by the game after local progress changes (settings/level). */
   queueProgressSoon(): void {
     if (!this.initialized) return;
-    if (!this.profile) {
+    const profile = this.profile;
+    if (!profile) {
       saveGuestSnapshot(this.deps.getProgress());
       return;
     }
-    saveProfileSnapshot(this.profile.id, this.deps.getProgress());
-    queueProgressSync(this.profile, this.deps.getProgress());
+    saveProfileSnapshot(profile.id, this.deps.getProgress());
+    queueProgressSync(profile, this.deps.getProgress());
     if (this.syncTimer !== null) window.clearTimeout(this.syncTimer);
     this.syncTimer = window.setTimeout(() => {
       this.syncTimer = null;
@@ -266,13 +288,14 @@ export class CloudUi {
   }
 
   async handleSoloWin(win: SoloWinEvent): Promise<void> {
-    if (!this.profile) {
+    const profile = this.profile;
+    if (!profile) {
       saveGuestSnapshot(this.deps.getProgress());
       return;
     }
-    saveProfileSnapshot(this.profile.id, this.deps.getProgress());
+    saveProfileSnapshot(profile.id, this.deps.getProgress());
     try {
-      await recordSoloWin(this.profile, this.deps.getProgress(), win);
+      await recordSoloWin(profile, this.deps.getProgress(), win);
     } catch {
       // recordSoloWin queues before flushing, so the win is not lost.
     }
@@ -281,16 +304,20 @@ export class CloudUi {
   /** Records a finished run for the per-game family leaderboard.
    * Guests keep local records only; signed-in profiles queue + flush. */
   handleGameScore(submission: GameScoreSubmission): void {
-    if (!this.profile) return;
-    void recordGameScore(this.profile, submission).catch(() => {
+    const profile = this.profile;
+    if (!profile) return;
+    void recordGameScore(profile, submission).catch(() => {
       // recordGameScore queues before flushing, so the result is not lost.
     });
   }
 
   async handleOnline(): Promise<void> {
-    if (!this.profile) return;
+    const profile = this.profile;
+    if (!profile) return;
     const sent = await this.flushQueueQuietly();
-    if (sent > 0) this.deps.toast('☁️ Η πρόοδός σου συγχρονίστηκε.');
+    if (sent > 0 && this.profile?.id === profile.id) {
+      this.deps.toast('☁️ Η πρόοδός σου συγχρονίστηκε.');
+    }
     if (this.battleSession) void this.refreshBattle();
   }
 
@@ -543,8 +570,7 @@ export class CloudUi {
       void this.withBusy(submit, async () => {
         const result = await createFamily({ displayName, avatar, pin });
         this.createdFamilyCode = result.familyCode;
-        await this.afterAuth(result.profile);
-        this.renderCreatedFamily();
+        if (await this.afterAuth(result.profile)) this.renderCreatedFamily();
       });
     });
   }
@@ -583,8 +609,7 @@ export class CloudUi {
             pin,
           });
           this.selectedJoinProfile = null;
-          await this.afterAuth(loggedIn);
-          this.continueAfterLogin();
+          if (await this.afterAuth(loggedIn)) this.continueAfterLogin();
         });
       });
       container
@@ -719,9 +744,10 @@ export class CloudUi {
       ${this.errorHtml()}`);
 
     this.q<HTMLButtonElement>('#syncNowBtn')?.addEventListener('click', (event) => {
+      const profileId = profile.id;
       void this.withBusy(event.currentTarget as HTMLButtonElement, async () => {
         await this.backgroundSync(true);
-        this.renderLoggedInProfile();
+        if (this.profile?.id === profileId) this.renderLoggedInProfile();
       });
     });
     this.q<HTMLButtonElement>('#switchProfileBtn')?.addEventListener('click', () => {
@@ -913,9 +939,14 @@ export class CloudUi {
   }
 
   private async switchProfile(): Promise<void> {
+    const generation = this.profileGeneration.bump();
+    this.clearSyncTimer();
     this.cleanupBattleSession(true);
-    if (this.profile) saveProfileSnapshot(this.profile.id, this.deps.getProgress());
+    const profile = this.profile;
+    if (profile) saveProfileSnapshot(profile.id, this.deps.getProgress());
     await signOut();
+    // A newer sign-in during sign-out owns the screen now.
+    if (!this.profileGeneration.isCurrent(generation)) return;
     this.deps.applyProgress(loadGuestSnapshot());
     this.profile = null;
     this.familyProfiles = [];
@@ -928,9 +959,13 @@ export class CloudUi {
   }
 
   private async doSignOut(): Promise<void> {
+    const generation = this.profileGeneration.bump();
+    this.clearSyncTimer();
     this.cleanupBattleSession(true);
-    if (this.profile) saveProfileSnapshot(this.profile.id, this.deps.getProgress());
+    const profile = this.profile;
+    if (profile) saveProfileSnapshot(profile.id, this.deps.getProgress());
     await signOut();
+    if (!this.profileGeneration.isCurrent(generation)) return;
     this.deps.applyProgress(loadGuestSnapshot());
     this.profile = null;
     this.familyProfiles = [];
@@ -939,7 +974,37 @@ export class CloudUi {
     this.renderGuestProfile();
   }
 
-  private async afterAuth(profile: Profile): Promise<void> {
+  private clearSyncTimer(): void {
+    if (this.syncTimer !== null) {
+      window.clearTimeout(this.syncTimer);
+      this.syncTimer = null;
+    }
+  }
+
+  private isCurrentProfile(profile: Profile, generation: number): boolean {
+    return (
+      this.profileGeneration.isCurrent(generation) &&
+      this.profile?.id === profile.id
+    );
+  }
+
+  /** Single-flight login/background sync per profile + generation:
+   * a manual sync joins the running one instead of racing it. */
+  private runProfileSync(
+    profile: Profile,
+    baseline: Progress,
+    generation: number,
+  ): Promise<LoginSyncResult> {
+    return this.syncFlight.run(`${profile.id}:${generation}`, () =>
+      syncOnLogin(profile, baseline),
+    );
+  }
+
+  /** Returns true when the sync result was applied to the UI (the
+   * profile is still active); false when a profile transition during
+   * the sync made the result stale for the screen. */
+  private async afterAuth(profile: Profile): Promise<boolean> {
+    const generation = this.profileGeneration.bump();
     this.profile = profile;
     this.updateProfileButton();
     // Baseline is this profile's own device snapshot. Guest progress is
@@ -948,18 +1013,31 @@ export class CloudUi {
     const snapshot = loadProfileSnapshot(profile.id);
     const claimGuest = !snapshot && !guestProgressClaimed();
     const baseline = snapshot ?? (claimGuest ? this.deps.getProgress() : defaultProgress());
+    const startLocal = this.deps.getProgress();
+    const complete = (synced: Progress): boolean =>
+      completeGuardedSync({
+        isCurrent: () => this.isCurrentProfile(profile, generation),
+        startLocal,
+        baseline,
+        synced,
+        getLocalProgress: () => this.deps.getProgress(),
+        loadSnapshot: () => loadProfileSnapshot(profile.id),
+        saveSnapshot: (progress) => saveProfileSnapshot(profile.id, progress),
+        applyProgress: (progress) => this.deps.applyProgress(progress),
+      });
     try {
-      const result = await syncOnLogin(profile, baseline);
-      this.deps.applyProgress(result.progress);
-      saveProfileSnapshot(profile.id, result.progress);
+      const result = await this.runProfileSync(profile, baseline, generation);
+      const applied = complete(result.progress);
+      if (!applied) return false;
       if (claimGuest) claimGuestProgress();
       if (result.pending > 0) {
         this.deps.toast('☁️ Μερικές αλλαγές θα συγχρονιστούν όταν υπάρξει σύνδεση.');
       }
+      return true;
     } catch (error) {
-      this.deps.applyProgress(baseline);
-      saveProfileSnapshot(profile.id, baseline);
-      this.deps.toast(friendlyError(error));
+      const applied = complete(baseline);
+      if (applied) this.deps.toast(friendlyError(error));
+      return applied;
     }
   }
 
@@ -977,23 +1055,34 @@ export class CloudUi {
   }
 
   private async backgroundSync(manual = false): Promise<void> {
-    if (!this.profile) return;
+    const profile = this.profile;
+    if (!profile) return;
+    const generation = this.profileGeneration.current();
+    const startLocal = this.deps.getProgress();
+    const baseline = loadProfileSnapshot(profile.id) ?? startLocal;
     try {
-      const baseline =
-        loadProfileSnapshot(this.profile.id) ?? this.deps.getProgress();
-      const result = await syncOnLogin(this.profile, baseline);
-      this.deps.applyProgress(result.progress);
-      saveProfileSnapshot(this.profile.id, result.progress);
-      if (manual) this.deps.toast('☁️ Συγχρονίστηκε!');
+      const result = await this.runProfileSync(profile, baseline, generation);
+      const applied = completeGuardedSync({
+        isCurrent: () => this.isCurrentProfile(profile, generation),
+        startLocal,
+        baseline,
+        synced: result.progress,
+        getLocalProgress: () => this.deps.getProgress(),
+        loadSnapshot: () => loadProfileSnapshot(profile.id),
+        saveSnapshot: (progress) => saveProfileSnapshot(profile.id, progress),
+        applyProgress: (progress) => this.deps.applyProgress(progress),
+      });
+      if (manual && applied) this.deps.toast('☁️ Συγχρονίστηκε!');
     } catch (error) {
-      if (manual) throw error;
+      if (manual && this.isCurrentProfile(profile, generation)) throw error;
     }
   }
 
   private async flushQueueQuietly(): Promise<number> {
-    if (!this.profile) return 0;
+    const profile = this.profile;
+    if (!profile) return 0;
     try {
-      const { sent } = await flushSyncQueue(this.profile);
+      const { sent } = await flushSyncQueue(profile);
       return sent;
     } catch {
       return 0;

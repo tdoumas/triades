@@ -10,30 +10,36 @@ import { VitePWA } from 'vite-plugin-pwa';
 declare const Buffer: { from(data: string, encoding: string): Uint8Array };
 
 /**
- * Illustrated artwork (solitaire, necklace chapter scenes) is stored as
- * base64 text (assets/<game>/*.webp.b64), like the PWA icons, so the
- * repository snapshot stays text-only and no workflow step is needed.
- * This plugin decodes it into public/<game>/*.webp (gitignored) before
- * Vite copies the public directory, so a clean clone builds and
- * precaches the images as usual.
+ * Binary assets are stored as base64 text so the repository snapshot
+ * stays text-only: PWA icons (assets/icons/*.png.b64) and illustrated
+ * artwork (assets/<game>/*.webp.b64). This plugin decodes them into
+ * public/ (gitignored) before Vite copies the public directory, so a
+ * clean clone builds — icons included — and precaches everything as
+ * usual, with no separate workflow step needed.
  */
+const BASE64_ASSET_DIRS: Array<{ dir: string; suffix: string }> = [
+  { dir: 'icons', suffix: '.png.b64' },
+  { dir: 'solitaire', suffix: '.webp.b64' },
+  { dir: 'necklace', suffix: '.webp.b64' },
+];
+
 function decodeBase64Assets(): Plugin {
   let root = '.';
   const decode = (): void => {
-    for (const game of ['solitaire', 'necklace']) {
-      const sourceDir = join(root, 'assets', game);
+    for (const { dir, suffix } of BASE64_ASSET_DIRS) {
+      const sourceDir = join(root, 'assets', dir);
       if (!existsSync(sourceDir)) continue;
-      const targetDir = join(root, 'public', game);
+      const targetDir = join(root, 'public', dir);
       mkdirSync(targetDir, { recursive: true });
       for (const file of readdirSync(sourceDir)) {
-        if (!file.endsWith('.webp.b64')) continue;
+        if (!file.endsWith(suffix)) continue;
         const encoded = readFileSync(join(sourceDir, file), 'utf8');
         writeFileSync(join(targetDir, file.slice(0, -'.b64'.length)), Buffer.from(encoded, 'base64'));
       }
     }
   };
   return {
-    name: 'decode-solitaire-assets',
+    name: 'decode-base64-assets',
     configResolved(config) {
       root = config.root;
       // Also decode here: the dev server snapshots the public file list

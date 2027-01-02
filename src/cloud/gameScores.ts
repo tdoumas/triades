@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase } from './client';
 import { normalizeRole, safeAvatar, sanitizeDisplayName } from './helpers';
 import type { ProfileRole } from './types';
@@ -215,8 +216,9 @@ export async function fetchGameLeaderboard(
  * submission counted, false when it was a duplicate retry. */
 export async function submitGameScoreRpc(
   submission: Required<GameScoreSubmission>,
+  client?: SupabaseClient | null,
 ): Promise<boolean> {
-  const supabase = getSupabase();
+  const supabase = client === undefined ? getSupabase() : client;
   if (!supabase) return false;
   const { data, error } = await supabase.rpc('submit_game_score', {
     p_game: submission.game,
