@@ -1302,6 +1302,59 @@ body.in-battle .board {
   margin: 10px 0 4px;
 }
 
+/* Progress backup/export (profile dialog) */
+.backup-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.backup-import-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 140px;
+  padding: 0 12px;
+  font-size: 15px;
+  text-align: center;
+}
+
+.backup-file-input:focus-visible + .backup-import-label {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.backup-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1.5px solid var(--accent-soft);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin: 10px 0;
+}
+
+.backup-entry label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.backup-entry select {
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 2px solid var(--accent-border);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 16px;
+}
+
 .leaderboard-tabs {
   display: flex;
   flex-wrap: wrap;

@@ -2,6 +2,12 @@
 <html lang="el">
   <head>
     <meta charset="UTF-8" />
+    <!-- CSP: everything is self-hosted (Vite bundle + service worker are
+         external files, no inline script); inline style attributes are
+         used at runtime for game boards, hence style 'unsafe-inline'.
+         The only network peer is Supabase (REST/Auth/Realtime).
+         frame-ancestors is ignored in a meta tag, so it is omitted. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' https://bbajavoprtwdswasxgmh.supabase.co wss://bbajavoprtwdswasxgmh.supabase.co; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#2f9e6e" />
     <meta name="description" content="Τριάδες — πρωτότυπο παιχνίδι ταιριάσματος τριών πλακιδίων. Παίζεται και offline." />

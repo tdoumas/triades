@@ -29,7 +29,18 @@ import {
   subscribeBattle,
   updateBattleProgress,
 } from './battle';
-import { friendlyError, isCloudConfigured } from './client';
+import {
+  BACKUP_MAX_BYTES,
+  BackupError,
+  backupFilename,
+  backupSummary,
+  mergeBackupProgress,
+  parseBackup,
+  serializeBackup,
+  type BackupProfile,
+  type ProgressBackup,
+} from './backup';
+import { friendlyError, getSupabase, isCloudConfigured } from './client';
 import {
   AVATARS,
   MAX_BATTLE_PLAYERS,
@@ -37,6 +48,7 @@ import {
   battleOutcome,
   battleProgressRatio,
   battleShareUrl,
+  cloudRowToProgress,
   countdownSeconds,
   escapeHtml,
   formatDuration,
@@ -479,8 +491,11 @@ export class CloudUi {
       this.setBody(`
         <p>Τα προφίλ δεν είναι διαθέσιμα αυτή τη στιγμή.</p>
         <p>Μπορείς να παίζεις κανονικά ως επισκέπτης· η πρόοδος μένει σε αυτή τη συσκευή.</p>
-        <div class="dialog-actions"><button type="button" class="dialog-btn primary" data-close>Εντάξει</button></div>`);
+        ${this.backupSectionHtml('guest')}
+        <div class="dialog-actions"><button type="button" class="dialog-btn primary" data-close>Εντάξει</button></div>
+        ${this.errorHtml()}`);
       this.bindCloseButtons();
+      this.bindBackupSection('guest');
       return;
     }
     if (this.createdFamilyCode && this.profile) {
@@ -512,7 +527,9 @@ export class CloudUi {
           class="cloud-tab${this.guestTab === 'create' ? ' active' : ''}">Νέα οικογένεια</button>
       </div>
       <div id="guestTabBody"></div>
+      ${this.backupSectionHtml('guest')}
       ${this.errorHtml()}`);
+    this.bindBackupSection('guest');
     this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((button) => {
       button.addEventListener('click', () => {
         this.guestTab = button.dataset.tab === 'create' ? 'create' : 'join';
@@ -740,8 +757,10 @@ export class CloudUi {
              <p class="cloud-hint">Ο κωδικός θυμάται σε αυτή τη συσκευή για γρήγορη αλλαγή προφίλ. Όποιος έχει τη συσκευή βλέπει τα προφίλ, αλλά χρειάζεται το PIN για σύνδεση.</p>`
           : `<p class="cloud-hint">Ο κωδικός δεν είναι αποθηκευμένος σε αυτή τη συσκευή.${isParent ? ' Μπορείς να εκδώσεις νέο παρακάτω.' : ' Ζήτησέ τον από προφίλ γονέα.'}</p>`}
       </section>
+      ${this.backupSectionHtml(isParent ? 'parent' : 'child')}
       ${isParent ? this.parentSectionHtml() : '<p class="cloud-hint">Η διαχείριση προφίλ γίνεται από προφίλ γονέα.</p>'}
       ${this.errorHtml()}`);
+    this.bindBackupSection(isParent ? 'parent' : 'child');
 
     this.q<HTMLButtonElement>('#syncNowBtn')?.addEventListener('click', (event) => {
       const profileId = profile.id;
@@ -936,6 +955,339 @@ export class CloudUi {
       select.onchange = updateResetLabel;
       updateResetLabel();
     }
+  }
+
+  // ------------------------------------------------- backup / export
+
+  private backupSectionHtml(kind: 'guest' | 'parent' | 'child'): string {
+    const hint =
+      kind === 'parent'
+        ? 'Κατέβασε ένα αρχείο με την πρόοδο όλων των προφίλ της οικογένειας, ή εισήγαγε ένα παλιότερο αντίγραφο. Η εισαγωγή συγχωνεύει την πρόοδο και δεν διαγράφει τίποτα.'
+        : kind === 'child'
+          ? 'Κατέβασε ένα αρχείο με την πρόοδό σου, ή εισήγαγε ένα παλιότερο αντίγραφο. Η εισαγωγή συγχωνεύει την πρόοδο και δεν διαγράφει τίποτα.'
+          : 'Κατέβασε ένα αρχείο με την πρόοδο αυτής της συσκευής, ή εισήγαγε ένα παλιότερο αντίγραφο. Η εισαγωγή συγχωνεύει την πρόοδο και δεν διαγράφει τίποτα.';
+    return `
+      <section class="cloud-section" aria-label="Αντίγραφο προόδου">
+        <h3>💾 Αντίγραφο προόδου</h3>
+        <p class="cloud-hint">${hint}</p>
+        <div class="cloud-actions">
+          <button type="button" class="dialog-btn" id="backupExportBtn">⬇️ Κατέβασμα αντιγράφου</button>
+          <input type="file" id="backupImportInput" class="backup-file-input"
+            accept="application/json,.json" aria-label="Επιλογή αρχείου αντιγράφου προόδου" />
+          <label class="dialog-btn backup-import-label" for="backupImportInput">⬆️ Εισαγωγή από αρχείο</label>
+        </div>
+        <p class="cloud-hint">Το αρχείο περιέχει στατιστικά προόδου (επίπεδα, σκορ, κολιέ, υποθέσεις) — κράτησέ το κάπου ασφαλή.</p>
+      </section>`;
+  }
+
+  private bindBackupSection(kind: 'guest' | 'parent' | 'child'): void {
+    this.q<HTMLButtonElement>('#backupExportBtn')?.addEventListener('click', (event) => {
+      const button = event.currentTarget as HTMLButtonElement;
+      void this.withBusy(button, async () => {
+        if (kind === 'parent') await this.exportFamilyBackup();
+        else this.exportOwnBackup(kind);
+      });
+    });
+    const input = this.q<HTMLInputElement>('#backupImportInput');
+    input?.addEventListener('change', () => {
+      const file = input.files?.[0];
+      input.value = '';
+      if (file) void this.onBackupFileChosen(file, kind);
+    });
+  }
+
+  private downloadBackup(profiles: BackupProfile[]): void {
+    const blob = new Blob([serializeBackup(profiles)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = backupFilename();
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    this.deps.toast('💾 Το αντίγραφο προόδου κατέβηκε.');
+  }
+
+  /** Guest: this device's progress. Child: own profile's progress. */
+  private exportOwnBackup(kind: 'guest' | 'child'): void {
+    const profile = kind === 'child' ? this.profile : null;
+    this.downloadBackup([
+      profile
+        ? {
+            profileId: profile.id,
+            displayName: profile.displayName,
+            role: profile.role,
+            progress: this.deps.getProgress(),
+          }
+        : { displayName: 'Επισκέπτης', progress: this.deps.getProgress() },
+    ]);
+  }
+
+  /**
+   * Parent: every family profile. Cloud progress rows are
+   * family-readable; each is merged (monotonically) with this device's
+   * snapshot for that profile, so a not-yet-synced import is included
+   * too. Profiles without a row fall back to snapshot/default. If the
+   * cloud cannot be read, the file is still produced from this device
+   * and the parent is told so.
+   */
+  private async exportFamilyBackup(): Promise<void> {
+    const me = this.profile as Profile;
+    let profiles = this.familyProfiles;
+    let cloudRows = new Map<string, Progress>();
+    let cloudRead = false;
+    try {
+      const fetched = await fetchFamilyProfiles(me.familyId);
+      if (fetched.length > 0) profiles = fetched;
+      const supabase = getSupabase();
+      if (supabase) {
+        const { data, error } = await supabase
+          .from('progress')
+          .select('*')
+          .eq('family_id', me.familyId);
+        if (error) throw error;
+        cloudRows = new Map(
+          (Array.isArray(data) ? data : [])
+            .map((row) => row as Record<string, unknown>)
+            .filter((row) => typeof row.profile_id === 'string')
+            .map((row) => [row.profile_id as string, cloudRowToProgress(row)] as const)
+            .filter((entry): entry is readonly [string, Progress] => entry[1] !== null),
+        );
+        cloudRead = true;
+      }
+    } catch {
+      cloudRead = false;
+    }
+    if (profiles.length === 0) profiles = [me];
+    this.familyProfiles = profiles;
+    const entries: BackupProfile[] = profiles.map((profile) => {
+      const snapshot =
+        profile.id === me.id
+          ? this.deps.getProgress()
+          : loadProfileSnapshot(profile.id);
+      const cloud = cloudRows.get(profile.id) ?? null;
+      const progress = snapshot
+        ? mergeBackupProgress(snapshot, cloud ?? defaultProgress())
+        : (cloud ?? defaultProgress());
+      return {
+        profileId: profile.id,
+        displayName: profile.displayName,
+        role: profile.role,
+        progress,
+      };
+    });
+    this.downloadBackup(entries);
+    if (!cloudRead) {
+      this.deps.toast(
+        '⚠️ Δεν μπόρεσα να διαβάσω το cloud· το αντίγραφο έγινε μόνο από αυτή τη συσκευή.',
+      );
+    }
+  }
+
+  private async onBackupFileChosen(
+    file: File,
+    kind: 'guest' | 'parent' | 'child',
+  ): Promise<void> {
+    let backup: ProgressBackup;
+    try {
+      if (file.size > BACKUP_MAX_BYTES) {
+        throw new BackupError(
+          'Το αρχείο είναι πολύ μεγάλο για αντίγραφο προόδου. Έλεγξε ότι διάλεξες το σωστό αρχείο.',
+        );
+      }
+      backup = parseBackup(await file.text());
+    } catch (error) {
+      this.showError(
+        error instanceof BackupError ? error.message : friendlyError(error),
+      );
+      return;
+    }
+    // Import targets: guest/child can only write their own progress;
+    // a parent picks a destination profile per entry.
+    let targets: Array<{ id: string | null; displayName: string; isCurrent: boolean }>;
+    if (kind === 'guest' || !this.profile) {
+      targets = [{ id: null, displayName: 'Επισκέπτης (αυτή η συσκευή)', isCurrent: true }];
+    } else if (kind === 'child') {
+      targets = [
+        { id: this.profile.id, displayName: this.profile.displayName, isCurrent: true },
+      ];
+    } else {
+      const me = this.profile;
+      let profiles = this.familyProfiles;
+      try {
+        const fetched = await fetchFamilyProfiles(me.familyId);
+        if (fetched.length > 0) profiles = fetched;
+      } catch {
+        // Fall back to the cached list; the import itself is local.
+      }
+      if (!profiles.some((profile) => profile.id === me.id)) profiles = [me, ...profiles];
+      this.familyProfiles = profiles;
+      targets = profiles.map((profile) => ({
+        id: profile.id,
+        displayName: profile.displayName,
+        isCurrent: profile.id === me.id,
+      }));
+    }
+    this.renderBackupImportConfirm(backup, kind, targets);
+  }
+
+  private renderBackupImportConfirm(
+    backup: ProgressBackup,
+    kind: 'guest' | 'parent' | 'child',
+    targets: Array<{ id: string | null; displayName: string; isCurrent: boolean }>,
+  ): void {
+    const summary = backupSummary(backup);
+    const exported = Date.parse(backup.exportedAt);
+    const exportedText = Number.isFinite(exported)
+      ? `Αντίγραφο από ${new Date(exported).toLocaleString('el-GR')}`
+      : 'Αντίγραφο χωρίς ημερομηνία.';
+    const defaultTarget = (entry: BackupProfile): string => {
+      const byId = entry.profileId
+        ? targets.find((target) => target.id === entry.profileId)
+        : undefined;
+      if (byId) return byId.id ?? '';
+      const byName = targets.find(
+        (target) =>
+          target.displayName.trim().toLocaleLowerCase('el') ===
+          entry.displayName.trim().toLocaleLowerCase('el'),
+      );
+      if (byName) return byName.id ?? '';
+      // Single-target flows (guest/child) default to that target; a
+      // parent must choose explicitly for an unmatched entry.
+      return targets.length === 1 ? (targets[0]?.id ?? '') : '__skip__';
+    };
+    this.setBody(`
+      <h3>⬆️ Εισαγωγή αντιγράφου</h3>
+      <p class="cloud-hint">${escapeHtml(exportedText)}</p>
+      <p class="cloud-note">Το αρχείο περιέχει στατιστικά προόδου. Η εισαγωγή κάνει
+        <strong>συγχώνευση</strong>: κρατάει πάντα την καλύτερη πρόοδο (επίπεδα, σκορ,
+        χρόνοι, κολιέ, κλειστές υποθέσεις) και δεν διαγράφει τίποτα. Οι ρυθμίσεις
+        αυτής της συσκευής δεν αλλάζουν.</p>
+      ${kind === 'parent'
+        ? `<p class="cloud-hint">Για άλλο προφίλ, η εισαγωγή αποθηκεύεται σε αυτή τη
+            συσκευή και θα συγχρονιστεί στο cloud όταν συνδεθεί εκείνο το προφίλ
+            εδώ. Για το δικό σου προφίλ συγχρονίζεται αμέσως.</p>`
+        : ''}
+      ${summary.profiles
+        .map((entry, index) => {
+          const backupEntry = backup.profiles[index] as BackupProfile;
+          const selected = defaultTarget(backupEntry);
+          const detail = [
+            `Επίπεδο ${entry.unlockedLevel}`,
+            `${entry.scoredLevels} επίπεδα με σκορ`,
+            entry.necklaceTotalMissions > 0
+              ? `🧚 ${entry.necklaceCompleted} κολιέ · ${entry.necklaceTotalMissions} αποστολές`
+              : '',
+            entry.detectiveClosedCases > 0
+              ? `🕵️ ${entry.detectiveClosedCases} κλειστές υποθέσεις`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          return `
+          <div class="backup-entry">
+            <strong>${escapeHtml(entry.displayName)}</strong>
+            <span class="cloud-hint">${escapeHtml(detail)}</span>
+            <label>Να εισαχθεί σε:
+              <select data-backup-target="${index}" aria-label="Προορισμός για ${escapeHtml(entry.displayName)}">
+                ${targets
+                  .map(
+                    (target) => `<option value="${escapeHtml(target.id ?? '')}"${
+                      selected === (target.id ?? '') ? ' selected' : ''
+                    }>${escapeHtml(target.displayName)}${target.isCurrent && kind !== 'guest' ? ' (εσύ)' : ''}</option>`,
+                  )
+                  .join('')}
+                <option value="__skip__"${selected === '__skip__' ? ' selected' : ''}>— Να μην εισαχθεί —</option>
+              </select>
+            </label>
+          </div>`;
+        })
+        .join('')}
+      <div class="dialog-actions">
+        <button type="button" class="dialog-btn" id="backupImportCancelBtn">Άκυρο</button>
+        <button type="button" class="dialog-btn primary" id="backupImportConfirmBtn">Εισαγωγή</button>
+      </div>
+      ${this.errorHtml()}`);
+    this.q<HTMLButtonElement>('#backupImportCancelBtn')?.addEventListener('click', () => {
+      this.openProfile();
+    });
+    this.q<HTMLButtonElement>('#backupImportConfirmBtn')?.addEventListener(
+      'click',
+      (event) => {
+        void this.withBusy(event.currentTarget as HTMLButtonElement, async () => {
+          await this.applyBackupImport(backup);
+        });
+      },
+    );
+  }
+
+  /**
+   * Applies the confirmed import. Current profile / guest: merge, apply
+   * live, snapshot, and (signed in) queue + flush the cloud sync.
+   * Another family profile: RLS only lets a profile write its own
+   * progress row, so the merge lands in that profile's local snapshot
+   * on this device and syncs when that profile signs in here (the
+   * login merge is monotonic, so nothing is lost either way).
+   */
+  private async applyBackupImport(backup: ProgressBackup): Promise<void> {
+    const me = this.profile;
+    // Accumulate per destination first, so several entries aimed at the
+    // same profile merge in file order and apply once.
+    const byTarget = new Map<string, Progress[]>();
+    backup.profiles.forEach((entry, index) => {
+      const select = this.q<HTMLSelectElement>(`[data-backup-target="${index}"]`);
+      const targetId = select?.value ?? '__skip__';
+      if (targetId === '__skip__') return;
+      const list = byTarget.get(targetId) ?? [];
+      list.push(entry.progress);
+      byTarget.set(targetId, list);
+    });
+    if (byTarget.size === 0) {
+      this.showError('Διάλεξε τουλάχιστον ένα προφίλ προορισμού.');
+      return;
+    }
+    const localOnlyNames: string[] = [];
+    let appliedCurrent = false;
+    for (const [targetId, importedList] of byTarget) {
+      const isGuestTarget = targetId === '' || !me;
+      const isCurrent = !!me && targetId === me.id;
+      let merged = isCurrent || isGuestTarget
+        ? this.deps.getProgress()
+        : (loadProfileSnapshot(targetId) ?? defaultProgress());
+      for (const imported of importedList) {
+        merged = mergeBackupProgress(merged, imported);
+      }
+      if (isGuestTarget) {
+        this.deps.applyProgress(merged);
+        saveGuestSnapshot(merged);
+        appliedCurrent = true;
+      } else if (isCurrent && me) {
+        this.deps.applyProgress(merged);
+        saveProfileSnapshot(me.id, merged);
+        queueProgressSync(me, merged);
+        await this.flushQueueQuietly();
+        appliedCurrent = true;
+      } else {
+        saveProfileSnapshot(targetId, merged);
+        const target = this.familyProfiles.find((profile) => profile.id === targetId);
+        if (target) localOnlyNames.push(target.displayName);
+      }
+    }
+    if (localOnlyNames.length > 0) {
+      this.deps.toast(
+        `💾 Η πρόοδος για ${localOnlyNames.join(', ')} αποθηκεύτηκε σε αυτή τη συσκευή· θα συγχρονιστεί όταν συνδεθεί το προφίλ εδώ.`,
+      );
+    }
+    if (appliedCurrent) {
+      const pending = me ? pendingSyncCount(me.id) : 0;
+      this.deps.toast(
+        pending > 0
+          ? '💾 Το αντίγραφο εισήχθη· θα συγχρονιστεί όταν υπάρξει σύνδεση.'
+          : '💾 Το αντίγραφο εισήχθη και η πρόοδος συγχωνεύτηκε.',
+      );
+    }
+    this.openProfile();
   }
 
   private async switchProfile(): Promise<void> {
