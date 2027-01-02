@@ -4,6 +4,11 @@ import {
   normalizeNecklaceState,
   type NecklaceState,
 } from './necklace/engine';
+import {
+  defaultDetectiveState,
+  normalizeDetectiveState,
+  type DetectiveState,
+} from './detective/engine';
 
 export interface Progress {
   currentLevel: number;
@@ -19,6 +24,8 @@ export interface Progress {
   theme: ThemeId;
   /** «Το Κολιέ της Νεράιδας» state; older progress defaults safely. */
   necklace: NecklaceState;
+  /** «Ο Φάκελος του Αγνώστου» state; older progress defaults safely. */
+  detective: DetectiveState;
 }
 
 const KEY = 'tile-trio-progress-v1';
@@ -34,6 +41,7 @@ export function defaultProgress(): Progress {
     vibration: true,
     theme: DEFAULT_THEME,
     necklace: defaultNecklaceState(),
+    detective: defaultDetectiveState(),
   };
 }
 
@@ -82,6 +90,7 @@ export function normalizeProgress(value: unknown): Progress {
     vibration: booleanOr(parsed.vibration, defaults.vibration),
     theme: normalizeThemeId(parsed.theme),
     necklace: normalizeNecklaceState(parsed.necklace),
+    detective: normalizeDetectiveState(parsed.detective),
   };
 }
 

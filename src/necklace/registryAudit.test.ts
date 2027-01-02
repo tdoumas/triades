@@ -30,7 +30,7 @@ describe('necklace registry audit', () => {
     expect(main).toContain('data-game-home="collection"');
     expect(main).toContain('data-game-home="parent"');
     expect(main).toContain("profile?.role === 'parent'");
-    expect(main).toContain("currentGameHome !== 'necklace'");
+    expect(main).toContain("isSoloOnly(currentGameHome)");
     expect(main).toContain('necklaceRecordRows(progress.necklace)');
   });
 

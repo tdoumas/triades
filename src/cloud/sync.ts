@@ -42,18 +42,26 @@ export function pendingSyncCount(profileId: string): number {
 }
 
 const PROGRESS_COLUMNS =
+  'profile_id,family_id,current_level,unlocked_level,best_scores,best_times_ms,theme,sound,vibration,necklace,detective,updated_at';
+const PROGRESS_COLUMNS_NO_DETECTIVE =
   'profile_id,family_id,current_level,unlocked_level,best_scores,best_times_ms,theme,sound,vibration,necklace,updated_at';
 const PROGRESS_COLUMNS_LEGACY =
   'profile_id,family_id,current_level,unlocked_level,best_scores,best_times_ms,theme,sound,vibration,updated_at';
 
-/** True when the backend has not run the necklace migration yet, so the
- * client keeps syncing everything else instead of failing outright. */
-function isMissingNecklaceColumn(error: { code?: string; message?: string }): boolean {
-  return (
-    error.code === '42703' ||
-    error.code === 'PGRST204' ||
-    /necklace/.test(error.message ?? '')
-  );
+/** True when the backend has not run a solo-game migration yet, so the
+ * client keeps syncing everything else instead of failing outright.
+ * Fallback is staged: drop only the newest column first, so an older
+ * solo game's sync is not paused while a newer migration is pending. */
+function isMissingColumn(
+  error: { code?: string; message?: string },
+  column: 'necklace' | 'detective',
+): boolean {
+  if (error.code !== '42703' && error.code !== 'PGRST204') {
+    return new RegExp(column).test(error.message ?? '');
+  }
+  // A schema-cache error may not name the column; treat it as the
+  // newest column first and let the staged retry find out.
+  return true;
 }
 
 export async function fetchCloudProgress(profile: Profile): Promise<Progress | null> {
@@ -65,7 +73,14 @@ export async function fetchCloudProgress(profile: Profile): Promise<Progress | n
     .eq('profile_id', profile.id)
     .maybeSingle();
   if (!first.error) return cloudRowToProgress(first.data);
-  if (!isMissingNecklaceColumn(first.error)) throw first.error;
+  if (!isMissingColumn(first.error, 'detective')) throw first.error;
+  const second = await supabase
+    .from('progress')
+    .select(PROGRESS_COLUMNS_NO_DETECTIVE)
+    .eq('profile_id', profile.id)
+    .maybeSingle();
+  if (!second.error) return cloudRowToProgress(second.data);
+  if (!isMissingColumn(second.error, 'necklace')) throw second.error;
   const { data, error } = await supabase
     .from('progress')
     .select(PROGRESS_COLUMNS_LEGACY)
@@ -86,12 +101,18 @@ async function upsertProgressRow(
     .from('progress')
     .upsert(row, { onConflict: 'profile_id' });
   if (!error) return;
-  if (!isMissingNecklaceColumn(error)) throw error;
-  const { necklace: _necklace, ...legacyRow } = row;
+  if (!isMissingColumn(error, 'detective')) throw error;
+  const { detective: _detective, ...noDetectiveRow } = row;
   const retry = await supabase
     .from('progress')
+    .upsert(noDetectiveRow, { onConflict: 'profile_id' });
+  if (!retry.error) return;
+  if (!isMissingColumn(retry.error, 'necklace')) throw retry.error;
+  const { necklace: _necklace, ...legacyRow } = noDetectiveRow;
+  const lastRetry = await supabase
+    .from('progress')
     .upsert(legacyRow, { onConflict: 'profile_id' });
-  if (retry.error) throw retry.error;
+  if (lastRetry.error) throw lastRetry.error;
 }
 
 /**

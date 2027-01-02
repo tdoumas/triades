@@ -65,3 +65,27 @@ describe('necklace state in progress', () => {
     expect(progress.necklace.focus).toBe('logic');
   });
 });
+
+describe('detective state in progress', () => {
+  it('defaults safely for progress saved before the game existed', () => {
+    const progress = normalizeProgress({ currentLevel: 3, unlockedLevel: 5 });
+    expect(progress.detective.history).toEqual([]);
+    expect(progress.detective.current).toBeNull();
+    expect(progress.detective.musicOn).toBe(true);
+  });
+
+  it('keeps stored detective progress', () => {
+    const progress = normalizeProgress({
+      detective: {
+        avatar: { name: 'Δοκιμή', hair: 'bun', updatedAt: 5 },
+        musicOn: false,
+        musicUpdatedAt: 9,
+        current: { caseId: 'case-1', clueIndex: 2, updatedAt: 7 },
+        history: [],
+      },
+    });
+    expect(progress.detective.avatar.name).toBe('Δοκιμή');
+    expect(progress.detective.musicOn).toBe(false);
+    expect(progress.detective.current?.clueIndex).toBe(2);
+  });
+});

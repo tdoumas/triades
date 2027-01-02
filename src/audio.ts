@@ -19,7 +19,9 @@ export type SoundEffect =
   | 'correct'
   | 'wrong'
   | 'tick'
-  | 'fanfare';
+  | 'fanfare'
+  | 'clue'
+  | 'caseClose';
 
 export interface SoundProfile {
   /** Multiplies every note frequency for the theme's overall register. */
@@ -172,6 +174,20 @@ const EFFECT_NOTES: Record<SoundEffect, Note[]> = {
   ],
   // Quiz: short countdown tick for the last seconds.
   tick: [{ freq: 1175, offset: 0, duration: 0.06, gain: 0.055 }],
+  // Detective: a low, mysterious two-note sting when a clue is found.
+  clue: [
+    { freq: 392, offset: 0, duration: 0.2, gain: 0.07, wave: 'triangle' },
+    { freq: 311, offset: 0.14, duration: 0.34, gain: 0.07, wave: 'triangle' },
+    { freq: 622, offset: 0.3, duration: 0.22, gain: 0.045, wave: 'sine' },
+  ],
+  // Detective: case-closed stamp — thud plus a resolving minor chord.
+  caseClose: [
+    { freq: 130, offset: 0, duration: 0.22, gain: 0.11, wave: 'sine', glideTo: 65 },
+    { freq: 440, offset: 0.16, duration: 0.42, gain: 0.07, wave: 'triangle' },
+    { freq: 523, offset: 0.16, duration: 0.42, gain: 0.06, wave: 'triangle' },
+    { freq: 659, offset: 0.16, duration: 0.5, gain: 0.06, wave: 'triangle' },
+    { freq: 880, offset: 0.34, duration: 0.45, gain: 0.05, wave: 'sine' },
+  ],
   // Quiz: little trumpet-ish fanfare for the final result.
   fanfare: [
     { freq: 523, offset: 0, duration: 0.16, gain: 0.085, wave: 'triangle' },
@@ -318,6 +334,12 @@ export const sounds = {
   },
   fanfare(theme?: ThemeId): void {
     playSound('fanfare', theme);
+  },
+  clue(theme?: ThemeId): void {
+    playSound('clue', theme);
+  },
+  caseClose(theme?: ThemeId): void {
+    playSound('caseClose', theme);
   },
 };
 
@@ -488,7 +510,36 @@ export const MUSIC_PROFILES: Record<ThemeId, MusicProfile> = {
 
 let musicTimer: number | null = null;
 let musicGain: GainNode | null = null;
-let musicTheme: ThemeId = DEFAULT_THEME;
+export type MusicKind = ThemeId | 'detective';
+
+/** Original mysterious minor loop for «Ο Φάκελος του Αγνώστου»:
+ * slow, sparse, low — played only during detective gameplay. */
+export const DETECTIVE_MUSIC: MusicProfile = {
+  tempo: 66,
+  root: 220,
+  wave: 'triangle',
+  bassWave: 'sine',
+  progression: [0, 0, -4, -2, 0, 0, 3, -2],
+  melody: [
+    12, null, null, 15, null, null, 14, null,
+    12, null, null, null, null, null, 10, null,
+    8, null, null, 12, null, null, 10, null,
+    7, null, null, null, null, null, null, null,
+    12, null, null, 15, null, null, 19, null,
+    15, null, null, 14, null, null, 12, null,
+    10, null, null, 12, null, null, 14, null,
+    12, null, null, null, null, null, null, null,
+  ],
+  padTones: [3, 7, 12],
+  arpTones: [12, 15, 19, 15, 12, 15, 14, 15],
+  gain: 0.11,
+};
+
+function musicProfileOf(kind: MusicKind): MusicProfile {
+  return kind === 'detective' ? DETECTIVE_MUSIC : MUSIC_PROFILES[kind];
+}
+
+let musicTheme: MusicKind = DEFAULT_THEME;
 let musicStep = 0;
 let nextStepAt = 0;
 
@@ -516,7 +567,7 @@ function musicNote(
 function scheduleMusic(): void {
   const audio = ctx;
   if (!audio || !musicGain) return;
-  const profile = MUSIC_PROFILES[musicTheme];
+  const profile = musicProfileOf(musicTheme);
   const stepDuration = 60 / profile.tempo / 2;
   while (nextStepAt < audio.currentTime + 0.3) {
     const bar = Math.floor(musicStep / 8) % profile.progression.length;
@@ -554,7 +605,7 @@ function scheduleMusic(): void {
   }
 }
 
-export function startMusic(theme: ThemeId = DEFAULT_THEME): void {
+export function startMusic(theme: MusicKind = DEFAULT_THEME): void {
   try {
     const audio = ensureContext();
     if (!audio) return;
@@ -563,7 +614,7 @@ export function startMusic(theme: ThemeId = DEFAULT_THEME): void {
     musicGain = audio.createGain();
     musicGain.gain.setValueAtTime(0, audio.currentTime);
     musicGain.gain.linearRampToValueAtTime(
-      MUSIC_PROFILES[theme].gain,
+      musicProfileOf(theme).gain,
       audio.currentTime + 0.8,
     );
     musicGain.connect(audio.destination);
@@ -595,7 +646,7 @@ export function setMusicTheme(theme: ThemeId): void {
   musicTheme = theme;
   if (musicGain && ctx) {
     musicGain.gain.linearRampToValueAtTime(
-      MUSIC_PROFILES[theme].gain,
+      musicProfileOf(theme).gain,
       ctx.currentTime + 0.4,
     );
   }

@@ -16,9 +16,9 @@ import {
 } from './gameHome';
 
 describe('game home metadata', () => {
-  it('covers all nine games with help lines', () => {
+  it('covers all ten games with help lines', () => {
     expect(Object.keys(GAMES).sort()).toEqual(
-      ['arrows', 'blocks', 'draw', 'lingo', 'necklace', 'quiz', 'solitaire', 'spot', 'tiles'].sort(),
+      ['arrows', 'blocks', 'detective', 'draw', 'lingo', 'necklace', 'quiz', 'solitaire', 'spot', 'tiles'].sort(),
     );
     for (const game of Object.values(GAMES)) {
       expect(game.help.length).toBeGreaterThanOrEqual(4);

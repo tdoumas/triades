@@ -6,6 +6,7 @@
 
 import { speakGreek, stopSpeaking } from './speech';
 import { NECKLACE_SIZE, stardustTotal, type NecklaceState } from './necklace/engine';
+import { buildReport, type DetectiveState } from './detective/engine';
 
 export type GameId =
   | 'tiles'
@@ -16,7 +17,8 @@ export type GameId =
   | 'lingo'
   | 'blocks'
   | 'solitaire'
-  | 'necklace';
+  | 'necklace'
+  | 'detective';
 
 export interface HelpLine {
   icon: string;
@@ -159,6 +161,20 @@ export const GAMES: Record<GameId, GameInfo> = {
       { icon: '💎', text: 'Στις 10 μπίλιες το κολιέ ολοκληρώνεται και κερδίζεις ένα σπάνιο πετράδι στη μέση!' },
       { icon: '💡', text: 'Αν κάνεις λάθος, δεν χάνεις τίποτα: η νεράιδα βοηθάει με εικόνα και φωνή.' },
       { icon: '🏠', text: 'Παίζεις μόνη σου, χωρίς χρόνο. Μπορείς να σταματήσεις όποτε θέλεις, το κολιέ σε περιμένει!' },
+    ],
+  },
+  detective: {
+    id: 'detective',
+    art: '🕵️🔎🗂️',
+    name: 'Ο Φάκελος του Αγνώστου',
+    sub: 'Υποθέσεις που λύνονται με μαθηματικά',
+    cardClass: 'home-card-detective',
+    help: [
+      { icon: '🗂️', text: 'Είσαι η ντετέκτιβ! Κάθε φάκελος είναι μια υπόθεση σε άλλο μέρος: μυστικός κωδικός, θησαυρός ή μυστήριο.' },
+      { icon: '🔎', text: 'Τα στοιχεία έρχονται ένα ένα. Σε κάθε στοιχείο ρωτάς: τι ψάχνω; Ποιος είναι ο άγνωστος και σε τι μονάδα;' },
+      { icon: '🧩', text: 'Διάλεξε τα χρήσιμα δεδομένα και άφησε έξω τα άσχετα. Μετά στήσε το σχέδιο ή την εξίσωση με □ — αργότερα με x.' },
+      { icon: '✏️', text: 'Λύσε με το αριθμητικό πληκτρολόγιο, χρησιμοποίησε το πρόχειρο για σχέδιο και έλεγξε αν η απάντηση βγάζει νόημα.' },
+      { icon: '💡', text: 'Αν κολλήσεις, οι βοήθειες σπάνε το πρόβλημα σε κομμάτια — χωρίς απώλεια και χωρίς χρονόμετρο. Κλείσε φακέλους και ανέβα βαθμό ντετέκτιβ!' },
     ],
   },
 };
@@ -457,6 +473,28 @@ export function necklaceRecordRows(state: NecklaceState): RecordRow[] {
     {
       label: '✨ Αστερόσκονη',
       value: stardustTotal(state) > 0 ? String(stardustTotal(state)) : DASH,
+    },
+  ];
+}
+
+/** «Ο Φάκελος του Αγνώστου» records = rank + closed files, never a score. */
+export function detectiveRecordRows(state: DetectiveState): RecordRow[] {
+  const report = buildReport(state);
+  return [
+    { label: `${report.rank.icon} Βαθμός ντετέκτιβ`, value: report.rank.title },
+    {
+      label: '🗂️ Κλεισμένοι φάκελοι',
+      value: report.closedCases > 0 ? String(report.closedCases) : DASH,
+    },
+    {
+      label: '🔎 Υποθέσεις που έλυσες',
+      value: report.attempts > 0 ? String(report.attempts) : DASH,
+    },
+    {
+      label: '🎖️ Επόμενος βαθμός',
+      value: report.nextRank
+        ? `${report.nextRank.icon} ${report.nextRank.title} (${report.nextRank.cases} φάκελοι)`
+        : '👑 Ο ανώτατος βαθμός!',
     },
   ];
 }
