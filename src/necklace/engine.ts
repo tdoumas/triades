@@ -122,6 +122,166 @@ export function nextGem(completedCount: number): RareGem {
   return RARE_GEMS[completedCount % RARE_GEMS.length] as RareGem;
 }
 
+// ------------------------------------------------------------------ world
+
+export interface Chapter {
+  id: string;
+  name: string;
+  icon: string;
+  bg: string;
+  character: string;
+  story: string;
+  request: string;
+}
+
+/** Four story chapters, five necklaces each. Existing necklaces count
+ * retroactively, so a player with 15 is already in the castle chapter. */
+export const CHAPTERS: Chapter[] = [
+  {
+    id: 'garden', name: 'Ο Κήπος της Νεράιδας', icon: '🌸', bg: 'bg-garden',
+    character: 'Η πεταλούδα Λίλα',
+    story: 'Στον κήπο οι γυάλινες μπίλιες λάμπουν ανάμεσα στα λουλούδια.',
+    request: 'Η Λίλα χρειάζεται κολιέ για τη γιορτή των λουλουδιών!',
+  },
+  {
+    id: 'lake', name: 'Η Λίμνη των Αστεριών', icon: '🌙', bg: 'bg-lake',
+    character: 'Ο βάτραχος Τυρκουάζ',
+    story: 'Στη λίμνη τα νούφαρα ανοίγουν όταν πέφτει η αστερόσκονη.',
+    request: 'Ο Τυρκουάζ θέλει κολιέ που να λάμπει στο νερό!',
+  },
+  {
+    id: 'workshop', name: 'Το Εργαστήριο Κοσμημάτων', icon: '💎', bg: 'bg-workshop',
+    character: 'Η κουκουβάγια Σοφία',
+    story: 'Στο εργαστήριο τα πετράδια περιμένουν σε γυάλινα βάζα.',
+    request: 'Η Σοφία φτιάχνει κοσμήματα για όλα τα ζωάκια του δάσους!',
+  },
+  {
+    id: 'castle', name: 'Το Κρυστάλλινο Κάστρο', icon: '🏰', bg: 'bg-castle',
+    character: 'Η πριγκίπισσα Αυγή',
+    story: 'Στο κάστρο οι πύργοι αλλάζουν χρώμα κάθε βράδυ.',
+    request: 'Η Αυγή ετοιμάζει τον χορό των πετραδιών!',
+  },
+];
+export const NECKLACES_PER_CHAPTER = 5;
+
+export interface CosmeticOption {
+  id: string;
+  name: string;
+  icon: string;
+  /** Stardust needed to unlock. */
+  at: number;
+  colors: [string, string];
+}
+
+export const FAIRY_OUTFITS: CosmeticOption[] = [
+  { id: 'violet', name: 'Μωβ φόρεμα', icon: '👗', at: 0, colors: ['#9775fa', '#f783ac'] },
+  { id: 'rose', name: 'Ροζ φόρεμα', icon: '🌸', at: 40, colors: ['#f783ac', '#ffd43b'] },
+  { id: 'lagoon', name: 'Τιρκουάζ φόρεμα', icon: '🌊', at: 90, colors: ['#38d9a9', '#9775fa'] },
+  { id: 'starlight', name: 'Φόρεμα αστεριών', icon: '✨', at: 160, colors: ['#ffd43b', '#845ef7'] },
+  { id: 'rainbow', name: 'Ουράνιο τόξο', icon: '🌈', at: 260, colors: ['#fa5252', '#38d9a9'] },
+];
+export const PETS: CosmeticOption[] = [
+  { id: 'cat', name: 'Γατούλα', icon: '🐱', at: 0, colors: ['#f783ac', '#9775fa'] },
+  { id: 'bunny', name: 'Κουνελάκι', icon: '🐰', at: 50, colors: ['#e5dbff', '#f783ac'] },
+  { id: 'fox', name: 'Αλεπουδάκι', icon: '🦊', at: 110, colors: ['#ffa94d', '#e67700'] },
+  { id: 'owl', name: 'Κουκουβάγια', icon: '🦉', at: 190, colors: ['#9775fa', '#38d9a9'] },
+];
+export const PET_ACCESSORIES: CosmeticOption[] = [
+  { id: 'none', name: 'Χωρίς στολίδι', icon: '🤍', at: 0, colors: ['#ffffff', '#e5dbff'] },
+  { id: 'bow', name: 'Φιόγκος', icon: '🎀', at: 30, colors: ['#f783ac', '#d6336c'] },
+  { id: 'crown', name: 'Κορώνα', icon: '👑', at: 100, colors: ['#ffd43b', '#e67700'] },
+  { id: 'scarf', name: 'Κασκόλ', icon: '🧣', at: 170, colors: ['#38d9a9', '#1971c2'] },
+];
+export const CLASPS: CosmeticOption[] = [
+  { id: 'gold', name: 'Χρυσό κούμπωμα', icon: '⭐', at: 0, colors: ['#ffd43b', '#e67700'] },
+  { id: 'heart', name: 'Καρδιά', icon: '💖', at: 35, colors: ['#f783ac', '#d6336c'] },
+  { id: 'moon', name: 'Φεγγάρι', icon: '🌙', at: 85, colors: ['#e5dbff', '#845ef7'] },
+  { id: 'flower', name: 'Λουλούδι', icon: '🌸', at: 150, colors: ['#ffa8c5', '#38d9a9'] },
+];
+export const NECKLACE_THEMES: CosmeticOption[] = [
+  { id: 'classic', name: 'Κλασικό', icon: '💎', at: 0, colors: ['#9775fa', '#38d9a9'] },
+  { id: 'sunset', name: 'Ηλιοβασίλεμα', icon: '🌅', at: 45, colors: ['#ffa94d', '#f783ac'] },
+  { id: 'ocean', name: 'Ωκεανός', icon: '🐚', at: 95, colors: ['#38d9a9', '#1971c2'] },
+  { id: 'galaxy', name: 'Γαλαξίας', icon: '🌌', at: 180, colors: ['#5f3dc4', '#ffd43b'] },
+];
+export const NECKLACE_NAMES = [
+  'Κολιέ της Αυγής', 'Κολιέ των Αστεριών', 'Κολιέ της Λίμνης',
+  'Κολιέ των Λουλουδιών', 'Κολιέ του Ουράνιου Τόξου', 'Κολιέ της Νεράιδας',
+  'Κολιέ των Ονείρων', 'Κολιέ της Θάλασσας',
+];
+
+export interface NecklaceWorld {
+  /** Bonus stardust from surprise boxes / mini-games (never subtracted). */
+  bonusStardust: number;
+  /** Golden marbles waiting to drop next. */
+  goldenPending: number;
+  goldenEarned: number;
+  surpriseBoxesOpened: number;
+  miniGamesPlayed: number;
+  /** Round number that last paid a mini-game bonus (anti-farming). */
+  lastMiniRewardRound: number;
+  outfit: string;
+  pet: string;
+  petAccessory: string;
+  clasp: string;
+  theme: string;
+  choicesUpdatedAt: number;
+  seenStories: string[];
+}
+
+export function defaultWorld(): NecklaceWorld {
+  return {
+    bonusStardust: 0, goldenPending: 0, goldenEarned: 0,
+    surpriseBoxesOpened: 0, miniGamesPlayed: 0, lastMiniRewardRound: -1,
+    outfit: 'violet', pet: 'cat', petAccessory: 'none',
+    clasp: 'gold', theme: 'classic', choicesUpdatedAt: 0, seenStories: [],
+  };
+}
+
+export interface ChapterProgress {
+  chapter: Chapter;
+  index: number;
+  /** Necklaces completed inside this chapter (0..5). */
+  inChapter: number;
+  /** Chapters fully unlocked (retroactive from completed necklaces). */
+  unlocked: number;
+  /** Necklaces still needed to finish the current chapter. */
+  toNext: number;
+}
+
+export function chapterProgress(completedCount: number): ChapterProgress {
+  const index = Math.min(
+    CHAPTERS.length - 1,
+    Math.floor(Math.max(0, completedCount) / NECKLACES_PER_CHAPTER),
+  );
+  const inChapter = Math.min(
+    NECKLACES_PER_CHAPTER,
+    Math.max(0, completedCount) - index * NECKLACES_PER_CHAPTER,
+  );
+  return {
+    chapter: CHAPTERS[index] as Chapter,
+    index,
+    inChapter,
+    unlocked: index + 1,
+    toNext: NECKLACES_PER_CHAPTER - inChapter,
+  };
+}
+
+export type SurpriseReward = 'stardust' | 'golden' | 'minigame';
+
+/** The three surprise-box rewards offered at round end, rotated by round. */
+export function surpriseRewards(roundsPlayed: number): SurpriseReward[] {
+  const all: SurpriseReward[] = ['stardust', 'golden', 'minigame'];
+  const shift = ((roundsPlayed % 3) + 3) % 3;
+  return [...all.slice(shift), ...all.slice(0, shift)];
+}
+
+export const SURPRISE_LABELS: Record<SurpriseReward, { icon: string; name: string; spoken: string }> = {
+  stardust: { icon: '✨', name: '+5 αστερόσκονη', spoken: 'Κέρδισες πέντε αστερόσκονη!' },
+  golden: { icon: '🟡', name: 'Χρυσή μπίλια', spoken: 'Η επόμενη μπίλια σου θα είναι χρυσή!' },
+  minigame: { icon: '🎈', name: 'Μικρό παιχνίδι', spoken: 'Κέρδισες ένα μικρό παιχνίδι!' },
+};
+
 // ------------------------------------------------------------------ state
 
 export interface CategoryState {
@@ -142,11 +302,22 @@ export interface CompletedNecklace {
   marbles: MarbleId[];
   gemId: string;
   completedAt: number;
+  /** Child-chosen name/clasp/theme; empty/default for older necklaces. */
+  name: string;
+  clasp: string;
+  theme: string;
+  updatedAt: number;
+}
+
+export interface KindStat {
+  firstTry: number;
+  assisted: number;
+  durations: Array<{ at: number; ms: number }>;
 }
 
 export interface NecklaceState {
   version: 1;
-  current: { id: string; marbles: MarbleId[]; startedAt: number };
+  current: { id: string; marbles: MarbleId[]; startedAt: number; clasp: string; theme: string };
   completed: CompletedNecklace[];
   focus: NecklaceFocus;
   focusUpdatedAt: number;
@@ -160,6 +331,9 @@ export interface NecklaceState {
   roundsReconciled: boolean;
   /** Recent mission signatures for anti-repetition, capped at 30. */
   recentSignatures: Array<{ sig: string; at: number }>;
+  /** Per-mission-kind stats for the parent screen (bounded by kind set). */
+  kindStats: Record<string, KindStat>;
+  world: NecklaceWorld;
 }
 
 function emptyCategory(): CategoryState {
@@ -169,7 +343,7 @@ function emptyCategory(): CategoryState {
 export function defaultNecklaceState(): NecklaceState {
   return {
     version: 1,
-    current: { id: 'necklace-start', marbles: [], startedAt: 0 },
+    current: { id: 'necklace-start', marbles: [], startedAt: 0, clasp: 'gold', theme: 'classic' },
     completed: [],
     focus: 'mixed',
     focusUpdatedAt: 0,
@@ -183,6 +357,8 @@ export function defaultNecklaceState(): NecklaceState {
     totalMissions: 0,
     roundsReconciled: true,
     recentSignatures: [],
+    kindStats: {},
+    world: defaultWorld(),
   };
 }
 
@@ -254,6 +430,67 @@ export const MAX_DURATION_MS = 180_000;
 
 const FOCUS_SET = new Set<NecklaceFocus>(['mixed', 'addsub', 'multiplication', 'logic']);
 
+function validChoice(value: unknown, options: CosmeticOption[], fallback: string): string {
+  return typeof value === 'string' && options.some((option) => option.id === value)
+    ? value
+    : fallback;
+}
+
+function normalizeDurations(value: unknown): Array<{ at: number; ms: number }> {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((entry) => {
+      const e = asRecord(entry);
+      return typeof e.at === 'number' && Number.isFinite(e.at) &&
+        typeof e.ms === 'number' && Number.isFinite(e.ms) &&
+        e.ms >= MIN_DURATION_MS && e.ms <= MAX_DURATION_MS
+        ? { at: e.at, ms: Math.round(e.ms) }
+        : null;
+    })
+    .filter((entry): entry is { at: number; ms: number } => entry !== null)
+    .sort((a, b) => a.at - b.at)
+    .slice(-12);
+}
+
+function normalizeKindStats(value: unknown): Record<string, KindStat> {
+  const raw = asRecord(value);
+  const out: Record<string, KindStat> = {};
+  for (const [kind, entry] of Object.entries(raw).slice(0, 40)) {
+    const e = asRecord(entry);
+    out[kind.slice(0, 40)] = {
+      firstTry: nonNegInt(e.firstTry),
+      assisted: nonNegInt(e.assisted),
+      durations: normalizeDurations(e.durations),
+    };
+  }
+  return out;
+}
+
+function normalizeWorld(value: unknown): NecklaceWorld {
+  const r = asRecord(value);
+  const defaults = defaultWorld();
+  return {
+    bonusStardust: nonNegInt(r.bonusStardust),
+    goldenPending: Math.min(5, nonNegInt(r.goldenPending)),
+    goldenEarned: nonNegInt(r.goldenEarned),
+    surpriseBoxesOpened: nonNegInt(r.surpriseBoxesOpened),
+    miniGamesPlayed: nonNegInt(r.miniGamesPlayed),
+    lastMiniRewardRound:
+      typeof r.lastMiniRewardRound === 'number' && Number.isFinite(r.lastMiniRewardRound)
+        ? Math.floor(r.lastMiniRewardRound)
+        : -1,
+    outfit: validChoice(r.outfit, FAIRY_OUTFITS, defaults.outfit),
+    pet: validChoice(r.pet, PETS, defaults.pet),
+    petAccessory: validChoice(r.petAccessory, PET_ACCESSORIES, defaults.petAccessory),
+    clasp: validChoice(r.clasp, CLASPS, defaults.clasp),
+    theme: validChoice(r.theme, NECKLACE_THEMES, defaults.theme),
+    choicesUpdatedAt: nonNegInt(r.choicesUpdatedAt),
+    seenStories: Array.isArray(r.seenStories)
+      ? [...new Set(r.seenStories.filter((x): x is string => typeof x === 'string'))].slice(0, 40)
+      : [],
+  };
+}
+
 /** Safe defaults for missing/older/corrupt state; never throws. */
 export function normalizeNecklaceState(value: unknown): NecklaceState {
   const defaults = defaultNecklaceState();
@@ -271,6 +508,10 @@ export function normalizeNecklaceState(value: unknown): NecklaceState {
             marbles,
             gemId: typeof e.gemId === 'string' ? e.gemId : (RARE_GEMS[0] as RareGem).id,
             completedAt: nonNegInt(e.completedAt),
+            name: typeof e.name === 'string' ? e.name.slice(0, 48) : '',
+            clasp: validChoice(e.clasp, CLASPS, 'gold'),
+            theme: validChoice(e.theme, NECKLACE_THEMES, 'classic'),
+            updatedAt: nonNegInt(e.updatedAt),
           };
         })
         .filter((entry): entry is CompletedNecklace => entry !== null)
@@ -319,6 +560,8 @@ export function normalizeNecklaceState(value: unknown): NecklaceState {
       id: seen.has(currentId) ? `${currentId}-next` : currentId,
       marbles: seen.has(currentId) ? [] : normalizeMarbles(currentRaw.marbles),
       startedAt: nonNegInt(currentRaw.startedAt),
+      clasp: validChoice(currentRaw.clasp, CLASPS, 'gold'),
+      theme: validChoice(currentRaw.theme, NECKLACE_THEMES, 'classic'),
     },
     completed: deduped,
     focus: FOCUS_SET.has(r.focus as NecklaceFocus) ? (r.focus as NecklaceFocus) : 'mixed',
@@ -328,6 +571,8 @@ export function normalizeNecklaceState(value: unknown): NecklaceState {
     totalMissions,
     roundsReconciled: true,
     recentSignatures,
+    kindStats: normalizeKindStats(r.kindStats),
+    world: normalizeWorld(r.world),
   };
 }
 
@@ -373,7 +618,12 @@ export function mergeNecklaceState(a: NecklaceState, b: NecklaceState): Necklace
   const completedById = new Map<string, CompletedNecklace>();
   for (const entry of [...left.completed, ...right.completed]) {
     const existing = completedById.get(entry.id);
-    if (!existing || entry.completedAt < existing.completedAt) {
+    if (
+      !existing ||
+      entry.updatedAt > existing.updatedAt ||
+      (entry.updatedAt === existing.updatedAt &&
+        JSON.stringify(entry) > JSON.stringify(existing))
+    ) {
       completedById.set(entry.id, entry);
     }
   }
@@ -386,7 +636,10 @@ export function mergeNecklaceState(a: NecklaceState, b: NecklaceState): Necklace
   );
   let current: NecklaceState['current'];
   if (currents.length === 0) {
-    current = { id: `necklace-after-${completed.length}`, marbles: [], startedAt: 0 };
+    current = {
+      id: `necklace-after-${completed.length}`, marbles: [], startedAt: 0,
+      clasp: left.current.clasp, theme: left.current.theme,
+    };
   } else if (currents.length === 1) {
     current = currents[0] as NecklaceState['current'];
   } else {
@@ -439,6 +692,52 @@ export function mergeNecklaceState(a: NecklaceState, b: NecklaceState): Necklace
     totalMissions: Math.max(left.totalMissions, right.totalMissions),
     roundsReconciled: true,
     recentSignatures: mergeSignatures(left.recentSignatures, right.recentSignatures),
+    kindStats: mergeKindStats(left.kindStats, right.kindStats),
+    world: mergeWorld(left.world, right.world),
+  };
+}
+
+function mergeKindStats(
+  a: Record<string, KindStat>,
+  b: Record<string, KindStat>,
+): Record<string, KindStat> {
+  const out: Record<string, KindStat> = {};
+  for (const kind of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const left = a[kind] ?? { firstTry: 0, assisted: 0, durations: [] };
+    const right = b[kind] ?? { firstTry: 0, assisted: 0, durations: [] };
+    const byAt = new Map<number, number>();
+    for (const entry of [...left.durations, ...right.durations]) byAt.set(entry.at, entry.ms);
+    out[kind] = {
+      firstTry: Math.max(left.firstTry, right.firstTry),
+      assisted: Math.max(left.assisted, right.assisted),
+      durations: [...byAt.entries()]
+        .map(([at, ms]) => ({ at, ms }))
+        .sort((x, y) => x.at - y.at)
+        .slice(-12),
+    };
+  }
+  return out;
+}
+
+function mergeWorld(a: NecklaceWorld, b: NecklaceWorld): NecklaceWorld {
+  const choiceWinner =
+    a.choicesUpdatedAt === b.choicesUpdatedAt
+      ? JSON.stringify(a) >= JSON.stringify(b) ? a : b
+      : a.choicesUpdatedAt > b.choicesUpdatedAt ? a : b;
+  return {
+    bonusStardust: Math.max(a.bonusStardust, b.bonusStardust),
+    goldenPending: Math.max(a.goldenPending, b.goldenPending),
+    goldenEarned: Math.max(a.goldenEarned, b.goldenEarned),
+    surpriseBoxesOpened: Math.max(a.surpriseBoxesOpened, b.surpriseBoxesOpened),
+    miniGamesPlayed: Math.max(a.miniGamesPlayed, b.miniGamesPlayed),
+    lastMiniRewardRound: Math.max(a.lastMiniRewardRound, b.lastMiniRewardRound),
+    outfit: choiceWinner.outfit,
+    pet: choiceWinner.pet,
+    petAccessory: choiceWinner.petAccessory,
+    clasp: choiceWinner.clasp,
+    theme: choiceWinner.theme,
+    choicesUpdatedAt: Math.max(a.choicesUpdatedAt, b.choicesUpdatedAt),
+    seenStories: [...new Set([...a.seenStories, ...b.seenStories])].sort().slice(0, 40),
   };
 }
 
@@ -466,6 +765,7 @@ export function recordCategoryResult(
   helped: boolean,
   at: number,
   durationMs?: number,
+  kind?: MissionKind,
 ): NecklaceState {
   const next = normalizeNecklaceState(state);
   const cat = { ...next.categories[category] };
@@ -489,6 +789,18 @@ export function recordCategoryResult(
     cat.recent = [];
   }
   next.categories[category] = cat;
+  if (kind) {
+    const stat = next.kindStats[kind] ?? { firstTry: 0, assisted: 0, durations: [] };
+    if (helped) stat.assisted += 1;
+    else stat.firstTry += 1;
+    if (
+      typeof durationMs === 'number' && Number.isFinite(durationMs) &&
+      durationMs >= MIN_DURATION_MS && durationMs <= MAX_DURATION_MS
+    ) {
+      stat.durations = [...stat.durations, { at, ms: Math.round(durationMs) }].slice(-12);
+    }
+    next.kindStats[kind] = stat;
+  }
   next.totalMissions += 1;
   return next;
 }
@@ -514,10 +826,61 @@ export function categoryStruggle(cat: CategoryState): 'new' | 'steady' | 'helped
  * category may undercount, exactly like the counters themselves.)
  */
 export function stardustTotal(state: NecklaceState): number {
-  return NECKLACE_CATEGORIES.reduce(
-    (sum, category) => sum + state.categories[category].firstTry,
-    0,
+  return (
+    NECKLACE_CATEGORIES.reduce(
+      (sum, category) => sum + state.categories[category].firstTry,
+      0,
+    ) + (state.world?.bonusStardust ?? 0)
   );
+}
+
+/** Apply a chosen surprise-box reward. Nothing is ever subtracted. */
+export function applySurpriseReward(
+  state: NecklaceState,
+  reward: SurpriseReward,
+): NecklaceState {
+  const next = normalizeNecklaceState(state);
+  next.world.surpriseBoxesOpened += 1;
+  if (reward === 'stardust') next.world.bonusStardust += 5;
+  if (reward === 'golden') {
+    next.world.goldenPending = Math.min(5, next.world.goldenPending + 1);
+    next.world.goldenEarned += 1;
+  }
+  return next;
+}
+
+/** Mini-game finish: +2 bonus stardust, once per round. */
+export function recordMiniGame(state: NecklaceState): NecklaceState {
+  const next = normalizeNecklaceState(state);
+  next.world.miniGamesPlayed += 1;
+  if (next.world.lastMiniRewardRound !== next.roundsPlayed) {
+    next.world.lastMiniRewardRound = next.roundsPlayed;
+    next.world.bonusStardust += 2;
+  }
+  return next;
+}
+
+export const KIND_LABELS: Record<string, string> = {
+  addition: 'Πρόσθεση', subtraction: 'Αφαίρεση', multiplication: 'Προπαίδεια',
+  'missing-factor': 'Ελλείπων παράγοντας', pattern: 'Μοτίβο', 'odd-one': 'Ποια δεν ταιριάζει',
+  symmetry: 'Συμμετρία', sequence: 'Ακολουθία', 'missing-number': 'Πόσα λείπουν',
+  compare: 'Σύγκριση', story: 'Ιστορία', 'missing-position': 'Ελλείπων αριθμός',
+  'true-false': 'Σωστό ή λάθος', 'place-value': 'Δεκάδες–μονάδες',
+  'number-line': 'Αριθμογραμμή', coins: 'Κέρματα/ρέστα', 'two-step': 'Διπλή πράξη',
+  'pairs-100': 'Ζευγάρια 100', doubles: 'Διπλάσια', sharing: 'Μοίρασμα',
+  multiples: 'Πολλαπλάσια', 'growing-pattern': 'Μοτίβο που μεγαλώνει',
+  matrix: 'Πίνακας', 'order-numbers': 'Ταξινόμηση', balance: 'Ζυγαριά',
+  'odd-rule': 'Κανόνας αριθμών', memory: 'Μνήμη',
+};
+
+export function medianKindSeconds(stat: KindStat): number | null {
+  if (stat.durations.length === 0) return null;
+  const sorted = stat.durations.map((entry) => entry.ms).sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median = sorted.length % 2 === 1
+    ? (sorted[mid] as number)
+    : ((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2;
+  return Math.round((median / 1000) * 10) / 10;
 }
 
 export interface StardustMilestone {
@@ -604,9 +967,16 @@ export function dropMarble(
     marbles,
     gemId: gem.id,
     completedAt: at,
+    name: '',
+    clasp: next.current.clasp,
+    theme: next.current.theme,
+    updatedAt: at,
   };
   next.completed = [...next.completed, completedNecklace];
-  next.current = { id: newNecklaceId, marbles: [], startedAt: at };
+  next.current = {
+    id: newNecklaceId, marbles: [], startedAt: at,
+    clasp: next.world.clasp, theme: next.world.theme,
+  };
   return { state: next, marble, completedNecklace };
 }
 
@@ -671,12 +1041,25 @@ export type MissionVisual =
   | { type: 'balance'; left: number; right: number }
   | { type: 'odd-numbers'; values: number[] }
   | { type: 'memory'; items: PatternItem[] }
-  | { type: 'two-step'; icon: string; text: string };
+  | { type: 'two-step'; icon: string; text: string }
+  | { type: 'jar'; icon: string; total: number; delta: number; op: '+' | '−' }
+  | { type: 'break-ten'; a: number; b: number };
 
 export interface MissionOption {
   label: string;
   value: number | null;
   item: PatternItem | null;
+}
+
+export interface MissionScaffold {
+  prompt: string;
+  spoken: string;
+  visual: MissionVisual;
+  options: MissionOption[];
+  correctIndex: number;
+  /** Written into the scratchpad once solved, e.g. «38 + 24 = 62». */
+  scratchpad: string;
+  hintSpoken: string;
 }
 
 export interface Mission {
@@ -697,6 +1080,14 @@ export interface Mission {
   step: string;
   /** Anti-repetition signature: kind + key numbers/items. */
   signature: string;
+  /**
+   * Scaffolding sub-question. 'first' = mandatory first stage (two-step:
+   * intermediate result before the final answer). 'on-wrong' = after a
+   * wrong tap the fairy returns her to this sub-step instead of letting
+   * her immediately re-tap the same options (anti-guessing).
+   */
+  scaffold?: MissionScaffold;
+  scaffoldMode?: 'first' | 'on-wrong';
 }
 
 type Rng = () => number;
@@ -760,6 +1151,52 @@ function tensOnes(n: number): string {
   return ones === 0 ? String(n) : `${tens} και ${ones}`;
 }
 
+function scaffoldNumeric(
+  rng: Rng,
+  prompt: string,
+  spoken: string,
+  visual: MissionVisual,
+  answer: number,
+  scratchpad: string,
+  hintSpoken: string,
+): MissionScaffold {
+  const options = numericOptions(rng, answer, 10);
+  return {
+    prompt, spoken, visual, options,
+    correctIndex: correctIndexOf(options, answer),
+    scratchpad, hintSpoken,
+  };
+}
+
+/** Break-a-ten / tens-first scaffold for a subtraction a − b. */
+function subtractionScaffold(rng: Rng, a: number, b: number): MissionScaffold {
+  const borrowing = a % 10 < b % 10 && b % 10 !== 0;
+  if (borrowing) {
+    const tensPart = Math.floor(a / 10) * 10 - 10;
+    const onesPart = a - tensPart;
+    return scaffoldNumeric(
+      rng,
+      `${a} = ${tensPart} + ;`,
+      `Σπάμε μία δεκάδα! Το ${a} είναι ${tensPart} και πόσο ακόμα;`,
+      { type: 'break-ten', a, b },
+      onesPart,
+      `${a} = ${tensPart} + ${onesPart}`,
+      `Μέτρα από το ${tensPart} μέχρι το ${a}.`,
+    );
+  }
+  const bTens = Math.floor(b / 10) * 10;
+  const mid = a - bTens;
+  return scaffoldNumeric(
+    rng,
+    `${a} − ${bTens} = ;`,
+    `Πρώτα βγάζουμε μόνο τις δεκάδες: ${a} μείον ${bTens};`,
+    { type: 'operation', a, b: bTens, op: '−' },
+    mid,
+    `${a} − ${bTens} = ${mid}`,
+    `Βγάλε ${bTens / 10} δέσμες των δέκα από το ${a}.`,
+  );
+}
+
 function additionMission(rng: Rng, level: number): MissionDraft {
   let a = 0;
   let b = 0;
@@ -817,6 +1254,20 @@ function additionMission(rng: Rng, level: number): MissionDraft {
       b >= 10 && bOnes > 0
         ? `${a} + ${bTens} = ${a + bTens}, και μετά + ${bOnes} = ${answer}. Πάτα το ${answer}!`
         : `${a} + ${b} = ${answer}. Πάτα το ${answer}!`,
+    ...(b >= 10
+      ? {
+          scaffoldMode: 'on-wrong' as const,
+          scaffold: scaffoldNumeric(
+            rng,
+            `${a} + ${bTens} = ;`,
+            `Πρώτα μόνο τις δεκάδες: ${a} και ${bTens};`,
+            { type: 'operation', a, b: bTens, op: '+' },
+            a + bTens,
+            `${a} + ${bTens} = ${a + bTens}`,
+            `Πρόσθεσε ${bTens / 10} δέσμες των δέκα στο ${a}.`,
+          ),
+        }
+      : {}),
   };
 }
 
@@ -876,6 +1327,9 @@ function subtractionMission(rng: Rng, level: number): MissionDraft {
       b >= 10 && bOnes > 0
         ? `${a} − ${bTens} = ${a - bTens}, και μετά − ${bOnes} = ${answer}. Πάτα το ${answer}!`
         : `${a} − ${b} = ${answer}. Πάτα το ${answer}!`,
+    ...(b >= 10 || a % 10 < b % 10
+      ? { scaffoldMode: 'on-wrong' as const, scaffold: subtractionScaffold(rng, a, b) }
+      : {}),
   };
 }
 
@@ -1192,6 +1646,22 @@ function storyMission(rng: Rng, level: number): MissionDraft {
       ? `Ξεκίνα από το ${a} και πρόσθεσε ${b}.`
       : `Ξεκίνα από το ${a} και βγάλε ${b}.`,
     step: `${a} ${isAdd ? '+' : '−'} ${b} = ${answer}. Πάτα το ${answer}!`,
+    ...(!isAdd && (b >= 10 || a % 10 < b % 10)
+      ? { scaffoldMode: 'on-wrong' as const, scaffold: subtractionScaffold(rng, a, b) }
+      : isAdd && b >= 10
+        ? {
+            scaffoldMode: 'on-wrong' as const,
+            scaffold: scaffoldNumeric(
+              rng,
+              `${a} + ${Math.floor(b / 10) * 10} = ;`,
+              `Πρώτα μόνο τις δεκάδες: ${a} και ${Math.floor(b / 10) * 10};`,
+              { type: 'operation', a, b: Math.floor(b / 10) * 10, op: '+' },
+              a + Math.floor(b / 10) * 10,
+              `${a} + ${Math.floor(b / 10) * 10} = ${a + Math.floor(b / 10) * 10}`,
+              'Πρόσθεσε πρώτα τις δέσμες των δέκα.',
+            ),
+          }
+        : {}),
   };
 }
 
@@ -1240,9 +1710,23 @@ function missingPositionMission(rng: Rng, level: number, op: '+' | '−'): Missi
     step = `${start} − ${answer} = ${result}. Πάτα το ${answer}!`;
   }
   const options = numericOptions(rng, answer, 10);
+  const scaffold =
+    op === '−'
+      ? subtractionScaffold(rng, Math.max(answer, 20), Math.min(19, Math.max(11, Math.floor(answer / 3))))
+      : scaffoldNumeric(
+          rng,
+          `${Math.floor(answer / 10) * 10} + ${answer % 10} = ;`,
+          `Σπάμε τον αριθμό που ψάχνουμε σε δεκάδες και μονάδες. Πόσο κάνουν μαζί;`,
+          { type: 'place-value', n: answer },
+          answer,
+          `${Math.floor(answer / 10) * 10} + ${answer % 10} = ${answer}`,
+          'Μέτρα τις δέσμες και τις μονάδες.',
+        );
   return {
     category: op === '+' ? 'addition' : 'subtraction',
     kind: 'missing-position',
+    scaffoldMode: 'on-wrong',
+    scaffold,
     level,
     prompt: text.replace('?', ';'),
     spoken: `Ποιος αριθμός λείπει; ${text.replace('?', 'πόσο').replace('−', 'μείον').replace('=', 'κάνει')};`,
@@ -1282,6 +1766,16 @@ function trueFalseMission(rng: Rng, level: number, op: '+' | '−'): MissionDraf
     hint: `Κάνε πρώτα την πράξη μόνη σου: ${a} ${op} ${b} = ; Μετά σύγκρινε με το ${shown}.`,
     hintSpoken: `Κάνε πρώτα την πράξη: ${a} ${op === '+' ? 'και' : 'μείον'} ${b}. Μετά σύγκρινε με το ${shown}.`,
     step: `${a} ${op} ${b} = ${truth}, άρα είναι ${isTrue ? 'σωστό' : 'λάθος'}. Πάτα το ${isTrue ? '✅ Σωστό' : '❌ Λάθος'}!`,
+    scaffoldMode: 'on-wrong',
+    scaffold: scaffoldNumeric(
+      rng,
+      `${a} ${op} ${b} = ;`,
+      `Πρώτα κάνε την πράξη: ${a} ${op === '+' ? 'και' : 'μείον'} ${b};`,
+      { type: 'operation', a, b, op },
+      truth,
+      `${a} ${op} ${b} = ${truth}`,
+      op === '−' ? 'Βγάλε πρώτα τις δεκάδες.' : 'Πρόσθεσε πρώτα τις δεκάδες.',
+    ),
   };
 }
 
@@ -1377,6 +1871,19 @@ function coinsMission(rng: Rng, level: number, change: boolean): MissionDraft {
       hint: `Μέτρα από το ${price} μέχρι το ${paid}. Πόσα λεπτά είναι η διαφορά;`,
       hintSpoken: `Μέτρα από το ${price} μέχρι το ${paid}.`,
       step: `${paid} − ${price} = ${answer} λεπτά ρέστα. Πάτα το ${answer}!`,
+      scaffoldMode: 'on-wrong',
+      scaffold: (() => {
+        const nextTen = Math.min(paid, Math.ceil((price + 1) / 10) * 10);
+        return scaffoldNumeric(
+          rng,
+          `${price} + ; = ${nextTen}`,
+          `Μέτρα πρώτα μέχρι την επόμενη δεκάδα: από ${price} μέχρι ${nextTen}, πόσα λεπτά;`,
+          { type: 'coins', coins: [price], paid: nextTen },
+          nextTen - price,
+          `${price} + ${nextTen - price} = ${nextTen}`,
+          `Μέτρα από το ${price} μέχρι το ${nextTen}.`,
+        );
+      })(),
     };
   }
   const count = level >= 6 ? randInt(rng, 4, 5) : randInt(rng, 3, 4);
@@ -1405,43 +1912,85 @@ function coinsMission(rng: Rng, level: number, change: boolean): MissionDraft {
     hint: `Ξεκίνα από το μεγαλύτερο κέρμα, το ${biggest}, και πρόσθετε τα άλλα ένα ένα.`,
     hintSpoken: `Ξεκίνα από το ${biggest} και πρόσθετε τα κέρματα ένα ένα.`,
     step: `Όλα μαζί κάνουν ${answer} λεπτά. Πάτα το ${answer}!`,
+    scaffoldMode: 'on-wrong',
+    scaffold: (() => {
+      const sorted = [...coins].sort((x, y) => y - x);
+      const first = sorted[0] as number;
+      const second = sorted[1] ?? 0;
+      return scaffoldNumeric(
+        rng,
+        `${first} + ${second} = ;`,
+        `Πρώτα τα δύο μεγαλύτερα κέρματα: ${first} και ${second};`,
+        { type: 'coins', coins: [first, second], paid: null },
+        first + second,
+        `${first} + ${second} = ${first + second}`,
+        'Ξεκίνα από το μεγαλύτερο κέρμα.',
+      );
+    })(),
   };
 }
 
-/** Two-step picture story. */
-function twoStepMission(rng: Rng, level: number): MissionDraft {
+/** Two-step picture story, always in two stages: intermediate first. */
+function twoStepMission(rng: Rng, level: number, weakLevel: number = level): MissionDraft {
   const story = pick(rng, STORIES);
   const addFirst = rng() < 0.5;
-  const a = randInt(rng, 18, 55);
-  const b = randInt(rng, 7, 28);
-  const c = randInt(rng, 5, 24);
-  const mid = addFirst ? a + b : a - b;
-  const answer = addFirst ? mid - c : mid + c;
-  if (mid < 5 || mid > 100 || answer < 2 || answer > 100) {
-    return twoStepMission(rng, level);
+  // Difficulty follows the weaker of addition/subtraction: while
+  // subtraction is weak the numbers stay small and no borrowing appears.
+  const ranges =
+    weakLevel <= 3
+      ? { a: [14, 38], b: [5, 16], c: [4, 14] }
+      : weakLevel === 4
+        ? { a: [18, 48], b: [6, 22], c: [5, 20] }
+        : { a: [18, 55], b: [7, 28], c: [5, 24] };
+  let a = 0; let b = 0; let c = 0; let mid = 0; let answer = 0;
+  for (let tries = 0; tries < 80; tries++) {
+    a = randInt(rng, ranges.a[0] as number, ranges.a[1] as number);
+    b = randInt(rng, ranges.b[0] as number, ranges.b[1] as number);
+    c = randInt(rng, ranges.c[0] as number, ranges.c[1] as number);
+    mid = addFirst ? a + b : a - b;
+    answer = addFirst ? mid - c : mid + c;
+    if (mid < 5 || mid > 100 || answer < 2 || answer > 100) continue;
+    if (weakLevel <= 3) {
+      // No borrowing anywhere while subtraction is still shaky.
+      if (!addFirst && a % 10 < b % 10) continue;
+      if (addFirst && mid % 10 < c % 10) continue;
+    }
+    break;
   }
-  const text = addFirst ? `${a} + ${b} − ${c} = ?` : `${a} − ${b} + ${c} = ?`;
+  const firstOp = addFirst ? '+' : '−';
+  const secondOp = addFirst ? '−' : '+';
+  const text = `${a} ${firstOp} ${b} ${secondOp} ${c} = ?`;
   const options = numericOptions(rng, answer, 10);
   return {
     category: addFirst ? 'addition' : 'subtraction',
     kind: 'two-step',
     level,
-    prompt: text.replace('?', ';'),
+    prompt: `${mid} ${secondOp} ${c} = ;`,
     spoken: addFirst
-      ? `Υπάρχουν ${a} ${story.add}. Έρχονται άλλες ${b}, και μετά φεύγουν ${c}. Πόσες έμειναν;`
-      : `Υπάρχουν ${a} ${story.sub}. Φεύγουν ${b}, και μετά έρχονται άλλες ${c}. Πόσες έγιναν;`,
-    visual: { type: 'two-step', icon: story.icon, text },
+      ? `Τώρα έχουμε ${mid} ${story.add}. Φεύγουν ${c}. Πόσες έμειναν;`
+      : `Τώρα έχουμε ${mid} ${story.sub}. Έρχονται άλλες ${c}. Πόσες έγιναν;`,
+    visual: { type: 'jar', icon: story.icon, total: mid, delta: c, op: secondOp },
     options,
     correctIndex: correctIndexOf(options, answer),
     hint: addFirst
-      ? `Πρώτα ${a} + ${b}. Μετά βγάλε ${c}.`
-      : `Πρώτα ${a} − ${b}. Μετά πρόσθεσε ${c}.`,
+      ? `Έχουμε ${mid}. Βγάλε ${c}, πρώτα τις δεκάδες!`
+      : `Έχουμε ${mid}. Πρόσθεσε ${c}, πρώτα τις δεκάδες!`,
     hintSpoken: addFirst
-      ? `Κάνε πρώτα την πρόσθεση, μετά την αφαίρεση.`
-      : `Κάνε πρώτα την αφαίρεση, μετά την πρόσθεση.`,
-    step: addFirst
-      ? `${a} + ${b} = ${mid}, και ${mid} − ${c} = ${answer}. Πάτα το ${answer}!`
-      : `${a} − ${b} = ${mid}, και ${mid} + ${c} = ${answer}. Πάτα το ${answer}!`,
+      ? `Από το ${mid} βγάλε ${c}.`
+      : `Στο ${mid} πρόσθεσε ${c}.`,
+    step: `${a} ${firstOp} ${b} = ${mid}, και ${mid} ${secondOp} ${c} = ${answer}. Πάτα το ${answer}!`,
+    scaffoldMode: 'first',
+    scaffold: scaffoldNumeric(
+      rng,
+      `${a} ${firstOp} ${b} = ;`,
+      addFirst
+        ? `Υπάρχουν ${a} ${story.add}. Έρχονται άλλες ${b}. Πόσες έγιναν πρώτα;`
+        : `Υπάρχουν ${a} ${story.sub}. Φεύγουν ${b}. Πόσες έμειναν πρώτα;`,
+      { type: 'jar', icon: story.icon, total: a, delta: b, op: firstOp },
+      mid,
+      `${a} ${firstOp} ${b} = ${mid}`,
+      addFirst ? 'Πρόσθεσε πρώτα τις δεκάδες.' : 'Βγάλε πρώτα τις δεκάδες.',
+    ),
   };
 }
 
@@ -1764,7 +2313,7 @@ type AddKind =
   | 'plain' | 'doubles' | 'missing-number' | 'place-value' | 'true-false'
   | 'number-line' | 'pairs-100' | 'missing-position' | 'coins' | 'two-step';
 
-function additionSlotMission(rng: Rng, level: number): MissionDraft {
+function additionSlotMission(rng: Rng, level: number, weakLevel: number = level): MissionDraft {
   const pool: Array<[AddKind, number]> =
     level === 1
       ? [['plain', 3], ['doubles', 1]]
@@ -1786,12 +2335,12 @@ function additionSlotMission(rng: Rng, level: number): MissionDraft {
     case 'pairs-100': return pairs100Mission(rng, level);
     case 'missing-position': return missingPositionMission(rng, level, '+');
     case 'coins': return coinsMission(rng, level, false);
-    case 'two-step': return twoStepMission(rng, level);
+    case 'two-step': return twoStepMission(rng, level, weakLevel);
     default: return additionMission(rng, level);
   }
 }
 
-function subtractionSlotMission(rng: Rng, level: number): MissionDraft {
+function subtractionSlotMission(rng: Rng, level: number, weakLevel: number = level): MissionDraft {
   const pool: Array<[AddKind, number]> =
     level === 1
       ? [['plain', 3], ['number-line', 1]]
@@ -1807,7 +2356,7 @@ function subtractionSlotMission(rng: Rng, level: number): MissionDraft {
   switch (pickWeighted(rng, pool)) {
     case 'missing-position': return missingPositionMission(rng, level, '−');
     case 'coins': return coinsMission(rng, level, true);
-    case 'two-step': return twoStepMission(rng, level);
+    case 'two-step': return twoStepMission(rng, level, weakLevel);
     case 'true-false': return trueFalseMission(rng, level, '−');
     case 'number-line': return numberLineMission(rng, level, false);
     default: return subtractionMission(rng, level);
@@ -1902,9 +2451,17 @@ function generateMissionDraft(
 ): MissionDraft {
   switch (slot) {
     case 'addition':
-      return additionSlotMission(rng, state.categories.addition.level);
+      return additionSlotMission(
+        rng,
+        state.categories.addition.level,
+        Math.min(state.categories.addition.level, state.categories.subtraction.level),
+      );
     case 'subtraction':
-      return subtractionSlotMission(rng, state.categories.subtraction.level);
+      return subtractionSlotMission(
+        rng,
+        state.categories.subtraction.level,
+        Math.min(state.categories.addition.level, state.categories.subtraction.level),
+      );
     case 'multiplication':
       return multiplicationSlotMission(rng, state.categories.multiplication.level);
     case 'logic':

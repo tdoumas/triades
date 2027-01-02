@@ -255,7 +255,7 @@ describe('state normalization and merge', () => {
     a = dropMarble(a, 'purple', 200, 'unused').state;
     a = dropMarble(a, 'purple', 201, 'unused').state;
     let b = defaultNecklaceState();
-    b.current = { id: 'necklace-start', marbles: ['turquoise', 'turquoise', 'turquoise'], startedAt: 0 };
+    b.current = { id: 'necklace-start', marbles: ['turquoise', 'turquoise', 'turquoise'], startedAt: 0, clasp: 'gold', theme: 'classic' };
     b = recordCategoryResult(b, 'logic', false, 500);
     const merged = mergeNecklaceState(a, b);
     expect(merged.completed).toHaveLength(1);

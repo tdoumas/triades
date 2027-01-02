@@ -56,3 +56,36 @@ describe('necklace registry audit', () => {
     expect(css).toContain('grid-template-rows: repeat(5, 1fr)');
   });
 });
+
+describe('necklace v3 world audit', () => {
+  it('chapter artwork ships as base64 WebP within the precache budget', async () => {
+    const fs = (await import('node:fs' as string)) as {
+      readFileSync: (path: URL, encoding: string) => string;
+    };
+    let total = 0;
+    for (const bg of ['bg-garden', 'bg-lake', 'bg-workshop', 'bg-castle']) {
+      const encoded = fs.readFileSync(
+        new URL(`../../assets/necklace/${bg}.webp.b64`, import.meta.url),
+        'utf8',
+      );
+      // WebP files start with RIFF....WEBP; base64 of that starts UklGR.
+      expect(encoded.startsWith('UklGR'), bg).toBe(true);
+      total += Math.floor((encoded.trim().length * 3) / 4);
+    }
+    expect(total).toBeLessThan(260_000);
+    const vite = fs.readFileSync(new URL('../../vite.config.ts', import.meta.url), 'utf8');
+    expect(vite).toContain("'solitaire', 'necklace'");
+    const gitignore = fs.readFileSync(new URL('../../.gitignore', import.meta.url), 'utf8');
+    expect(gitignore).toContain('public/necklace/*.webp');
+  });
+
+  it('v3 views live in the necklace module; detective stays registered', () => {
+    const ui = readFileSync(new URL('./necklaceGame.ts', import.meta.url), 'utf8');
+    expect(ui).toContain("import './necklaceV3.css'");
+    expect(ui).toContain('openMap');
+    expect(ui).toContain('openDress');
+    expect(ui).toContain('startMiniGame');
+    expect(Object.keys(GAMES)).toHaveLength(10);
+    expect(GAMES.detective.name).toContain('Φάκελος');
+  });
+});

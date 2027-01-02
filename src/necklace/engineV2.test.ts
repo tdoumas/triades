@@ -127,11 +127,12 @@ describe('v2 generation sweeps', () => {
                 : v.coins.reduce((sum, coin) => sum + coin, 0);
             expect(answer).toBe(expected);
             checked.add(m.kind);
-          } else if (m.kind === 'two-step' && v.type === 'two-step') {
-            const nums = v.text.match(/\d+/g)?.map(Number) ?? [];
-            const value = v.text.includes('+') && v.text.indexOf('+') < v.text.indexOf('−')
-              ? (nums[0] as number) + (nums[1] as number) - (nums[2] as number)
-              : (nums[0] as number) - (nums[1] as number) + (nums[2] as number);
+          } else if (m.kind === 'two-step' && v.type === 'jar' && m.scaffold) {
+            // v3: stage 1 (scaffold) is the intermediate result, the
+            // final prompt continues from it.
+            const mid = Number(m.scaffold.options[m.scaffold.correctIndex]?.label);
+            const value = v.op === '+' ? mid + v.delta : mid - v.delta;
+            expect(v.total).toBe(mid);
             expect(answer).toBe(value);
             checked.add(m.kind);
           } else if (m.kind === 'pairs-100') {
@@ -360,7 +361,7 @@ describe('rounds counter and old state', () => {
   it('old level-5 state without v2 fields normalizes safely', () => {
     const old = normalizeNecklaceState({
       version: 1,
-      current: { id: 'n1', marbles: ['purple', 'pink'], startedAt: 5 },
+      current: { id: 'n1', marbles: ['purple', 'pink'], startedAt: 5, clasp: 'gold', theme: 'classic' },
       completed: [
         { id: 'n0', marbles: Array(10).fill('pink'), gemId: 'rose-heart', completedAt: 9 },
       ],

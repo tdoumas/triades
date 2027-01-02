@@ -10,23 +10,26 @@ import { VitePWA } from 'vite-plugin-pwa';
 declare const Buffer: { from(data: string, encoding: string): Uint8Array };
 
 /**
- * Solitaire artwork is stored as base64 text (assets/solitaire/*.webp.b64),
- * like the PWA icons, so the repository snapshot stays text-only and no
- * workflow step is needed. This plugin decodes them into
- * public/solitaire/*.webp (gitignored) before Vite copies the public
- * directory, so a clean clone builds and precaches them as usual.
+ * Illustrated artwork (solitaire, necklace chapter scenes) is stored as
+ * base64 text (assets/<game>/*.webp.b64), like the PWA icons, so the
+ * repository snapshot stays text-only and no workflow step is needed.
+ * This plugin decodes it into public/<game>/*.webp (gitignored) before
+ * Vite copies the public directory, so a clean clone builds and
+ * precaches the images as usual.
  */
-function decodeSolitaireAssets(): Plugin {
+function decodeBase64Assets(): Plugin {
   let root = '.';
   const decode = (): void => {
-    const sourceDir = join(root, 'assets', 'solitaire');
-    if (!existsSync(sourceDir)) return;
-    const targetDir = join(root, 'public', 'solitaire');
-    mkdirSync(targetDir, { recursive: true });
-    for (const file of readdirSync(sourceDir)) {
-      if (!file.endsWith('.webp.b64')) continue;
-      const encoded = readFileSync(join(sourceDir, file), 'utf8');
-      writeFileSync(join(targetDir, file.slice(0, -'.b64'.length)), Buffer.from(encoded, 'base64'));
+    for (const game of ['solitaire', 'necklace']) {
+      const sourceDir = join(root, 'assets', game);
+      if (!existsSync(sourceDir)) continue;
+      const targetDir = join(root, 'public', game);
+      mkdirSync(targetDir, { recursive: true });
+      for (const file of readdirSync(sourceDir)) {
+        if (!file.endsWith('.webp.b64')) continue;
+        const encoded = readFileSync(join(sourceDir, file), 'utf8');
+        writeFileSync(join(targetDir, file.slice(0, -'.b64'.length)), Buffer.from(encoded, 'base64'));
+      }
     }
   };
   return {
@@ -52,7 +55,7 @@ export default defineConfig({
   // under a subpath (e.g. GitHub Pages project sites), and inside Capacitor.
   base: './',
   plugins: [
-    decodeSolitaireAssets(),
+    decodeBase64Assets(),
     VitePWA({
       registerType: 'prompt',
       includeAssets: ['icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'],
