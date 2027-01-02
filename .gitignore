@@ -21,3 +21,5 @@ public/necklace/*.webp
 # Playwright E2E artifacts
 test-results/
 playwright-report/
+
+public/triades-art/*.webp

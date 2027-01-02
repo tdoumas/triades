@@ -65,7 +65,9 @@ import {
   type RecordRow,
 } from './gameHome';
 import { decideBack, isNavState, navDepth, navState } from './navHistory';
+import { clearTileFace, readTileArt, renderTileFace, saveTileArt, tileArtPath, type TileArt } from './game/tileArt';
 import './style.css';
+import './game/tileArt.css';
 
 const app = document.getElementById('app') as HTMLDivElement;
 
@@ -221,6 +223,8 @@ const overlayEl = $('overlay');
 const toastEl = $('toast');
 
 let progress: Progress = loadProgress();
+let tileArt: TileArt = 'illustrated';
+try { tileArt = readTileArt(localStorage); } catch { /* storage unavailable */ }
 let state: GameState = createLevel(progress.currentLevel);
 let hintTileId: number | null = null;
 let lastPickedId: number | null = null;
@@ -403,7 +407,7 @@ function renderBoard(): void {
       el.setAttribute('tabindex', '-1');
     }
     const face = el.firstElementChild as HTMLElement;
-    if (face.textContent !== symbol.emoji) face.textContent = symbol.emoji;
+    renderTileFace(face, symbol.emoji, tileArtPath(progress.theme, tileArt, symbol.emoji));
   }
   for (const [id, el] of tileEls) {
     if (!seen.has(id)) {
@@ -432,7 +436,7 @@ function renderTray(): void {
     const tile = state.tray[i];
     if (!tile) {
       if (slot.className !== 'tray-slot empty') slot.className = 'tray-slot empty';
-      if (face.textContent !== '') face.textContent = '';
+      clearTileFace(face);
       slot.setAttribute('aria-hidden', 'true');
       slot.removeAttribute('role');
       slot.removeAttribute('aria-label');
@@ -449,10 +453,7 @@ function renderTray(): void {
     if (slot.className !== classes) slot.className = classes;
     const style = `--hue:${symbol.hue}`;
     if (slot.getAttribute('style') !== style) slot.setAttribute('style', style);
-    if (face.textContent !== symbol.emoji) {
-      face.textContent = symbol.emoji;
-      face.setAttribute('aria-hidden', 'true');
-    }
+    renderTileFace(face, symbol.emoji, tileArtPath(progress.theme, tileArt, symbol.emoji));
     slot.removeAttribute('aria-hidden');
     slot.setAttribute('role', 'img');
     if (slot.getAttribute('aria-label') !== symbol.name) {
@@ -474,9 +475,9 @@ function renderBoosters(): void {
   const undoBtn = $<HTMLButtonElement>('undoBtn');
   const shuffleBtn = $<HTMLButtonElement>('shuffleBtn');
   const hintBtn = $<HTMLButtonElement>('hintBtn');
-  undoBtn.innerHTML = `<span class="booster-icon" aria-hidden="true">↩️</span><span class="badge">${state.boosters.undo}</span>`;
-  shuffleBtn.innerHTML = `<span class="booster-icon" aria-hidden="true">🔀</span><span class="badge">${state.boosters.shuffle}</span>`;
-  hintBtn.innerHTML = `<span class="booster-icon" aria-hidden="true">✨</span><span class="badge">${state.boosters.hint}</span>`;
+  undoBtn.innerHTML = `<span class="booster-icon" aria-hidden="true"><span class="booster-emoji">↩️</span><svg class="booster-art-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5 3 11l6 6M3 11h11a6 6 0 0 1 0 12" /></svg></span><span class="badge">${state.boosters.undo}</span>`;
+  shuffleBtn.innerHTML = `<span class="booster-icon" aria-hidden="true"><span class="booster-emoji">🔀</span><svg class="booster-art-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h2c5 0 8 14 13 14h3m-4-4 4 4-4 4M3 19h2c2.4 0 4.4-3.1 6-7m3-5c1.2-1.6 2.4-2 4-2h3m-4-4 4 4-4 4"/></svg></span><span class="badge">${state.boosters.shuffle}</span>`;
+  hintBtn.innerHTML = `<span class="booster-icon" aria-hidden="true"><span class="booster-emoji">✨</span><svg class="booster-art-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c1.3 6 3.8 8.5 9.5 10-5.7 1.5-8.2 4-9.5 10-1.3-6-3.8-8.5-9.5-10C8.2 10.5 10.7 8 12 2Z" fill="currentColor" stroke="none"/><path d="M20 2v5m-2.5-2.5h5M4 17v4m-2-2h4" stroke-width="1.8"/></svg></span><span class="badge">${state.boosters.hint}</span>`;
   const boostersLocked = battleMode !== null;
   $('boostersBar').classList.toggle('locked', boostersLocked);
   undoBtn.disabled =
@@ -562,6 +563,8 @@ function renderThemeSelector(): void {
 function applyTheme(): void {
   const theme = currentTheme();
   document.documentElement.dataset.theme = theme.id;
+  document.documentElement.dataset.tileArt = tileArt;
+  renderTileArtSelector();
   document
     .querySelector<HTMLMetaElement>('meta[name="theme-color"]')
     ?.setAttribute('content', theme.themeColor);
@@ -570,6 +573,14 @@ function applyTheme(): void {
   // mapping changes, so score, moves, timer and progress are preserved.
   renderBoard();
   renderTray();
+}
+
+function renderTileArtSelector(): void {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-tile-art-mode]')) {
+    const active = button.dataset.tileArtMode === tileArt;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
 }
 
 function renderToggles(): void {
@@ -1027,6 +1038,14 @@ function showSettings(): void {
      <div class="settings-section">
        <h3>Θέμα</h3>
        <div id="themeSelector" class="theme-selector" role="group" aria-label="Επιλογή θέματος"></div>
+       <div class="tile-art-setting">
+         <h3>Γραφικά Τριάδων</h3>
+         <div class="tile-art-options" role="group" aria-label="Γραφικά Τριάδων">
+           <button type="button" class="theme-btn" data-tile-art-mode="illustrated">Εικονογράφηση</button>
+           <button type="button" class="theme-btn" data-tile-art-mode="emoji">Emoji</button>
+         </div>
+         <p class="settings-note">Η εικονογράφηση είναι διαθέσιμη στο Κλασικό θέμα. Η επιλογή ισχύει σε αυτή τη συσκευή.</p>
+       </div>
      </div>
      <div class="settings-section">
        <h3>Ήχος & δόνηση</h3>
@@ -1041,6 +1060,7 @@ function showSettings(): void {
     [{ label: 'Κλείσιμο', primary: true, onClick: hideDialog }],
   );
   renderThemeSelector();
+  renderTileArtSelector();
   renderToggles();
 }
 
@@ -1080,6 +1100,17 @@ $('dialogBody').addEventListener('click', (event) => {
   if (target.closest('[data-open-help]')) {
     play('button');
     showHelp();
+    return;
+  }
+  const artButton = target.closest<HTMLButtonElement>('[data-tile-art-mode]');
+  if (artButton) {
+    const mode = artButton.dataset.tileArtMode;
+    if (mode === 'illustrated' || mode === 'emoji') {
+      tileArt = mode;
+      try { saveTileArt(localStorage, mode); } catch { /* storage unavailable */ }
+      applyTheme();
+      play('button');
+    }
     return;
   }
   const settingBtn = target.closest<HTMLButtonElement>('[data-setting]');

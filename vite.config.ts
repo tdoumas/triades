@@ -21,6 +21,7 @@ const BASE64_ASSET_DIRS: Array<{ dir: string; suffix: string }> = [
   { dir: 'icons', suffix: '.png.b64' },
   { dir: 'solitaire', suffix: '.webp.b64' },
   { dir: 'necklace', suffix: '.webp.b64' },
+  { dir: 'triades-art', suffix: '.webp.b64' },
 ];
 
 function decodeBase64Assets(): Plugin {

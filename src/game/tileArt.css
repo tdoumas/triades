@@ -1,0 +1,94 @@
+/* Illustrated classic is a device visual preference only. Everything is
+   scoped so the other six themes and nine other games remain unchanged. */
+.tile-art-setting { margin-top: 16px; }
+.tile-art-options { display: flex; gap: 8px; flex-wrap: wrap; }
+.tile-art-options .theme-btn { flex: 1; justify-content: center; min-height: 44px; font-size: 13px; }
+.tile-art-setting .settings-note { margin: 8px 0 0; }
+
+.tile-art-image {
+  display: block;
+  width: 90%;
+  height: 90%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tray-slot > span {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+:root[data-theme='classic'][data-tile-art='illustrated'] body.screen-tiles {
+  background: #c4e7d4 url('/triades-art/garden.webp') center / cover no-repeat fixed;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tile-face,
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tray-slot.filled {
+  background: linear-gradient(160deg, #fffef9 18%, hsl(var(--hue) 65% 91%));
+  border-color: hsl(var(--hue) 40% 42%);
+  border-radius: 22%;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tile.covered .tile-face {
+  background: linear-gradient(160deg, #e0e9e3, #a4b8af);
+  border-color: #687f76;
+  filter: saturate(.38) brightness(.87);
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tile.hinted .tile-face,
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tile.hinted-soft .tile-face {
+  border-color: #ffd43b;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tray {
+  background: linear-gradient(165deg, #345b54, #183d35);
+  border-color: #ecf7d8;
+  box-shadow: 0 5px 0 #16372c, 0 9px 16px #16372c44, inset 0 1px 0 #ffffff66;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tray.danger {
+  box-shadow: 0 0 0 3px #ff5252, 0 5px 0 #16372c, 0 9px 16px #16372c44;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tray-slot.empty {
+  background: #15362f;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tiles-pill,
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tiles-restart-btn {
+  background: #204d40;
+  border-color: #f2f7e3;
+  box-shadow: 0 3px 6px #173a3038;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .tiles-level-pill {
+  background: #fffaf0;
+  color: #204d40;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .booster-btn {
+  background: radial-gradient(circle at 32% 22%, #6bbda3, #227861 70%);
+  border-color: #e7f6d5;
+  box-shadow: 0 5px 0 #174e40, 0 8px 14px #174e4055;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game #hintBtn {
+  background: radial-gradient(circle at 32% 22%, #ffe6a1, #d4822c 70%);
+  box-shadow: 0 5px 0 #8e4a1f, 0 8px 14px #8e4a1f55;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game #shuffleBtn {
+  background: radial-gradient(circle at 32% 22%, #9dd5f6, #407bb2 70%);
+  box-shadow: 0 5px 0 #305782, 0 8px 14px #30578255;
+}
+:root[data-theme='classic'][data-tile-art='illustrated'] body.screen-tiles #endCard .endcard {
+  background: linear-gradient(165deg, #fffdf3, #e7f6df);
+  border: 3px solid #e6c380;
+  box-shadow: 0 7px 0 #426957, 0 16px 40px #173a3055;
+}
+/* The revised controls use crisp vector glyphs, with the original emoji
+   preserved in every other theme and the legacy appearance. */
+.booster-art-icon { display: none; }
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .booster-emoji { display: none; }
+:root[data-theme='classic'][data-tile-art='illustrated'] .tile-game .booster-art-icon {
+  display: inline-block;
+  vertical-align: middle;
+  width: 1em;
+  height: 1em;
+  filter: drop-shadow(0 2px 1px #173a3055);
+}

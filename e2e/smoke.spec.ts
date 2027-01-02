@@ -90,6 +90,8 @@ test('offline: home and a guest game load from the service worker cache', async 
     await page.locator('#homeTilesBtn').click();
     await page.locator('[data-game-home="play"]').click();
     await expect(page.locator('#tileGame')).toBeVisible();
+    const art = page.locator('#board .tile.free img').first();
+    await expect.poll(() => art.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
     await page.locator('#board .tile.free').first().click();
     await expect(page.locator('#tray .tray-slot.filled')).toHaveCount(1);
   } finally {
