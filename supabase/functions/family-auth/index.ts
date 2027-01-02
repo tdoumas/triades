@@ -19,6 +19,21 @@
 // Every response is JSON: { ok: true, data } on success and
 // { ok: false, error: { code, message } } on failure, with Greek
 // user-facing messages.
+//
+// Deploy note: this function consists of index.ts AND logic.ts (pure
+// helpers, unit-tested with vitest); upload both. logic.test.ts must
+// not be deployed.
+
+import {
+  clientIpFromHeaders,
+  FAMILY_CREATION_WINDOW_SECONDS,
+  isMissingRpcError,
+  RATE_MAX_FAMILY_CREATIONS_PER_IP_HOUR,
+  RATE_MAX_IDENTIFIER_FAILURES,
+  RATE_MAX_IP_FAILURES,
+  RATE_WINDOW_SECONDS,
+  rateLimitExceeded,
+} from "./logic.ts";
 
 const AVATARS = [
   "🙂", "😀", "🦊", "🐼", "🦁", "🐸", "🦉", "🐢",
@@ -27,10 +42,7 @@ const AVATARS = [
 
 const CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 const MAX_PROFILES_PER_FAMILY = 12;
-const RATE_WINDOW_MS = 15 * 60 * 1000;
-const RATE_MAX_IDENTIFIER_FAILURES = 10;
-const RATE_MAX_IP_FAILURES = 30;
-const RATE_MAX_FAMILY_CREATIONS_PER_IP_HOUR = 10;
+// Rate-limit constants live in logic.ts so tests pin the same values.
 
 type JsonRecord = Record<string, unknown>;
 
@@ -469,12 +481,26 @@ async function authGetUserId(env: Env, accessToken: string): Promise<string | nu
 
 // ---------------------------------------------------------------------------
 // Rate limiting on hashed identifiers, recorded in login_attempts.
+//
+// Primary path (migration 20270102230000 applied): auth_rate_limit_begin
+// counts and inserts a pending reservation atomically under advisory
+// locks, so concurrent attempts cannot all slip past the count check;
+// auth_rate_limit_finish settles the reservation once the outcome is
+// known. A pending reservation counts as a failure until settled, so
+// in-flight attempts consume limit slots.
+//
+// Fallback path (RPC missing/erroring, e.g. this function deployed
+// before the migration): the previous count-then-record behaviour.
+// That path still enforces the same limits and messages; it is only
+// racy under concurrency, never permissive beyond the old behaviour.
 // ---------------------------------------------------------------------------
 
 function clientIp(req: Request): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0].trim();
-  return req.headers.get("cf-connecting-ip") ?? "unknown";
+  // cf-connecting-ip (set/overwritten by the Cloudflare edge in front
+  // of Supabase) first, then x-real-ip, and only lastly the first
+  // x-forwarded-for element, which a client can spoof because proxies
+  // append to that header. See logic.ts.
+  return clientIpFromHeaders((name) => req.headers.get(name));
 }
 
 interface AttemptContext {
@@ -493,13 +519,52 @@ async function attemptContext(
   };
 }
 
+interface RateLimitOptions {
+  maxIdentifier: number;
+  /** 0 skips the IP scope (family creation limits per IP via its identifier). */
+  maxIp: number;
+  windowSeconds: number;
+  /** Count successes too, not only failures (family creation). */
+  countSuccess: boolean;
+  /** Greek 429 message, preserved per flow. */
+  message: string;
+}
+
+interface RateReservation {
+  /** login_attempts.id of the pending row; null on the fallback path. */
+  attemptId: number | null;
+  ctx: AttemptContext;
+  action: string;
+  finished: boolean;
+}
+
+const LOGIN_RATE_LIMIT: RateLimitOptions = {
+  maxIdentifier: RATE_MAX_IDENTIFIER_FAILURES,
+  maxIp: RATE_MAX_IP_FAILURES,
+  windowSeconds: RATE_WINDOW_SECONDS,
+  countSuccess: false,
+  message: "Πολλές αποτυχημένες προσπάθειες. Δοκίμασε ξανά σε λίγα λεπτά.",
+};
+
+async function pgRpc(
+  env: Env,
+  name: string,
+  args: JsonRecord,
+): Promise<{ status: number; body: unknown }> {
+  return fetchJson(`${env.url}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: serviceHeaders(env),
+    body: JSON.stringify(args),
+  });
+}
+
 async function countAttempts(
   env: Env,
   filter: string,
-  sinceMs: number,
+  windowSeconds: number,
   limit: number,
 ): Promise<number> {
-  const since = new Date(Date.now() - sinceMs).toISOString();
+  const since = new Date(Date.now() - windowSeconds * 1000).toISOString();
   const rows = await pgSelect<{ id: number }>(
     env,
     `login_attempts?select=id&${filter}` +
@@ -508,27 +573,35 @@ async function countAttempts(
   return rows.length;
 }
 
-async function assertNotRateLimited(env: Env, ctx: AttemptContext): Promise<void> {
+/** Fallback limit check: count rows, exactly as before reservations. */
+async function assertNotRateLimitedLegacy(
+  env: Env,
+  ctx: AttemptContext,
+  options: RateLimitOptions,
+): Promise<void> {
+  const identifierFilter = options.countSuccess
+    ? eq("identifier_hash", ctx.identifierHash)
+    : `${eq("identifier_hash", ctx.identifierHash)}&success=eq.false`;
   const [byIdentifier, byIp] = await Promise.all([
     countAttempts(
       env,
-      `${eq("identifier_hash", ctx.identifierHash)}&success=eq.false`,
-      RATE_WINDOW_MS,
-      RATE_MAX_IDENTIFIER_FAILURES + 1,
+      identifierFilter,
+      options.windowSeconds,
+      options.maxIdentifier + 1,
     ),
-    countAttempts(
-      env,
-      `${eq("ip_hash", ctx.ipHash)}&success=eq.false`,
-      RATE_WINDOW_MS,
-      RATE_MAX_IP_FAILURES + 1,
-    ),
+    options.maxIp > 0
+      ? countAttempts(
+          env,
+          `${eq("ip_hash", ctx.ipHash)}&success=eq.false`,
+          options.windowSeconds,
+          options.maxIp + 1,
+        )
+      : Promise.resolve(0),
   ]);
-  if (byIdentifier >= RATE_MAX_IDENTIFIER_FAILURES || byIp >= RATE_MAX_IP_FAILURES) {
-    throw new ApiError(
-      429,
-      "rate_limited",
-      "Πολλές αποτυχημένες προσπάθειες. Δοκίμασε ξανά σε λίγα λεπτά.",
-    );
+  if (
+    rateLimitExceeded(byIdentifier, byIp, options.maxIdentifier, options.maxIp)
+  ) {
+    throw new ApiError(429, "rate_limited", options.message);
   }
 }
 
@@ -548,6 +621,90 @@ async function recordAttempt(
   } catch (err) {
     // Rate-limit bookkeeping must not break the actual request.
     console.error("failed to record login attempt", err);
+  }
+}
+
+/**
+ * Reserve one attempt slot, or throw 429 rate_limited. Uses the atomic
+ * reservation RPC when available; on a missing RPC (migration not yet
+ * applied) or any other RPC error it logs and falls back to the legacy
+ * count check, so deploy order cannot break sign-in. A failed begin
+ * inserted nothing (the RPC is one transaction), so falling back
+ * cannot double-count.
+ */
+async function beginAttempt(
+  env: Env,
+  ctx: AttemptContext,
+  action: string,
+  options: RateLimitOptions,
+): Promise<RateReservation> {
+  try {
+    const { status, body } = await pgRpc(env, "auth_rate_limit_begin", {
+      p_identifier_hash: ctx.identifierHash,
+      p_ip_hash: ctx.ipHash,
+      p_action: action,
+      p_max_identifier: options.maxIdentifier,
+      p_max_ip: options.maxIp,
+      p_window_seconds: options.windowSeconds,
+      p_count_success: options.countSuccess,
+    });
+    if (status >= 200 && status < 300 && body && typeof body === "object") {
+      const result = body as JsonRecord;
+      if (result.allowed === true && typeof result.attempt_id === "number") {
+        return { attemptId: result.attempt_id, ctx, action, finished: false };
+      }
+      if (result.allowed === false) {
+        throw new ApiError(429, "rate_limited", options.message);
+      }
+      throw new UpstreamError(status, body);
+    }
+    if (!isMissingRpcError(status, body)) {
+      console.error(
+        "auth_rate_limit_begin failed, falling back to count check",
+        new UpstreamError(status, body),
+      );
+    }
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    console.error(
+      "auth_rate_limit_begin unavailable, falling back to count check",
+      err,
+    );
+  }
+  await assertNotRateLimitedLegacy(env, ctx, options);
+  return { attemptId: null, ctx, action, finished: false };
+}
+
+/**
+ * Settle a reservation with its outcome. Idempotent per reservation
+ * object, so error paths can call it unconditionally. Best-effort: a
+ * failed finish leaves the row pending, where it counts as a failure
+ * until it ages out of the window — logged, never fatal.
+ */
+async function finishAttempt(
+  env: Env,
+  reservation: RateReservation,
+  success: boolean,
+): Promise<void> {
+  if (reservation.finished) return;
+  reservation.finished = true;
+  if (reservation.attemptId === null) {
+    await recordAttempt(env, reservation.ctx, reservation.action, success);
+    return;
+  }
+  try {
+    const { status, body } = await pgRpc(env, "auth_rate_limit_finish", {
+      p_attempt_id: reservation.attemptId,
+      p_success: success,
+    });
+    if (status < 200 || status >= 300) {
+      console.error(
+        "failed to finish login attempt reservation",
+        new UpstreamError(status, body),
+      );
+    }
+  } catch (err) {
+    console.error("failed to finish login attempt reservation", err);
   }
 }
 
@@ -647,20 +804,22 @@ async function createFamily(
   const avatar = validateAvatar(body.avatar);
   const pin = validatePin(body.pin, 6);
 
+  // Family creations use the same reservation model with a per-IP
+  // identifier, a 1-hour window and countSuccess: every creation
+  // (successful or not) counts toward the 10/hour cap, including ones
+  // still in flight. The IP scope is skipped because the identifier
+  // already encodes the IP and unrelated login failures from the same
+  // IP must not block creation. (The legacy fallback counts the same
+  // identifier rows, which is the same set the old ip+action count
+  // saw, since this identifier is only used for creations.)
   const ctx = await attemptContext(pepper, req, `create-family:${clientIp(req)}`);
-  const recentCreations = await countAttempts(
-    env,
-    `${eq("ip_hash", ctx.ipHash)}&action=eq.create_family`,
-    60 * 60 * 1000,
-    RATE_MAX_FAMILY_CREATIONS_PER_IP_HOUR + 1,
-  );
-  if (recentCreations >= RATE_MAX_FAMILY_CREATIONS_PER_IP_HOUR) {
-    throw new ApiError(
-      429,
-      "rate_limited",
-      "Πολλές δημιουργίες οικογένειας. Δοκίμασε ξανά αργότερα.",
-    );
-  }
+  const reservation = await beginAttempt(env, ctx, "create_family", {
+    maxIdentifier: RATE_MAX_FAMILY_CREATIONS_PER_IP_HOUR,
+    maxIp: 0,
+    windowSeconds: FAMILY_CREATION_WINDOW_SECONDS,
+    countSuccess: true,
+    message: "Πολλές δημιουργίες οικογένειας. Δοκίμασε ξανά αργότερα.",
+  });
 
   const familyId = crypto.randomUUID();
   const profileId = crypto.randomUUID();
@@ -701,7 +860,7 @@ async function createFamily(
       throw new ApiError(500, "session_failed", "Δεν ήταν δυνατή η σύνδεση. Δοκίμασε ξανά.");
     }
 
-    await recordAttempt(env, ctx, "create_family", true);
+    await finishAttempt(env, reservation, true);
     return {
       // Shown once; only its hash is stored. Losing it means a parent
       // must regenerate it from a signed-in device.
@@ -719,7 +878,7 @@ async function createFamily(
       // Cascades to profiles/progress.
       await pgDelete(env, "families", eq("id", familyId)).catch(() => undefined);
     }
-    await recordAttempt(env, ctx, "create_family", false);
+    await finishAttempt(env, reservation, false);
     throw err;
   }
 }
@@ -732,24 +891,36 @@ async function listProfiles(
 ): Promise<unknown> {
   const normalizedCode = normalizeFamilyCode(body.family_code);
   const ctx = await attemptContext(pepper, req, `family-code:${normalizedCode}`);
-  await assertNotRateLimited(env, ctx);
-
-  const family = await findFamilyByCode(env, pepper, normalizedCode);
-  if (!family) {
-    await recordAttempt(env, ctx, "list_profiles", false);
-    throw new ApiError(401, "invalid_family_code", "Λάθος κωδικός οικογένειας.");
-  }
-  await recordAttempt(env, ctx, "list_profiles", true);
-
-  const profiles = await pgSelect<ProfileRow>(
+  const reservation = await beginAttempt(
     env,
-    `profiles?select=${PROFILE_COLUMNS}&${eq("family_id", family.id)}` +
-      "&order=created_at.asc",
+    ctx,
+    "list_profiles",
+    LOGIN_RATE_LIMIT,
   );
-  return {
-    family: { id: family.id },
-    profiles: profiles.map(publicProfile),
-  };
+
+  try {
+    const family = await findFamilyByCode(env, pepper, normalizedCode);
+    if (!family) {
+      await finishAttempt(env, reservation, false);
+      throw new ApiError(401, "invalid_family_code", "Λάθος κωδικός οικογένειας.");
+    }
+    await finishAttempt(env, reservation, true);
+
+    const profiles = await pgSelect<ProfileRow>(
+      env,
+      `profiles?select=${PROFILE_COLUMNS}&${eq("family_id", family.id)}` +
+        "&order=created_at.asc",
+    );
+    return {
+      family: { id: family.id },
+      profiles: profiles.map(publicProfile),
+    };
+  } catch (err) {
+    // No-op if already settled above; otherwise the reservation must
+    // not stay pending just because an upstream call failed.
+    await finishAttempt(env, reservation, false);
+    throw err;
+  }
 }
 
 async function login(
@@ -770,7 +941,7 @@ async function login(
     req,
     `login:${normalizedCode}:${profileId}`,
   );
-  await assertNotRateLimited(env, ctx);
+  const reservation = await beginAttempt(env, ctx, "login", LOGIN_RATE_LIMIT);
 
   // One generic error for every failure mode, so the response never
   // reveals whether the family code or the profile exists.
@@ -780,35 +951,42 @@ async function login(
     "Λάθος κωδικός οικογένειας, προφίλ ή PIN.",
   );
 
-  const family = await findFamilyByCode(env, pepper, normalizedCode);
-  if (!family) {
-    await recordAttempt(env, ctx, "login", false);
-    throw invalid;
-  }
-  const profiles = await pgSelect<ProfileRow>(
-    env,
-    `profiles?select=${PROFILE_COLUMNS}&${eq("id", profileId)}` +
-      `&${eq("family_id", family.id)}&limit=1`,
-  );
-  const profile = profiles[0];
-  if (!profile) {
-    await recordAttempt(env, ctx, "login", false);
-    throw invalid;
-  }
+  try {
+    const family = await findFamilyByCode(env, pepper, normalizedCode);
+    if (!family) {
+      await finishAttempt(env, reservation, false);
+      throw invalid;
+    }
+    const profiles = await pgSelect<ProfileRow>(
+      env,
+      `profiles?select=${PROFILE_COLUMNS}&${eq("id", profileId)}` +
+        `&${eq("family_id", family.id)}&limit=1`,
+    );
+    const profile = profiles[0];
+    if (!profile) {
+      await finishAttempt(env, reservation, false);
+      throw invalid;
+    }
 
-  const password = await derivedPassword(pepper, family.id, profile.id, pin);
-  const session = await authPasswordGrant(env, profile.id, password);
-  if (!session) {
-    await recordAttempt(env, ctx, "login", false);
-    throw invalid;
-  }
-  await recordAttempt(env, ctx, "login", true);
+    const password = await derivedPassword(pepper, family.id, profile.id, pin);
+    const session = await authPasswordGrant(env, profile.id, password);
+    if (!session) {
+      await finishAttempt(env, reservation, false);
+      throw invalid;
+    }
+    await finishAttempt(env, reservation, true);
 
-  return {
-    family: { id: family.id },
-    profile: publicProfile(profile),
-    session,
-  };
+    return {
+      family: { id: family.id },
+      profile: publicProfile(profile),
+      session,
+    };
+  } catch (err) {
+    // No-op if already settled above; an upstream failure also counts
+    // as a failed attempt rather than leaving the reservation pending.
+    await finishAttempt(env, reservation, false);
+    throw err;
+  }
 }
 
 async function createProfile(
@@ -885,8 +1063,29 @@ async function resetPin(
   const pin = validatePin(body.pin, target.role === "parent" ? 6 : 4);
   const password = await derivedPassword(pepper, parent.family_id, target.id, pin);
   await authAdminUpdatePassword(env, target.auth_user_id, password);
-  // Note: already-issued sessions for that profile stay valid until they
-  // expire; the new PIN applies to the next sign-in.
+  // Revoke the profile's existing sessions so a device signed in with
+  // the old PIN cannot keep refreshing forever; it must sign in again
+  // with the new PIN. Best-effort: the PIN change itself already
+  // succeeded, so a revocation failure (including the RPC not being
+  // deployed yet) is logged, not fatal. Note an already-issued access
+  // token is a JWT and stays valid until it expires (~1 hour); only
+  // refresh is cut off. If a parent resets their OWN PIN this also
+  // revokes their current session's refresh token.
+  try {
+    const { status, body: revokeBody } = await pgRpc(
+      env,
+      "auth_revoke_user_sessions",
+      { p_auth_user_id: target.auth_user_id },
+    );
+    if (status < 200 || status >= 300) {
+      console.error(
+        "failed to revoke sessions after PIN reset",
+        new UpstreamError(status, revokeBody),
+      );
+    }
+  } catch (err) {
+    console.error("failed to revoke sessions after PIN reset", err);
+  }
   return { profile_id: target.id, reset: true };
 }
 
@@ -908,8 +1107,11 @@ async function regenerateFamilyCode(
       if (updated.length === 0) {
         throw new ApiError(404, "family_not_found", "Δεν βρέθηκε η οικογένεια.");
       }
-      // The previous code stops working immediately; existing sessions
-      // are unaffected.
+      // The previous code stops working immediately. Existing
+      // sessions are deliberately NOT revoked: the family code only
+      // gates NEW sign-ins on new devices, while devices already
+      // signed in are trusted family devices. (Contrast resetPin,
+      // where the credential itself changed and sessions are revoked.)
       return {
         family: { id: parent.family_id },
         family_code: formatFamilyCode(normalizedCode),
